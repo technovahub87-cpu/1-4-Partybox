@@ -1,0 +1,1022 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Dices, Flame, Hand, Sparkles } from 'lucide-react';
+import { PLAYER_SLOTS } from '../../data/games';
+import { soundEngine } from '../../utils/sound';
+import { GamePauseOverlay } from './GamePauseOverlay';
+import { GameResultOverlay } from './GameResultOverlay';
+import { GameTopBar } from './GameTopBar';
+import { useGameModeContext } from './modeContext';
+import { ActiveGameProps, MatchResult } from './types';
+
+interface YazyPlayer {
+  id: 1 | 2 | 3 | 4;
+  name: string;
+  isAi: boolean;
+  color: string;
+  score: number;
+  bestCombo: string;
+  bestTurnPts: number;
+  yazys: number;
+}
+
+interface DieState {
+  value: number;
+  held: boolean;
+  spinAngle: number;
+  spinVel: number;
+  bounceY: number;
+}
+
+interface SparkParticle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  r: number;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
+interface ComboEvaluation {
+  label: string;
+  points: number;
+  tier: 'normal' | 'good' | 'yazy';
+}
+
+const ARENA_W = 1040;
+const ARENA_H = 600;
+const ROUNDS_PER_PLAYER = 3;
+const TURN_SECONDS = 12;
+
+function evaluateYazyDice(values: number[]): ComboEvaluation {
+  const counts: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 };
+  let sum = 0;
+  for (const v of values) {
+    counts[v] = (counts[v] ?? 0) + 1;
+    sum += v;
+  }
+  const freq = Object.values(counts).sort((a, b) => b - a);
+  const uniqueMask = [1, 2, 3, 4, 5, 6].map((n) => (counts[n] > 0 ? '1' : '0')).join('');
+
+  if (freq[0] === 5) {
+    return { label: 'YAZY! 5-OF-A-KIND!', points: 120, tier: 'yazy' };
+  }
+  if (uniqueMask === '111110' || uniqueMask === '011111') {
+    return { label: 'LARGE STRAIGHT!', points: 75, tier: 'yazy' };
+  }
+  if (freq[0] === 4) {
+    return { label: '4 OF A KIND!', points: 55 + sum, tier: 'good' };
+  }
+  if (freq[0] === 3 && freq[1] === 2) {
+    return { label: 'FULL HOUSE!', points: 55, tier: 'good' };
+  }
+  if (
+    uniqueMask.includes('1111')
+  ) {
+    return { label: 'SMALL STRAIGHT!', points: 50, tier: 'good' };
+  }
+  if (freq[0] === 3) {
+    return { label: '3 OF A KIND', points: 32 + sum, tier: 'good' };
+  }
+  if (freq[0] === 2 && freq[1] === 2) {
+    return { label: 'TWO PAIR', points: 25 + Math.floor(sum * 0.4), tier: 'normal' };
+  }
+  if (freq[0] === 2) {
+    return { label: 'ONE PAIR', points: 14 + Math.floor(sum * 0.35), tier: 'normal' };
+  }
+  return { label: 'CHANCE', points: sum, tier: 'normal' };
+}
+
+function chooseAiHolds(values: number[]): boolean[] {
+  const counts: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 };
+  values.forEach((v) => {
+    counts[v] = (counts[v] ?? 0) + 1;
+  });
+  let bestFace = 6;
+  let bestCount = 0;
+  for (let f = 6; f >= 1; f--) {
+    if (counts[f] > bestCount) {
+      bestCount = counts[f];
+      bestFace = f;
+    }
+  }
+  if (bestCount >= 2) {
+    return values.map((v) => v === bestFace || (counts[v] >= 2 && bestCount === 2));
+  }
+  return values.map((v) => v >= 5);
+}
+
+export const YazyGame: React.FC<ActiveGameProps> = ({
+  playerCount,
+  soundEnabled,
+  onToggleSound,
+  onExitLobby,
+  onSurpriseNextGame,
+  onMatchComplete,
+}) => {
+  const { selectedMode } = useGameModeContext();
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [matchSeed, setMatchSeed] = useState(0);
+  const [countdownText, setCountdownText] = useState('3');
+  const [hudPlayers, setHudPlayers] = useState<YazyPlayer[]>([]);
+  const [activeTurnIdx, setActiveTurnIdx] = useState(0);
+  const [roundNum, setRoundNum] = useState(1);
+  const [rollsLeft, setRollsLeft] = useState(3);
+  const [turnTimer, setTurnTimer] = useState(TURN_SECONDS);
+  const [comboPreview, setComboPreview] = useState<ComboEvaluation>({
+    label: 'READY TO ROLL',
+    points: 0,
+    tier: 'normal',
+  });
+  const [result, setResult] = useState<MatchResult | null>(null);
+  const [isPaused, setIsPaused] = useState(false);
+  const [pressedPads, setPressedPads] = useState<Record<number, boolean>>({});
+
+  const isPausedRef = useRef(false);
+  const resultRef = useRef<MatchResult | null>(null);
+  resultRef.current = result;
+
+  const actionQueueRef = useRef<Record<number, 'roll' | 'bank' | 'left' | 'right' | 'toggle' | null>>({});
+  const toggleDieQueueRef = useRef<number | null>(null);
+  const padOriginRef = useRef<Record<number, { x: number; y: number; pointerId: number; moved: boolean } | null>>({});
+
+  const togglePause = useCallback(() => {
+    if (resultRef.current) return;
+    soundEngine.playClick();
+    setIsPaused((prev) => {
+      const next = !prev;
+      isPausedRef.current = next;
+      return next;
+    });
+  }, []);
+
+  const resumeMatch = useCallback(() => {
+    soundEngine.playClick();
+    isPausedRef.current = false;
+    setIsPaused(false);
+  }, []);
+
+  const handleRestart = useCallback(() => {
+    soundEngine.playClick();
+    isPausedRef.current = false;
+    setIsPaused(false);
+    setResult(null);
+    setCountdownText('3');
+    setActiveTurnIdx(0);
+    setRoundNum(1);
+    setRollsLeft(3);
+    setTurnTimer(TURN_SECONDS);
+    setMatchSeed((s) => s + 1);
+  }, []);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const total = playerCount === 1 ? 2 : playerCount;
+    const players: YazyPlayer[] = PLAYER_SLOTS.slice(0, total).map((slot) => {
+      const isAi = playerCount === 1 && slot.id > 1;
+      return {
+        id: slot.id,
+        name: isAi ? `AI ${slot.colorName}` : `${slot.label} ${slot.colorName}`,
+        isAi,
+        color: slot.hex,
+        score: 0,
+        bestCombo: '-',
+        bestTurnPts: 0,
+        yazys: 0,
+      };
+    });
+
+    const dice: DieState[] = Array.from({ length: 5 }, (_, i) => ({
+      value: ((i * 2) % 6) + 1,
+      held: false,
+      spinAngle: 0,
+      spinVel: 0,
+      bounceY: 0,
+    }));
+
+    const dieLayout = (idx: number) => ({
+      x: 240 + idx * 140,
+      y: 285,
+      size: 94,
+    });
+    const rollBtnRect = { x: ARENA_W / 2 - 210, y: 425, w: 195, h: 66 };
+    const bankBtnRect = { x: ARENA_W / 2 + 15, y: 425, w: 195, h: 66 };
+
+    const particles: SparkParticle[] = [];
+    let turnIdx = 0;
+    let currentRound = 1;
+    let rollsRemaining = 3;
+    let hasRolledThisTurn = false;
+    let rollAnimTimer = 0;
+    let cursorIndex = 5; // 0..4 = dice, 5 = ROLL button, 6 = BANK button
+    let turnClock = TURN_SECONDS;
+    let aiThinkTimer = 0.75;
+    let lastCountdown = 3;
+    let countdownRemaining = 2.4;
+    let finished = false;
+    let rafId = 0;
+    let prevTime = performance.now();
+    let bannerFlash = '';
+    let bannerTimer = 0;
+
+    const addBurst = (x: number, y: number, color: string, count = 16) => {
+      for (let i = 0; i < count; i++) {
+        const a = (Math.PI * 2 * i) / count + Math.random() * 0.35;
+        const spd = 80 + Math.random() * 190;
+        particles.push({
+          x,
+          y,
+          vx: Math.cos(a) * spd,
+          vy: Math.sin(a) * spd - 45,
+          r: 3 + Math.random() * 4.5,
+          color,
+          life: 0.55 + Math.random() * 0.35,
+          maxLife: 0.9,
+        });
+      }
+    };
+
+    const syncHud = () => {
+      setHudPlayers(players.map((p) => ({ ...p })));
+      setActiveTurnIdx(turnIdx);
+      setRoundNum(currentRound);
+      setRollsLeft(rollsRemaining);
+      setTurnTimer(Math.ceil(turnClock));
+      if (hasRolledThisTurn) {
+        setComboPreview(evaluateYazyDice(dice.map((d) => d.value)));
+      } else {
+        setComboPreview({ label: 'ROLL THE DICE!', points: 0, tier: 'normal' });
+      }
+    };
+    syncHud();
+
+    const finalizeMatch = () => {
+      if (finished) return;
+      finished = true;
+
+      if (selectedMode === '2v2') {
+        const teamA = players
+          .filter((p) => p.id === 1 || p.id === 3)
+          .reduce((acc, p) => acc + p.score, 0);
+        const teamB = players
+          .filter((p) => p.id === 2 || p.id === 4)
+          .reduce((acc, p) => acc + p.score, 0);
+        const teamAWins = teamA > teamB;
+        const tie = teamA === teamB;
+        const winningHumanIds = tie
+          ? players.filter((p) => !p.isAi).map((p) => p.id)
+          : players
+              .filter((p) => !p.isAi && (teamAWins ? p.id === 1 || p.id === 3 : p.id === 2 || p.id === 4))
+              .map((p) => p.id);
+
+        const matchRes: MatchResult = {
+          headline: tie ? 'Velvet Felt Tie!' : teamAWins ? 'Team P1 & P3 Win Yazy!' : 'Team P2 & P4 Win Yazy!',
+          subline: `Team A: ${teamA} pts · Team B: ${teamB} pts`,
+          highlights: players.map((p) => `${p.name}: ${p.score} pts (Best: ${p.bestCombo})`),
+          winningHumanIds,
+          entries: players.map((p) => ({
+            slotId: p.id,
+            name: p.name,
+            isAi: p.isAi,
+            colorHex: p.color,
+            scoreLabel: `${p.score} pts`,
+            numericScore: p.score,
+            isWinner: tie ? true : teamAWins ? p.id === 1 || p.id === 3 : p.id === 2 || p.id === 4,
+          })),
+        };
+        soundEngine.playVictory();
+        setResult(matchRes);
+        onMatchComplete(matchRes);
+        return;
+      }
+
+      const sorted = [...players].sort((a, b) => b.score - a.score);
+      const topScore = sorted[0]?.score ?? 0;
+      const winners = sorted.filter((p) => p.score === topScore);
+      const tie = winners.length > 1;
+      const winningHumanIds = winners.filter((w) => !w.isAi).map((w) => w.id);
+
+      const matchRes: MatchResult = {
+        headline: tie ? 'High-Roller Draw!' : `${winners[0].name} Wins Yazy!`,
+        subline: tie
+          ? `${winners.map((w) => w.name).join(' & ')} tied at ${topScore} pts!`
+          : `Top Roll: ${winners[0].bestCombo} · ${topScore} total pts!`,
+        highlights: sorted.map((p) => `${p.name}: ${p.score} pts (Best: ${p.bestCombo})`),
+        winningHumanIds,
+        entries: sorted.map((p) => ({
+          slotId: p.id,
+          name: p.name,
+          isAi: p.isAi,
+          colorHex: p.color,
+          scoreLabel: `${p.score} pts`,
+          numericScore: p.score,
+          isWinner: p.score === topScore,
+        })),
+      };
+      soundEngine.playVictory();
+      setResult(matchRes);
+      onMatchComplete(matchRes);
+    };
+
+    const doRoll = () => {
+      if (rollsRemaining <= 0 || rollAnimTimer > 0) return;
+      rollsRemaining -= 1;
+      hasRolledThisTurn = true;
+      rollAnimTimer = 0.44;
+      soundEngine.playYazyRoll();
+      dice.forEach((d, idx) => {
+        if (!d.held) {
+          d.value = Math.floor(Math.random() * 6) + 1;
+          d.spinVel = (idx % 2 === 0 ? 1 : -1) * (16 + Math.random() * 10);
+          d.bounceY = -28;
+        }
+      });
+      if (rollsRemaining === 0) cursorIndex = 6;
+      syncHud();
+    };
+
+    const doBank = () => {
+      if (!hasRolledThisTurn || rollAnimTimer > 0) return;
+      const active = players[turnIdx];
+      const evalRes = evaluateYazyDice(dice.map((d) => d.value));
+      active.score += evalRes.points;
+      if (evalRes.points > active.bestTurnPts) {
+        active.bestTurnPts = evalRes.points;
+        active.bestCombo = evalRes.label;
+      }
+      if (evalRes.label.startsWith('YAZY')) active.yazys += 1;
+
+      soundEngine.playYazyCombo(evalRes.tier === 'yazy' ? 'yazy' : 'good');
+      addBurst(ARENA_W / 2, 275, evalRes.tier === 'yazy' ? '#FDE047' : active.color, evalRes.tier === 'yazy' ? 28 : 16);
+      bannerFlash = `${active.name}: ${evalRes.label} +${evalRes.points}`;
+      bannerTimer = 1.45;
+
+      // Advance turn
+      dice.forEach((d) => {
+        d.held = false;
+        d.spinAngle = 0;
+        d.bounceY = 0;
+      });
+      hasRolledThisTurn = false;
+      rollsRemaining = 3;
+      turnClock = TURN_SECONDS;
+      cursorIndex = 5;
+      aiThinkTimer = 0.85;
+
+      turnIdx += 1;
+      if (turnIdx >= players.length) {
+        turnIdx = 0;
+        currentRound += 1;
+      }
+      if (currentRound > ROUNDS_PER_PLAYER) {
+        syncHud();
+        finalizeMatch();
+        return;
+      }
+      syncHud();
+    };
+
+    const toggleHoldDie = (idx: number) => {
+      if (!hasRolledThisTurn || rollAnimTimer > 0 || rollsRemaining <= 0) return;
+      const d = dice[idx];
+      if (!d) return;
+      d.held = !d.held;
+      soundEngine.playClick();
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat) return;
+      const active = players[turnIdx];
+      if (!active || active.isAi) return;
+      const pid = active.id;
+
+      if (e.code === 'Escape') {
+        togglePause();
+        return;
+      }
+
+      if (e.code.startsWith('Digit')) {
+        const num = Number(e.code.replace('Digit', ''));
+        if (num >= 1 && num <= 5) {
+          toggleDieQueueRef.current = num - 1;
+          return;
+        }
+      }
+
+      if (e.code === 'KeyB') {
+        actionQueueRef.current[pid] = 'bank';
+        return;
+      }
+
+      if (e.code === 'Space' || e.code === 'Enter' || e.code === 'KeyU' || e.code === 'KeyR') {
+        e.preventDefault();
+        if (
+          (pid === 1 && (e.code === 'Space' || (playerCount === 1 && e.code === 'Enter'))) ||
+          (pid === 2 && e.code === 'Enter') ||
+          (pid === 3 && e.code === 'KeyU') ||
+          (pid === 4 && e.code === 'KeyR')
+        ) {
+          actionQueueRef.current[pid] = 'toggle';
+        }
+      }
+
+      if (
+        (pid === 1 && (e.code === 'KeyA' || (playerCount === 1 && e.code === 'ArrowLeft'))) ||
+        (pid === 2 && e.code === 'ArrowLeft') ||
+        (pid === 3 && e.code === 'KeyJ') ||
+        (pid === 4 && e.code === 'KeyF')
+      ) {
+        actionQueueRef.current[pid] = 'left';
+      } else if (
+        (pid === 1 && (e.code === 'KeyD' || (playerCount === 1 && e.code === 'ArrowRight'))) ||
+        (pid === 2 && e.code === 'ArrowRight') ||
+        (pid === 3 && e.code === 'KeyL') ||
+        (pid === 4 && e.code === 'KeyH')
+      ) {
+        actionQueueRef.current[pid] = 'right';
+      }
+    };
+
+    const onCanvasDown = (e: PointerEvent) => {
+      const active = players[turnIdx];
+      if (!active || active.isAi || countdownRemaining > 0 || isPausedRef.current || finished) return;
+      const rect = canvas.getBoundingClientRect();
+      const x = ((e.clientX - rect.left) / rect.width) * ARENA_W;
+      const y = ((e.clientY - rect.top) / rect.height) * ARENA_H;
+
+      // Check dice clicks
+      for (let i = 0; i < 5; i++) {
+        const box = dieLayout(i);
+        if (Math.abs(x - box.x) <= box.size * 0.56 && Math.abs(y - box.y) <= box.size * 0.56) {
+          toggleDieQueueRef.current = i;
+          cursorIndex = i;
+          return;
+        }
+      }
+
+      // Check Roll & Bank buttons
+      if (
+        x >= rollBtnRect.x &&
+        x <= rollBtnRect.x + rollBtnRect.w &&
+        y >= rollBtnRect.y &&
+        y <= rollBtnRect.y + rollBtnRect.h
+      ) {
+        actionQueueRef.current[active.id] = 'roll';
+        return;
+      }
+      if (
+        x >= bankBtnRect.x &&
+        x <= bankBtnRect.x + bankBtnRect.w &&
+        y >= bankBtnRect.y &&
+        y <= bankBtnRect.y + bankBtnRect.h
+      ) {
+        actionQueueRef.current[active.id] = 'bank';
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    canvas.addEventListener('pointerdown', onCanvasDown);
+
+    const drawPip = (px: number, py: number, color: string) => {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(px, py, 7.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.22)';
+      ctx.beginPath();
+      ctx.arc(px - 2, py - 2, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    };
+
+    const drawDie = (d: DieState, idx: number, activeColor: string, isCursor: boolean) => {
+      const box = dieLayout(idx);
+      const half = box.size / 2;
+      ctx.save();
+      ctx.translate(box.x, box.y + d.bounceY);
+      ctx.rotate(d.spinAngle);
+
+      // Felt Shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      ctx.beginPath();
+      ctx.roundRect(-half + 5, -half + 10, box.size, box.size, 18);
+      ctx.fill();
+
+      // Held or Cursor Glow
+      if (d.held) {
+        ctx.strokeStyle = '#FBBF24';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.roundRect(-half - 5, -half - 5, box.size + 10, box.size + 10, 22);
+        ctx.stroke();
+      } else if (isCursor) {
+        ctx.strokeStyle = activeColor;
+        ctx.lineWidth = 4.5;
+        ctx.beginPath();
+        ctx.roundRect(-half - 5, -half - 5, box.size + 10, box.size + 10, 22);
+        ctx.stroke();
+      }
+
+      // 3D Ivory Sculpted Body
+      const dieGrad = ctx.createLinearGradient(-half, -half, half, half);
+      dieGrad.addColorStop(0, '#FFFFFF');
+      dieGrad.addColorStop(0.6, '#F8F4EA');
+      dieGrad.addColorStop(1, '#DFD7C5');
+      ctx.fillStyle = dieGrad;
+      ctx.beginPath();
+      ctx.roundRect(-half, -half, box.size, box.size, 18);
+      ctx.fill();
+
+      ctx.strokeStyle = d.held ? '#F59E0B' : 'rgba(148,163,184,0.55)';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+
+      // Inner recessed face
+      ctx.fillStyle = 'rgba(255,255,255,0.55)';
+      ctx.beginPath();
+      ctx.roundRect(-half + 7, -half + 7, box.size - 14, box.size - 14, 14);
+      ctx.fill();
+
+      // Pips
+      const o = 24;
+      const pipColor = d.value === 1 ? '#DC2626' : '#0F172A';
+      if (d.value === 1) {
+        drawPip(0, 0, pipColor);
+      } else if (d.value === 2) {
+        drawPip(-o, -o, pipColor);
+        drawPip(o, o, pipColor);
+      } else if (d.value === 3) {
+        drawPip(-o, -o, pipColor);
+        drawPip(0, 0, pipColor);
+        drawPip(o, o, pipColor);
+      } else if (d.value === 4) {
+        drawPip(-o, -o, pipColor);
+        drawPip(o, -o, pipColor);
+        drawPip(-o, o, pipColor);
+        drawPip(o, o, pipColor);
+      } else if (d.value === 5) {
+        drawPip(-o, -o, pipColor);
+        drawPip(o, -o, pipColor);
+        drawPip(0, 0, pipColor);
+        drawPip(-o, o, pipColor);
+        drawPip(o, o, pipColor);
+      } else if (d.value === 6) {
+        drawPip(-o, -o, pipColor);
+        drawPip(o, -o, pipColor);
+        drawPip(-o, 0, pipColor);
+        drawPip(o, 0, pipColor);
+        drawPip(-o, o, pipColor);
+        drawPip(o, o, pipColor);
+      }
+
+      ctx.restore();
+
+      if (d.held) {
+        ctx.save();
+        ctx.fillStyle = '#F59E0B';
+        ctx.beginPath();
+        ctx.roundRect(box.x - 32, box.y + half + 10, 64, 22, 11);
+        ctx.fill();
+        ctx.fillStyle = '#422006';
+        ctx.font = '900 11px ui-sans-serif, system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('LOCKED', box.x, box.y + half + 21);
+        ctx.restore();
+      }
+    };
+
+    const renderScene = () => {
+      // Mahogany Rail Background
+      const woodGrad = ctx.createLinearGradient(0, 0, ARENA_W, ARENA_H);
+      woodGrad.addColorStop(0, '#4A1D0D');
+      woodGrad.addColorStop(0.5, '#6B2A14');
+      woodGrad.addColorStop(1, '#3B1408');
+      ctx.fillStyle = woodGrad;
+      ctx.fillRect(0, 0, ARENA_W, ARENA_H);
+
+      // Felt Surface
+      const feltGrad = ctx.createRadialGradient(ARENA_W / 2, ARENA_H / 2, 40, ARENA_W / 2, ARENA_H / 2, 560);
+      feltGrad.addColorStop(0, '#11633B');
+      feltGrad.addColorStop(0.65, '#094025');
+      feltGrad.addColorStop(1, '#042415');
+      ctx.fillStyle = feltGrad;
+      ctx.beginPath();
+      ctx.roundRect(26, 24, ARENA_W - 52, ARENA_H - 48, 36);
+      ctx.fill();
+
+      // Gold Pin-Stripe Inlay
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.45)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.roundRect(38, 36, ARENA_W - 76, ARENA_H - 72, 28);
+      ctx.stroke();
+
+      const active = players[turnIdx];
+      const evalRes = hasRolledThisTurn
+        ? evaluateYazyDice(dice.map((d) => d.value))
+        : { label: `${active.name.toUpperCase()}'S TURN`, points: 0, tier: 'normal' as const };
+
+      // Turn & Combo Header Plaque
+      ctx.fillStyle = 'rgba(4, 24, 15, 0.72)';
+      ctx.beginPath();
+      ctx.roundRect(ARENA_W / 2 - 260, 62, 520, 96, 22);
+      ctx.fill();
+      ctx.strokeStyle = active.color;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      ctx.fillStyle = '#CBD5E1';
+      ctx.font = '800 13px ui-sans-serif, system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(
+        `ROUND ${Math.min(ROUNDS_PER_PLAYER, currentRound)}/${ROUNDS_PER_PLAYER} · ${active.name.toUpperCase()} · ${Math.ceil(turnClock)}S`,
+        ARENA_W / 2,
+        90
+      );
+
+      ctx.fillStyle = evalRes.tier === 'yazy' ? '#FDE047' : evalRes.tier === 'good' ? '#6EE7B7' : '#FFFFFF';
+      ctx.font = '900 28px ui-sans-serif, system-ui, sans-serif';
+      ctx.fillText(
+        hasRolledThisTurn ? `${evalRes.label} (+${evalRes.points} PTS)` : 'TAP ROLL OR PRESS SPACE!',
+        ARENA_W / 2,
+        130
+      );
+
+      // Dice Row
+      dice.forEach((d, idx) => drawDie(d, idx, active.color, !active.isAi && cursorIndex === idx));
+
+      // Roll & Bank Buttons
+      const drawBtn = (
+        r: { x: number; y: number; w: number; h: number },
+        label: string,
+        sub: string,
+        enabled: boolean,
+        primaryColor: string,
+        darkColor: string,
+        focused: boolean
+      ) => {
+        ctx.save();
+        ctx.globalAlpha = enabled ? 1 : 0.4;
+        const g = ctx.createLinearGradient(r.x, r.y, r.x, r.y + r.h);
+        g.addColorStop(0, primaryColor);
+        g.addColorStop(1, darkColor);
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.roundRect(r.x, r.y, r.w, r.h, 18);
+        ctx.fill();
+        ctx.strokeStyle = focused ? '#FFFFFF' : 'rgba(255,255,255,0.55)';
+        ctx.lineWidth = focused ? 4 : 2;
+        ctx.stroke();
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = '900 19px ui-sans-serif, system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(label, r.x + r.w / 2, r.y + 28);
+        ctx.font = '700 12px ui-sans-serif, system-ui, sans-serif';
+        ctx.fillStyle = 'rgba(255,255,255,0.9)';
+        ctx.fillText(sub, r.x + r.w / 2, r.y + 49);
+        ctx.restore();
+      };
+
+      drawBtn(
+        rollBtnRect,
+        `ROLL (${rollsRemaining})`,
+        hasRolledThisTurn ? 'Tap dice to lock' : 'Roll all 5 dice',
+        !active.isAi && rollsRemaining > 0 && rollAnimTimer <= 0,
+        '#F59E0B',
+        '#B45309',
+        !active.isAi && cursorIndex === 5
+      );
+
+      drawBtn(
+        bankBtnRect,
+        'BANK SCORE',
+        hasRolledThisTurn ? `+${evalRes.points} pts now` : 'Roll first',
+        !active.isAi && hasRolledThisTurn && rollAnimTimer <= 0,
+        '#10B981',
+        '#047857',
+        !active.isAi && cursorIndex === 6
+      );
+
+      if (bannerTimer > 0 && bannerFlash) {
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, bannerTimer * 1.4);
+        ctx.fillStyle = 'rgba(15,23,42,0.88)';
+        ctx.beginPath();
+        ctx.roundRect(ARENA_W / 2 - 220, 178, 440, 44, 22);
+        ctx.fill();
+        ctx.strokeStyle = '#FDE047';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+        ctx.fillStyle = '#FDE047';
+        ctx.font = '900 19px ui-sans-serif, system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(bannerFlash, ARENA_W / 2, 200);
+        ctx.restore();
+      }
+
+      // Particles
+      particles.forEach((pt) => {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+        ctx.fillStyle = pt.color;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      });
+    };
+
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, (now - prevTime) / 1000);
+      prevTime = now;
+
+      if (!isPausedRef.current && !finished) {
+        if (countdownRemaining > 0) {
+          countdownRemaining -= dt;
+          const step = Math.ceil(countdownRemaining / 0.8);
+          if (step !== lastCountdown && step > 0) {
+            lastCountdown = step;
+            soundEngine.playClick();
+          }
+          setCountdownText(countdownRemaining <= 0.4 ? 'ROLL!' : step > 0 ? String(step) : 'ROLL!');
+          if (countdownRemaining <= 0) {
+            setCountdownText('');
+            soundEngine.playStartGame();
+          }
+        } else {
+          bannerTimer = Math.max(0, bannerTimer - dt);
+
+          if (rollAnimTimer > 0) {
+            rollAnimTimer = Math.max(0, rollAnimTimer - dt);
+            dice.forEach((d) => {
+              if (!d.held) {
+                d.spinAngle += d.spinVel * dt;
+                d.bounceY = -Math.sin((rollAnimTimer / 0.44) * Math.PI) * 26;
+                if (rollAnimTimer <= 0.02) {
+                  d.spinAngle = 0;
+                  d.bounceY = 0;
+                }
+              }
+            });
+            if (rollAnimTimer === 0) syncHud();
+          } else {
+            const active = players[turnIdx];
+            if (active) {
+              if (active.isAi) {
+                aiThinkTimer -= dt;
+                if (aiThinkTimer <= 0) {
+                  if (!hasRolledThisTurn) {
+                    doRoll();
+                    aiThinkTimer = 0.85;
+                  } else {
+                    const evalNow = evaluateYazyDice(dice.map((d) => d.value));
+                    if (rollsRemaining === 0 || evalNow.points >= 65) {
+                      doBank();
+                    } else {
+                      const holds = chooseAiHolds(dice.map((d) => d.value));
+                      dice.forEach((d, idx) => {
+                        d.held = holds[idx];
+                      });
+                      doRoll();
+                      aiThinkTimer = 0.85;
+                    }
+                  }
+                }
+              } else {
+                // Human turn clock & queued actions
+                turnClock = Math.max(0, turnClock - dt);
+                setTurnTimer(Math.ceil(turnClock));
+
+                if (toggleDieQueueRef.current !== null) {
+                  toggleHoldDie(toggleDieQueueRef.current);
+                  toggleDieQueueRef.current = null;
+                }
+
+                const act = actionQueueRef.current[active.id];
+                if (act) {
+                  actionQueueRef.current[active.id] = null;
+                  if (act === 'left') {
+                    cursorIndex = (cursorIndex + 6) % 7;
+                    soundEngine.playClick();
+                  } else if (act === 'right') {
+                    cursorIndex = (cursorIndex + 1) % 7;
+                    soundEngine.playClick();
+                  } else if (act === 'roll') {
+                    doRoll();
+                  } else if (act === 'bank') {
+                    doBank();
+                  } else if (act === 'toggle') {
+                    if (cursorIndex <= 4 && hasRolledThisTurn) {
+                      toggleHoldDie(cursorIndex);
+                    } else if (cursorIndex === 6 && hasRolledThisTurn) {
+                      doBank();
+                    } else if (rollsRemaining > 0) {
+                      doRoll();
+                    } else {
+                      doBank();
+                    }
+                  }
+                }
+
+                if (turnClock <= 0) {
+                  if (!hasRolledThisTurn) doRoll();
+                  doBank();
+                }
+              }
+            }
+          }
+
+          for (let i = particles.length - 1; i >= 0; i--) {
+            const pt = particles[i];
+            pt.life -= dt;
+            pt.x += pt.vx * dt;
+            pt.y += pt.vy * dt;
+            pt.vy += 260 * dt;
+            if (pt.life <= 0) particles.splice(i, 1);
+          }
+        }
+      }
+
+      renderScene();
+      if (!finished) rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('keydown', onKeyDown);
+      canvas.removeEventListener('pointerdown', onCanvasDown);
+    };
+  }, [matchSeed, onMatchComplete, playerCount, selectedMode, togglePause]);
+
+  const startRoundPad = (slotId: 1 | 2 | 3 | 4, e: React.PointerEvent<HTMLButtonElement>) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    padOriginRef.current[slotId] = { x: e.clientX, y: e.clientY, pointerId: e.pointerId, moved: false };
+    setPressedPads((prev) => ({ ...prev, [slotId]: true }));
+  };
+
+  const moveRoundPad = (slotId: 1 | 2 | 3 | 4, e: React.PointerEvent<HTMLButtonElement>) => {
+    const origin = padOriginRef.current[slotId];
+    if (!origin || origin.pointerId !== e.pointerId) return;
+    const dx = e.clientX - origin.x;
+    if (!origin.moved && Math.abs(dx) > 22) {
+      origin.moved = true;
+      actionQueueRef.current[slotId] = dx < 0 ? 'left' : 'right';
+    }
+  };
+
+  const endRoundPad = (slotId: 1 | 2 | 3 | 4) => {
+    const origin = padOriginRef.current[slotId];
+    if (origin && !origin.moved) {
+      actionQueueRef.current[slotId] = 'toggle';
+    }
+    padOriginRef.current[slotId] = null;
+    setPressedPads((prev) => ({ ...prev, [slotId]: false }));
+  };
+
+  const activePlayer = hudPlayers[activeTurnIdx];
+
+  const renderRoundCorner = (slotId: 1 | 2 | 3 | 4, posClass: string) => {
+    const hud = hudPlayers.find((h) => h.id === slotId);
+    if (!hud || hud.isAi) return null;
+    const slot = PLAYER_SLOTS.find((s) => s.id === slotId)!;
+    const isMyTurn = activePlayer?.id === slotId;
+    const pressed = Boolean(pressedPads[slotId]);
+
+    return (
+      <button
+        key={slotId}
+        type="button"
+        onPointerDown={(e) => startRoundPad(slotId, e)}
+        onPointerMove={(e) => moveRoundPad(slotId, e)}
+        onPointerUp={() => endRoundPad(slotId)}
+        onPointerCancel={() => endRoundPad(slotId)}
+        aria-label={`${slot.label} roll or hold dice`}
+        style={{
+          ...(pressed || isMyTurn
+            ? {
+                borderColor: '#FDE047',
+                boxShadow: `0 0 ${isMyTurn ? '36px' : '16px'} ${slot.hex}, inset 0 2px 6px rgba(255,255,255,0.65)`,
+              }
+            : {}),
+          opacity: isMyTurn ? 1 : 0.45,
+          color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
+          touchAction: 'none',
+        }}
+        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-20 w-20 sm:h-24 sm:w-24 flex-col items-center justify-center font-display font-extrabold transition-all select-none cursor-pointer active:scale-95`}
+      >
+        <div className="flex items-center gap-1 text-xs sm:text-sm">
+          <Dices className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>{slot.label}</span>
+        </div>
+        <span className="mt-0.5 inline-flex items-center gap-0.5 text-[9px] sm:text-[10px] font-bold opacity-95">
+          <Hand className="h-2.5 w-2.5" aria-hidden="true" />
+          {isMyTurn ? `Roll (${rollsLeft})` : 'Wait'}
+        </span>
+      </button>
+    );
+  };
+
+  return (
+    <div className="relative z-10 flex h-[100dvh] w-full flex-col overflow-hidden bg-transparent">
+      <GameTopBar
+        title="Yazy"
+        subtitle="Tap dice to LOCK · Tap corner / Space to Roll · Swipe corner or tap Bank Score to cash in!"
+        soundEnabled={soundEnabled}
+        isPaused={isPaused}
+        onToggleSound={onToggleSound}
+        onTogglePause={togglePause}
+        onRestart={handleRestart}
+        onExit={onExitLobby}
+        centerHud={
+          <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
+            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/50 bg-[#141824] px-2.5 py-0.5 font-mono text-xs font-extrabold tabular-nums text-emerald-200 shadow-xs">
+              <Sparkles className="h-3 w-3 text-amber-300" />
+              R{Math.min(ROUNDS_PER_PLAYER, roundNum)}/{ROUNDS_PER_PLAYER} · {turnTimer}s
+            </span>
+            {hudPlayers.map((p, idx) => (
+              <div
+                key={p.id}
+                className={`flex items-center gap-1.5 rounded-full border bg-[#141824] px-2 py-0.5 font-mono text-xs font-extrabold tabular-nums text-white shadow-xs ${
+                  idx === activeTurnIdx ? 'ring-2 ring-amber-300' : 'opacity-80'
+                }`}
+                style={{ borderColor: p.color }}
+              >
+                <span
+                  className={`player-badge-round p${p.id} flex h-5 w-5 items-center justify-center text-[10px] font-extrabold`}
+                  style={{
+                    color: p.id === 4 ? '#422006' : p.id === 3 ? '#052E16' : '#FFFFFF',
+                  }}
+                >
+                  {p.isAi ? 'AI' : `P${p.id}`}
+                </span>
+                <span>{p.score}</span>
+                {p.yazys > 0 && <Flame className="h-3 w-3 text-amber-300" />}
+              </div>
+            ))}
+            {comboPreview.points > 0 && (
+              <span className="hidden sm:inline-flex items-center rounded-full border border-amber-400/50 bg-amber-950/70 px-2.5 py-0.5 font-mono text-[11px] font-extrabold text-amber-200">
+                {comboPreview.label} (+{comboPreview.points})
+              </span>
+            )}
+          </div>
+        }
+      />
+
+      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1 sm:p-1.5">
+        <canvas
+          ref={canvasRef}
+          width={ARENA_W}
+          height={ARENA_H}
+          className="h-full w-full rounded-2xl border-2 border-emerald-400/45 object-contain shadow-[0_0_55px_rgba(16,185,129,0.28)]"
+        />
+
+        {countdownText && (
+          <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">
+            <div className="font-display text-5xl sm:text-7xl font-extrabold text-amber-300 drop-shadow-[0_6px_28px_rgba(245,158,11,0.85)]">
+              {countdownText}
+            </div>
+          </div>
+        )}
+
+        {playerCount === 1 ? (
+          renderRoundCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : (
+          <>
+            {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
+            {renderRoundCorner(2, 'absolute bottom-2.5 right-2.5')}
+            {renderRoundCorner(3, 'absolute top-2.5 left-2.5')}
+            {renderRoundCorner(4, 'absolute top-2.5 right-2.5')}
+          </>
+        )}
+      </div>
+
+      {isPaused && !result && (
+        <GamePauseOverlay
+          gameTitle="Yazy"
+          onResume={resumeMatch}
+          onRestart={handleRestart}
+          onBackToLobby={onExitLobby}
+        />
+      )}
+
+      {result && (
+        <GameResultOverlay
+          gameTitle="Yazy"
+          result={result}
+          onPlayAgain={handleRestart}
+          onSurpriseNext={onSurpriseNextGame}
+          onBackToLobby={onExitLobby}
+        />
+      )}
+    </div>
+  );
+};

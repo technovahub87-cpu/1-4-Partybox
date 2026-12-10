@@ -59,7 +59,7 @@ interface BattleParticle {
 
 const ARENA_W = 840;
 const ARENA_H = 540;
-const TANK_RADIUS = 22;
+const TANK_RADIUS = 26;
 const MATCH_DURATION = 45;
 
 const BARRICADES: Barricade[] = [
@@ -350,6 +350,7 @@ export const TankBattleGame: React.FC<ActiveGameProps> = ({
     const drawTank = (t: TankEntity) => {
       ctx.save();
       ctx.translate(t.x, t.y);
+      ctx.scale(1.2, 1.2);
 
       // Ground Shadow
       ctx.save();
@@ -740,7 +741,7 @@ export const TankBattleGame: React.FC<ActiveGameProps> = ({
         ctx.strokeStyle = s.color;
         ctx.lineWidth = 3;
         ctx.beginPath();
-        ctx.arc(s.x, s.y, 6, 0, Math.PI * 2);
+        ctx.arc(s.x, s.y, 7.5, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
       }

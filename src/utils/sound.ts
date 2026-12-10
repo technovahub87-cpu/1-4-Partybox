@@ -729,6 +729,74 @@ class SoundEngine {
     this.playTone(240, 0.14, 'triangle', 0.09, 0.02, 85);
     this.playTone(780, 0.12, 'sine', 0.07, 0.05, 420);
   }
+
+  public playPiranhaChomp() {
+    this.playTone(390, 0.06, 'sawtooth', 0.11, 0, 180);
+    this.playTone(640, 0.08, 'sine', 0.09, 0.02, 920);
+  }
+
+  public playIceSlide(bumped = false) {
+    if (bumped) {
+      this.playTone(520, 0.08, 'triangle', 0.12, 0, 190);
+      this.playTone(1120, 0.11, 'sine', 0.09, 0.01, 680);
+    } else {
+      this.playTone(720, 0.12, 'sine', 0.07, 0, 1180);
+    }
+  }
+
+  public playYazyRoll() {
+    const clacks = [320, 470, 380, 560, 410, 510];
+    clacks.forEach((f, idx) => {
+      this.playTone(f, 0.045, 'triangle', 0.085, idx * 0.04, f * 0.78);
+    });
+  }
+
+  public playYazyCombo(tier: 'good' | 'yazy' = 'good') {
+    const notes = tier === 'yazy' ? [523.25, 659.25, 783.99, 1046.5, 1318.51] : [523.25, 659.25, 783.99];
+    notes.forEach((f, idx) => {
+      this.playTone(f, 0.14, 'triangle', 0.11, idx * 0.05);
+    });
+  }
+
+  public playPrismBeam() {
+    this.playTone(698.46, 0.1, 'sine', 0.1, 0, 1396.91);
+    this.playTone(1046.5, 0.14, 'triangle', 0.09, 0.04, 1567.98);
+  }
+
+  public playLaserZap() {
+    this.playTone(220, 0.18, 'sawtooth', 0.12, 0, 75);
+    this.playTone(150, 0.22, 'square', 0.08, 0.02, 55);
+  }
+
+  public playBirdFlap() {
+    this.playTone(310, 0.075, 'sine', 0.09, 0, 580);
+  }
+
+  public playRingWhoosh(combo = 1) {
+    const mult = Math.pow(1.07, Math.min(6, Math.max(0, combo - 1)));
+    this.playTone(523.25 * mult, 0.09, 'sine', 0.11, 0, 783.99 * mult);
+    this.playTone(987.77 * mult, 0.13, 'triangle', 0.1, 0.04);
+  }
+
+  public playRatScurry() {
+    this.playTone(540, 0.045, 'triangle', 0.075, 0, 760);
+  }
+
+  public playCheeseCrunch() {
+    this.playTone(460, 0.07, 'triangle', 0.11, 0, 290);
+    this.playTone(783.99, 0.12, 'triangle', 0.11, 0.04, 1046.5);
+  }
+
+  public playMathCorrect(streak = 1) {
+    const mult = Math.pow(1.06, Math.min(6, Math.max(0, streak - 1)));
+    this.playTone(587.33 * mult, 0.08, 'triangle', 0.11, 0);
+    this.playTone(880 * mult, 0.14, 'triangle', 0.12, 0.045);
+  }
+
+  public playMathWrong() {
+    this.playTone(205, 0.14, 'sawtooth', 0.1, 0, 140);
+    this.playTone(155, 0.18, 'sawtooth', 0.08, 0.06, 110);
+  }
 }
 
 export const soundEngine = new SoundEngine();

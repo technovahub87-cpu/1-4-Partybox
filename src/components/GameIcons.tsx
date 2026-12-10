@@ -1441,104 +1441,199 @@ export const GameIcon: React.FC<GameIconProps> = ({
     case 'piranha-rush':
       return (
         <svg viewBox="0 0 320 180" fill="none" className={className} aria-hidden="true">
-          <rect width="320" height="180" fill="#072529" />
-          <path d="M0 132Q80 112 160 132T320 132V180H0V132Z" fill="#0E7490" />
-          <ellipse cx="164" cy="92" rx="54" ry="34" fill="#FB7185" stroke="#FFFFFF" strokeWidth="3" />
-          <polygon points="104,92 74,68 82,92 74,116" fill="#F43F5E" stroke="#FFFFFF" strokeWidth="2" />
-          <polygon points="198,94 218,86 210,104" fill="#FFFFFF" />
-          <polygon points="184,104 202,96 196,114" fill="#FFFFFF" />
-          <circle cx="188" cy="78" r="6" fill="#FFFFFF" />
-          <circle cx="190" cy="78" r="3" fill="#090514" />
+          <defs>
+            <linearGradient id={`pr-bg-${uid}`} x1="0" y1="0" x2="0" y2="180" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#063B44" />
+              <stop offset="100%" stopColor="#041920" />
+            </linearGradient>
+            <radialGradient id={`pr-fish-${uid}`} cx="40%" cy="35%" r="65%">
+              <stop offset="0%" stopColor="#FDA4AF" />
+              <stop offset="55%" stopColor="#E11D48" />
+              <stop offset="100%" stopColor="#881337" />
+            </radialGradient>
+          </defs>
+          <rect width="320" height="180" fill={`url(#pr-bg-${uid})`} />
+          {/* Current Ripples & Bubbles */}
+          <path d="M0 132Q80 110 160 132T320 132V180H0V132Z" fill="#0E7490" fillOpacity="0.65" />
+          <path d="M18 48Q78 36 138 48" stroke="#2DD4BF" strokeOpacity="0.35" strokeWidth="3" strokeLinecap="round" />
+          <circle cx="58" cy="110" r="6" fill="#99F6E4" fillOpacity="0.45" />
+          <circle cx="72" cy="86" r="4" fill="#99F6E4" fillOpacity="0.55" />
+          <circle cx="264" cy="64" r="9" fill="#FACC15" stroke="#FEF9C3" strokeWidth="2" />
+          {/* Shaded Piranha */}
+          <polygon points="104,90 66,62 80,90 66,118" fill="#F43F5E" stroke="#FFFFFF" strokeWidth="2.4" strokeLinejoin="round" />
+          <polygon points="150,56 172,42 180,62" fill="#FB7185" stroke="#FFFFFF" strokeWidth="2" />
+          <ellipse cx="164" cy="90" rx="56" ry="34" fill={`url(#pr-fish-${uid})`} stroke="#FFFFFF" strokeWidth="2.8" />
+          <path d="M188 94Q208 104 220 92" stroke="#090514" strokeWidth="4" strokeLinecap="round" />
+          <polygon points="196,95 204,88 206,99" fill="#FFFFFF" />
+          <polygon points="208,95 216,89 216,100" fill="#FFFFFF" />
+          <circle cx="188" cy="76" r="7.5" fill="#FFFFFF" />
+          <circle cx="190" cy="76" r="3.5" fill="#090514" />
         </svg>
       );
 
     case 'frozen-beaks':
       return (
         <svg viewBox="0 0 320 180" fill="none" className={className} aria-hidden="true">
-          <rect width="320" height="180" fill="#0A2036" />
-          <polygon points="40,148 92,102 228,102 280,148" fill="#BAE6FD" stroke="#FFFFFF" strokeWidth="3" />
-          <ellipse cx="160" cy="84" rx="34" ry="42" fill="#0F172A" stroke="#FFFFFF" strokeWidth="2.5" />
-          <ellipse cx="160" cy="92" rx="22" ry="28" fill="#F8FAFC" />
-          <polygon points="150,74 170,74 160,88" fill="#FB923C" />
-          <circle cx="148" cy="66" r="4" fill="#FFFFFF" />
-          <circle cx="172" cy="66" r="4" fill="#FFFFFF" />
-          <circle cx="148" cy="66" r="2" fill="#090514" />
-          <circle cx="172" cy="66" r="2" fill="#090514" />
+          <defs>
+            <linearGradient id={`fb-bg-${uid}`} x1="0" y1="0" x2="0" y2="180" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#0C2A4D" />
+              <stop offset="100%" stopColor="#081526" />
+            </linearGradient>
+            <linearGradient id={`fb-ice-${uid}`} x1="0" y1="100" x2="0" y2="160" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#E0F2FE" />
+              <stop offset="100%" stopColor="#38BDF8" />
+            </linearGradient>
+          </defs>
+          <rect width="320" height="180" fill={`url(#fb-bg-${uid})`} />
+          {/* Ice Floe Slab */}
+          <polygon points="36,154 88,104 232,104 284,154" fill={`url(#fb-ice-${uid})`} stroke="#FFFFFF" strokeWidth="3" strokeLinejoin="round" />
+          <polygon points="52,154 268,154 252,166 68,166" fill="#0284C7" />
+          {/* Expressive Shaded Penguin */}
+          <ellipse cx="160" cy="84" rx="34" ry="42" fill="#0F172A" stroke="#BAE6FD" strokeWidth="2.8" />
+          <ellipse cx="160" cy="92" rx="22" ry="29" fill="#F8FAFC" />
+          {/* Warm Scarf */}
+          <path d="M134 94Q160 104 186 94" stroke="#FF3B5C" strokeWidth="8" strokeLinecap="round" />
+          <polygon points="150,74 170,74 160,89" fill="#FB923C" stroke="#7C2D12" strokeWidth="1.5" />
+          <circle cx="147" cy="65" r="5" fill="#FFFFFF" />
+          <circle cx="173" cy="65" r="5" fill="#FFFFFF" />
+          <circle cx="148" cy="65" r="2.4" fill="#090514" />
+          <circle cx="172" cy="65" r="2.4" fill="#090514" />
         </svg>
       );
 
     case 'yazy':
       return (
         <svg viewBox="0 0 320 180" fill="none" className={className} aria-hidden="true">
-          <rect width="320" height="180" fill="#231A09" />
-          <rect x="64" y="48" width="60" height="60" rx="12" fill="#FFFFFF" stroke="#FACC15" strokeWidth="3.5" transform="rotate(-10 94 78)" />
-          <circle cx="84" cy="68" r="5" fill="#090514" />
-          <circle cx="104" cy="88" r="5" fill="#090514" />
-          <rect x="132" y="64" width="60" height="60" rx="12" fill="#FFFFFF" stroke="#FF3B5C" strokeWidth="3.5" />
-          <circle cx="148" cy="80" r="5" fill="#FF3B5C" />
+          <defs>
+            <radialGradient id={`yz-bg-${uid}`} cx="50%" cy="50%" r="70%">
+              <stop offset="0%" stopColor="#14532D" />
+              <stop offset="100%" stopColor="#052E16" />
+            </radialGradient>
+            <linearGradient id={`yz-die-${uid}`} x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#FFFFFF" />
+              <stop offset="100%" stopColor="#E2E8F0" />
+            </linearGradient>
+          </defs>
+          <rect width="320" height="180" fill={`url(#yz-bg-${uid})`} />
+          {/* Mahogany Table Edge */}
+          <rect x="8" y="8" width="304" height="164" rx="18" stroke="#92400E" strokeWidth="6" />
+          {/* 3 Shaded Dice */}
+          <g transform="rotate(-11 94 82)">
+            <rect x="62" y="50" width="60" height="60" rx="13" fill={`url(#yz-die-${uid})`} stroke="#FACC15" strokeWidth="3.5" />
+            <circle cx="80" cy="68" r="5.5" fill="#090514" />
+            <circle cx="104" cy="92" r="5.5" fill="#090514" />
+          </g>
+          <rect x="130" y="64" width="62" height="62" rx="13" fill={`url(#yz-die-${uid})`} stroke="#FF3B5C" strokeWidth="3.5" />
+          <circle cx="146" cy="80" r="5" fill="#FF3B5C" />
           <circle cx="176" cy="80" r="5" fill="#FF3B5C" />
-          <circle cx="162" cy="94" r="5" fill="#FF3B5C" />
-          <circle cx="148" cy="108" r="5" fill="#FF3B5C" />
-          <circle cx="176" cy="108" r="5" fill="#FF3B5C" />
-          <rect x="198" y="42" width="60" height="60" rx="12" fill="#FFFFFF" stroke="#2D8CFF" strokeWidth="3.5" transform="rotate(12 228 72)" />
-          <circle cx="228" cy="72" r="6" fill="#2D8CFF" />
+          <circle cx="161" cy="95" r="5" fill="#FF3B5C" />
+          <circle cx="146" cy="110" r="5" fill="#FF3B5C" />
+          <circle cx="176" cy="110" r="5" fill="#FF3B5C" />
+          <g transform="rotate(12 228 74)">
+            <rect x="198" y="44" width="60" height="60" rx="13" fill={`url(#yz-die-${uid})`} stroke="#2D8CFF" strokeWidth="3.5" />
+            <circle cx="228" cy="74" r="6.5" fill="#2D8CFF" />
+          </g>
         </svg>
       );
 
     case 'light-fingers':
       return (
         <svg viewBox="0 0 320 180" fill="none" className={className} aria-hidden="true">
-          <rect width="320" height="180" fill="#170F2E" />
-          <polygon points="74,20 170,160 24,160" fill="#A78BFA" fillOpacity="0.22" />
-          <polygon points="246,20 296,160 150,160" fill="#38BDF8" fillOpacity="0.22" />
-          <polygon points="160,54 196,90 160,128 124,90" fill="#22D3EE" stroke="#FFFFFF" strokeWidth="3" />
-          <polygon points="160,54 176,90 160,128 144,90" fill="#BAE6FD" fillOpacity="0.55" />
-          <line x1="34" y1="36" x2="286" y2="144" stroke="#FF3B5C" strokeWidth="3" strokeDasharray="8 6" />
+          <defs>
+            <linearGradient id={`lf-bg-${uid}`} x1="0" y1="0" x2="320" y2="180" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#130B2E" />
+              <stop offset="100%" stopColor="#070514" />
+            </linearGradient>
+            <linearGradient id={`lf-gem-${uid}`} x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#E0F2FE" />
+              <stop offset="50%" stopColor="#22D3EE" />
+              <stop offset="100%" stopColor="#7C3AED" />
+            </linearGradient>
+          </defs>
+          <rect width="320" height="180" fill={`url(#lf-bg-${uid})`} />
+          <polygon points="72,14 172,164 20,164" fill="#A78BFA" fillOpacity="0.22" />
+          <polygon points="248,14 300,164 148,164" fill="#38BDF8" fillOpacity="0.22" />
+          {/* Faceted Crystal Prism */}
+          <polygon points="160,44 202,90 160,136 118,90" fill={`url(#lf-gem-${uid})`} stroke="#FFFFFF" strokeWidth="3" />
+          <polygon points="160,44 178,90 160,136 142,90" fill="#FFFFFF" fillOpacity="0.35" />
+          <line x1="28" y1="34" x2="292" y2="146" stroke="#FF3B5C" strokeWidth="3.5" strokeDasharray="8 6" />
         </svg>
       );
 
     case 'happy-birds':
       return (
         <svg viewBox="0 0 320 180" fill="none" className={className} aria-hidden="true">
-          <rect width="320" height="180" fill="#0B1F38" />
-          <circle cx="236" cy="90" r="38" stroke="#FACC15" strokeWidth="8" fill="none" />
-          <ellipse cx="122" cy="92" rx="34" ry="26" fill="#38BDF8" stroke="#FFFFFF" strokeWidth="3" />
-          <path d="M96 92Q114 68 134 92Z" fill="#BAE6FD" />
-          <polygon points="154,88 178,94 154,102" fill="#FACC15" />
-          <circle cx="136" cy="84" r="5" fill="#FFFFFF" />
-          <circle cx="138" cy="84" r="2.5" fill="#090514" />
+          <defs>
+            <linearGradient id={`hb-bg-${uid}`} x1="0" y1="0" x2="0" y2="180" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#0EA5E9" />
+              <stop offset="100%" stopColor="#0C2A4D" />
+            </linearGradient>
+            <radialGradient id={`hb-bird-${uid}`} cx="35%" cy="35%" r="65%">
+              <stop offset="0%" stopColor="#FEF08A" />
+              <stop offset="55%" stopColor="#38BDF8" />
+              <stop offset="100%" stopColor="#1D4ED8" />
+            </radialGradient>
+          </defs>
+          <rect width="320" height="180" fill={`url(#hb-bg-${uid})`} />
+          {/* Golden Sky Ring */}
+          <circle cx="236" cy="90" r="38" stroke="#FACC15" strokeWidth="9" fill="none" />
+          <circle cx="236" cy="90" r="38" stroke="#FEF9C3" strokeWidth="2" fill="none" />
+          {/* Wind Trails */}
+          <path d="M24 72H76M18 96H68" stroke="#FFFFFF" strokeOpacity="0.55" strokeWidth="3" strokeLinecap="round" />
+          {/* Expressive Flying Bird */}
+          <ellipse cx="122" cy="92" rx="35" ry="26" fill={`url(#hb-bird-${uid})`} stroke="#FFFFFF" strokeWidth="3" />
+          <path d="M96 90Q114 58 138 88Z" fill="#BAE6FD" stroke="#FFFFFF" strokeWidth="2" />
+          <polygon points="154,87 180,94 154,103" fill="#FACC15" stroke="#92400E" strokeWidth="1.6" />
+          <circle cx="137" cy="83" r="6" fill="#FFFFFF" />
+          <circle cx="139" cy="83" r="3" fill="#090514" />
         </svg>
       );
 
     case 'rat-race':
       return (
         <svg viewBox="0 0 320 180" fill="none" className={className} aria-hidden="true">
-          <rect width="320" height="180" fill="#26180A" />
-          <path d="M32 62H288M32 118H288" stroke="#78350F" strokeWidth="4" strokeDasharray="10 8" />
-          <polygon points="214,126 276,126 270,66" fill="#FACC15" stroke="#FEF08A" strokeWidth="3" />
-          <circle cx="250" cy="108" r="6" fill="#D97706" />
-          <circle cx="264" cy="116" r="4" fill="#D97706" />
-          <ellipse cx="104" cy="92" rx="30" ry="18" fill="#CBD5E1" stroke="#FFFFFF" strokeWidth="2.5" />
-          <circle cx="120" cy="76" r="10" fill="#FB7185" stroke="#FFFFFF" strokeWidth="2" />
-          <circle cx="128" cy="90" r="3" fill="#090514" />
-          <path d="M74 92Q48 84 38 98" stroke="#FB7185" strokeWidth="4" strokeLinecap="round" />
+          <defs>
+            <linearGradient id={`rr-bg-${uid}`} x1="0" y1="0" x2="0" y2="180" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#3B230E" />
+              <stop offset="100%" stopColor="#1F1206" />
+            </linearGradient>
+          </defs>
+          <rect width="320" height="180" fill={`url(#rr-bg-${uid})`} />
+          <path d="M26 60H294M26 120H294" stroke="#92400E" strokeWidth="3.5" strokeDasharray="10 8" />
+          {/* Golden Swiss Cheese Wedge */}
+          <polygon points="210,128 282,128 272,62" fill="#FACC15" stroke="#FEF08A" strokeWidth="3" strokeLinejoin="round" />
+          <circle cx="248" cy="108" r="6.5" fill="#D97706" />
+          <circle cx="264" cy="116" r="4.5" fill="#D97706" />
+          <circle cx="262" cy="92" r="4" fill="#D97706" />
+          {/* Speedy Mouse */}
+          <path d="M72 92Q44 82 32 98" stroke="#FB7185" strokeWidth="4.5" strokeLinecap="round" />
+          <ellipse cx="104" cy="92" rx="32" ry="19" fill="#E2E8F0" stroke="#FFFFFF" strokeWidth="2.5" />
+          <circle cx="120" cy="75" r="11" fill="#FB7185" stroke="#FFFFFF" strokeWidth="2.2" />
+          <circle cx="128" cy="90" r="3.5" fill="#090514" />
+          <circle cx="136" cy="94" r="3.5" fill="#FB7185" />
         </svg>
       );
 
     case 'math-quiz':
       return (
         <svg viewBox="0 0 320 180" fill="none" className={className} aria-hidden="true">
-          <rect width="320" height="180" fill="#08241B" />
-          <rect x="44" y="28" width="232" height="124" rx="14" fill="#0F172A" stroke="#34D399" strokeWidth="3.5" />
-          <text x="160" y="88" textAnchor="middle" fill="#FFFFFF" fontFamily="Outfit, sans-serif" fontWeight="800" fontSize="34">
+          <defs>
+            <linearGradient id={`mq-bg-${uid}`} x1="0" y1="0" x2="0" y2="180" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#064E3B" />
+              <stop offset="100%" stopColor="#041D17" />
+            </linearGradient>
+          </defs>
+          <rect width="320" height="180" fill={`url(#mq-bg-${uid})`} />
+          <rect x="38" y="24" width="244" height="132" rx="16" fill="#0F172A" stroke="#34D399" strokeWidth="3.5" />
+          <text x="160" y="84" textAnchor="middle" fill="#FFFFFF" fontFamily="Outfit, sans-serif" fontWeight="900" fontSize="34">
             7 × 8 = ?
           </text>
-          <rect x="64" y="106" width="54" height="30" rx="8" fill="#FF3B5C" />
-          <rect x="133" y="106" width="54" height="30" rx="8" fill="#22C55E" />
-          <rect x="202" y="106" width="54" height="30" rx="8" fill="#2D8CFF" />
-          <text x="91" y="126" textAnchor="middle" fill="#FFFFFF" fontWeight="800" fontSize="14">54</text>
-          <text x="160" y="126" textAnchor="middle" fill="#052E16" fontWeight="800" fontSize="14">56</text>
-          <text x="229" y="126" textAnchor="middle" fill="#FFFFFF" fontWeight="800" fontSize="14">48</text>
+          <rect x="58" y="104" width="58" height="34" rx="9" fill="#FF3B5C" stroke="#FFFFFF" strokeWidth="2" />
+          <rect x="131" y="104" width="58" height="34" rx="9" fill="#22C55E" stroke="#FEF08A" strokeWidth="2.5" />
+          <rect x="204" y="104" width="58" height="34" rx="9" fill="#2D8CFF" stroke="#FFFFFF" strokeWidth="2" />
+          <text x="87" y="126" textAnchor="middle" fill="#FFFFFF" fontWeight="900" fontSize="15">54</text>
+          <text x="160" y="126" textAnchor="middle" fill="#052E16" fontWeight="900" fontSize="16">56</text>
+          <text x="233" y="126" textAnchor="middle" fill="#FFFFFF" fontWeight="900" fontSize="15">48</text>
         </svg>
       );
   }

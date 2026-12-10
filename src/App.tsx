@@ -53,6 +53,13 @@ import { ChessGame } from './components/games/ChessGame';
 import { MoneyGrabberGame } from './components/games/MoneyGrabberGame';
 import { BrainrotStackGame } from './components/games/BrainrotStackGame';
 import { ExplosiveFestivalGame } from './components/games/ExplosiveFestivalGame';
+import { PiranhaRushGame } from './components/games/PiranhaRushGame';
+import { FrozenBeaksGame } from './components/games/FrozenBeaksGame';
+import { YazyGame } from './components/games/YazyGame';
+import { LightFingersGame } from './components/games/LightFingersGame';
+import { HappyBirdsGame } from './components/games/HappyBirdsGame';
+import { RatRaceGame } from './components/games/RatRaceGame';
+import { MathQuizGame } from './components/games/MathQuizGame';
 import { GameModeProvider, PartyRunState } from './components/games/modeContext';
 import { MatchResult } from './components/games/types';
 import {
@@ -506,6 +513,20 @@ export function App() {
         return <BrainrotStackGame key={`brs-${keySuffix}`} {...sharedProps} />;
       case 'explosive-festival':
         return <ExplosiveFestivalGame key={`exf-${keySuffix}`} {...sharedProps} />;
+      case 'piranha-rush':
+        return <PiranhaRushGame key={`prr-${keySuffix}`} {...sharedProps} />;
+      case 'frozen-beaks':
+        return <FrozenBeaksGame key={`frb-${keySuffix}`} {...sharedProps} />;
+      case 'yazy':
+        return <YazyGame key={`yzy-${keySuffix}`} {...sharedProps} />;
+      case 'light-fingers':
+        return <LightFingersGame key={`ltf-${keySuffix}`} {...sharedProps} />;
+      case 'happy-birds':
+        return <HappyBirdsGame key={`hpb-${keySuffix}`} {...sharedProps} />;
+      case 'rat-race':
+        return <RatRaceGame key={`rtr-${keySuffix}`} {...sharedProps} />;
+      case 'math-quiz':
+        return <MathQuizGame key={`mtq-${keySuffix}`} {...sharedProps} />;
       default:
         return null;
     }

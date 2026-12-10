@@ -61,9 +61,9 @@ interface ShockwaveRing {
 
 const LOGICAL_SIZE = 720;
 const CENTER = LOGICAL_SIZE / 2;
-const INITIAL_ARENA_RADIUS = 300;
-const MIN_ARENA_RADIUS = 195;
-const SPINNER_RADIUS = 27;
+const INITIAL_ARENA_RADIUS = 315;
+const MIN_ARENA_RADIUS = 205;
+const SPINNER_RADIUS = 33;
 
 export const SpinnerWarGame: React.FC<ActiveGameProps> = ({
   playerCount,

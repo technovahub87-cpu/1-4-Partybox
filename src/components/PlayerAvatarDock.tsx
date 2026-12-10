@@ -275,21 +275,27 @@ export const PlayerAvatarDock: React.FC<PlayerAvatarDockProps> = ({
         title={`${item.label}: ${item.score} wins`}
         className="pointer-events-auto relative flex flex-col items-center select-none"
       >
-        {/* Golden Crown on Leader */}
+        {/* Golden Crown & Live Leader Glow */}
         {isLeader && (
-          <div className="absolute -top-4 left-1/2 z-20 -translate-x-1/2 rounded-full border border-amber-300 bg-gradient-to-b from-amber-300 to-amber-500 p-1 shadow-[0_0_16px_rgba(251,191,36,0.9)]">
-            <Crown className="h-3.5 w-3.5 text-amber-950" aria-hidden="true" />
-          </div>
+          <>
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -inset-1.5 z-0 rounded-full bg-amber-400/25 blur-md animate-pulse"
+            />
+            <div className="absolute -top-4 left-1/2 z-20 -translate-x-1/2 rounded-full border border-amber-200 bg-gradient-to-b from-amber-300 to-amber-500 p-1 shadow-[0_0_20px_rgba(251,191,36,0.98)] animate-bounce">
+              <Crown className="h-3.5 w-3.5 text-amber-950" aria-hidden="true" />
+            </div>
+          </>
         )}
 
         {/* Golden or Color Aura Behind Leading Avatar */}
         <div
-          className="relative flex items-end justify-center rounded-2xl transition-transform duration-200"
+          className="relative z-10 flex items-end justify-center rounded-2xl transition-transform duration-200"
           style={{
             filter: isLeader
-              ? 'drop-shadow(0 0 14px rgba(251, 191, 36, 0.72))'
+              ? 'drop-shadow(0 0 18px rgba(251, 191, 36, 0.9))'
               : `drop-shadow(0 6px 12px ${primaryPal.glow})`,
-            transform: isLeader ? 'translateY(-3px) scale(1.04)' : undefined,
+            transform: isLeader ? 'translateY(-4px) scale(1.06)' : undefined,
           }}
         >
           {item.themes.length === 2 ? (

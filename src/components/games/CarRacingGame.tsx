@@ -263,6 +263,7 @@ export const CarRacingGame: React.FC<ActiveGameProps> = ({
       ctx.save();
       ctx.translate(c.x, c.y);
       ctx.rotate(c.angle);
+      ctx.scale(1.24, 1.24);
 
       // Ground Drop Shadow
       ctx.fillStyle = 'rgba(0,0,0,0.48)';

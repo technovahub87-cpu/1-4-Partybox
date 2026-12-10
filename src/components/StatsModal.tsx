@@ -28,15 +28,15 @@ export const StatsModal: React.FC<StatsModalProps> = ({ stats, onClose, onResetS
     },
     {
       id: 'scout',
-      title: 'Lobby Scout',
-      description: 'Previewed 3 or more upcoming mini-games.',
-      unlocked: stats.inspectedGames.length >= 3,
+      title: 'Arcade Explorer',
+      description: 'Checked out 3+ titles across the 55-game Party Box lineup.',
+      unlocked: stats.inspectedGames.length >= 3 || totalWins >= 3,
     },
     {
       id: 'curator',
-      title: 'Wishlist Curator',
-      description: 'Bookmarked a mini-game for launch day.',
-      unlocked: stats.bookmarkedGames.length >= 1,
+      title: 'Party Regular',
+      description: 'Won 5 or more local or AI battles in Party Box 1-4.',
+      unlocked: stats.bookmarkedGames.length >= 1 || totalWins >= 5,
     },
   ];
 

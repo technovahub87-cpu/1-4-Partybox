@@ -359,7 +359,9 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
           </div>
 
           <div className="rounded-lg border border-stone-900/10 bg-white/80 px-3 py-1.5 text-xs font-bold text-slate-700 tabular-nums shadow-xs">
-            {playableCount} Playable · {upcomingCount} Coming Soon
+            {upcomingCount > 0
+              ? `${playableCount} Playable · ${upcomingCount} Coming Soon`
+              : `${playableCount} Playable Games Unlocked`}
           </div>
         </div>
 
@@ -459,17 +461,21 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
           })}
 
           {/* Bottom Banner Card Spanning 2 Columns */}
-          <div className="col-span-2 mt-2 flex flex-col sm:flex-row items-center justify-between gap-4 rounded-2xl border-2 border-amber-500/40 bg-gradient-to-r from-[#FFFDF7] via-[#F7EFE0] to-[#F3E9D4] px-5 py-5 shadow-[0_14px_34px_rgba(20,24,36,0.1)]">
+          <div className="col-span-2 mt-2 flex flex-col sm:flex-row items-center justify-between gap-4 rounded-2xl border-2 border-amber-500/50 bg-gradient-to-r from-[#FFFDF7] via-[#F7EFE0] to-[#F3E9D4] px-5 py-5 shadow-[0_14px_34px_rgba(20,24,36,0.12)]">
             <div className="flex items-center gap-3.5 text-center sm:text-left">
-              <div className="hidden sm:flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-amber-500/45 bg-gradient-to-br from-amber-300/40 to-orange-400/25">
+              <div className="hidden sm:flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-amber-500/50 bg-gradient-to-br from-amber-300/55 to-orange-400/35">
                 <Sparkles className="h-6 w-6 text-amber-700" aria-hidden="true" />
               </div>
               <div>
                 <h3 className="font-display text-lg sm:text-xl font-extrabold text-[#141824]">
-                  More New Games Coming Soon!
+                  {upcomingCount > 0
+                    ? 'More New Games Coming Soon!'
+                    : `All ${totalPlayableCount} Party Battles Unlocked — Shuffle & Play!`}
                 </h3>
                 <p className="mt-0.5 text-xs sm:text-sm font-medium text-slate-700">
-                  {upcomingCount} more party battles are in the forge — tap any locked card to bookmark it for launch.
+                  {upcomingCount > 0
+                    ? `${upcomingCount} more party battles are in the forge — tap any locked card to bookmark it for launch.`
+                    : `Every arcade showdown is ready for ${modeBadgeLabel} — spin the wheel to launch an instant battle!`}
                 </p>
               </div>
             </div>
@@ -481,7 +487,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
               className="btn-play-metallic inline-flex min-h-[44px] items-center gap-2 rounded-xl px-5 py-2 font-display text-xs sm:text-sm font-extrabold transition-transform hover:scale-[1.03] active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Dices className="h-4 w-4" aria-hidden="true" />
-              <span>Play Random Unlocked Game</span>
+              <span>{upcomingCount > 0 ? 'Play Random Unlocked Game' : 'Shuffle & Play Now'}</span>
             </button>
           </div>
         </section>
