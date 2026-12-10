@@ -578,14 +578,14 @@ export const FarkleGame: React.FC<ActiveGameProps> = ({
           color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
           touchAction: 'none',
         }}
-        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-20 w-20 sm:h-24 sm:w-24 flex-col items-center justify-center font-display font-extrabold transition-all select-none cursor-pointer active:scale-95`}
+        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] flex-col items-center justify-center font-display font-extrabold transition-all select-none cursor-pointer active:scale-95`}
       >
-        <div className="flex items-center gap-1 text-xs sm:text-sm">
-          <Dices className="h-3.5 w-3.5" aria-hidden="true" />
+        <div className="flex items-center gap-1 text-sm sm:text-base">
+          <Dices className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 text-[9px] sm:text-[10px] font-bold opacity-95 inline-flex items-center gap-0.5">
-          <Hand className="h-2.5 w-2.5" aria-hidden="true" />
+        <span className="mt-1 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5">
+          <Hand className="h-3 w-3" aria-hidden="true" />
           {!isMyTurn
             ? 'Wait'
             : hasRolledThisTurn && !selectionEval.allUsed
@@ -632,10 +632,10 @@ export const FarkleGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      {/* Emerald Velvet & Mahogany Tabletop */}
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1.5 sm:p-3">
+      {/* Full-Viewport Emerald Velvet & Mahogany Tabletop */}
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <div
-          className="relative flex h-full w-full max-w-5xl flex-col items-center justify-between rounded-3xl border-[6px] border-[#5C2D16] px-4 py-4 sm:px-8 sm:py-6 shadow-[inset_0_0_90px_rgba(0,0,0,0.68),0_0_60px_rgba(16,185,129,0.22)]"
+          className="relative flex h-full w-full flex-col items-center justify-between px-4 sm:px-28 pt-4 pb-28 sm:py-6 shadow-[inset_0_0_90px_rgba(0,0,0,0.68)]"
           style={{
             background:
               'radial-gradient(circle at 50% 42%, #155E3D 0%, #0E3F29 58%, #072216 100%)',
@@ -695,7 +695,7 @@ export const FarkleGame: React.FC<ActiveGameProps> = ({
                       : `rotate(${isLocked ? 0 : die.angle}deg) translateY(${isSelected ? '-8px' : '0px'})`,
                   }}
                   aria-label={`Die ${die.id + 1}: value ${die.value}`}
-                  className={`group relative flex h-18 w-18 sm:h-24 sm:w-24 items-center justify-center rounded-2xl transition-all duration-150 select-none ${
+                  className={`group relative flex h-20 w-20 sm:h-28 sm:w-28 items-center justify-center rounded-2xl transition-all duration-150 select-none ${
                     isLocked
                       ? 'cursor-default opacity-45 ring-2 ring-emerald-400/60'
                       : isSelected

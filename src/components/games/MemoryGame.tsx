@@ -469,16 +469,16 @@ export const MemoryGame: React.FC<ActiveGameProps> = ({
           color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
           touchAction: 'none',
         }}
-        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-18 w-18 sm:h-22 sm:w-22 flex-col items-center justify-center font-display font-extrabold transition-all select-none cursor-pointer active:scale-95 ${
+        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] flex-col items-center justify-center font-display font-extrabold transition-all select-none cursor-pointer active:scale-95 ${
           isTurn ? 'opacity-100 scale-105' : 'opacity-65'
         }`}
       >
-        <div className="flex items-center gap-1 text-xs sm:text-sm">
-          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+        <div className="flex items-center gap-1 text-sm sm:text-base">
+          <Sparkles className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 text-[9px] sm:text-[10px] font-bold opacity-95 inline-flex items-center gap-0.5">
-          <Hand className="h-2.5 w-2.5" aria-hidden="true" />
+        <span className="mt-1 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5">
+          <Hand className="h-3 w-3" aria-hidden="true" />
           {isTurn ? 'Flip' : 'Wait'}
         </span>
       </button>
@@ -524,10 +524,10 @@ export const MemoryGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      {/* Framed Royal Velvet Tabletop Stage on Warm Pearl Backdrop */}
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1.5 sm:p-3">
+      {/* Full-Viewport Royal Velvet Tabletop Stage */}
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <div
-          className="relative flex h-full w-full max-w-5xl flex-col items-center justify-center rounded-3xl border-[5px] border-[#4C2A85] p-2 sm:p-4 shadow-[0_20px_54px_rgba(20,24,36,0.22)]"
+          className="relative flex h-full w-full flex-col items-center justify-center px-4 sm:px-28 pt-3 pb-28 sm:py-5"
           style={{
             background:
               'radial-gradient(circle at 50% 42%, #2B134F 0%, #17092E 62%, #0A0416 100%)',
@@ -554,7 +554,7 @@ export const MemoryGame: React.FC<ActiveGameProps> = ({
 
           {/* 4x4 Tactile 3D-Flipping Crystal Board */}
           <div
-            className="grid w-full max-w-[440px] sm:max-w-[500px] lg:max-w-[540px] grid-cols-4 gap-2 sm:gap-3 rounded-3xl border-2 border-amber-400/35 bg-[#120725]/85 p-2.5 sm:p-3.5 shadow-[0_24px_64px_rgba(6,2,16,0.9)]"
+            className="grid w-full max-w-[460px] sm:max-w-[520px] lg:max-w-[560px] grid-cols-4 gap-2 sm:gap-3 rounded-3xl border-2 border-amber-400/35 bg-[#120725]/85 p-2.5 sm:p-3.5 shadow-[0_24px_64px_rgba(6,2,16,0.9)]"
             style={{ perspective: '1000px' }}
           >
             {cards.map((card, idx) => {
@@ -649,13 +649,13 @@ export const MemoryGame: React.FC<ActiveGameProps> = ({
         </div>
 
         {playerCount === 1 ? (
-          renderRoundCorner(1, 'absolute bottom-3 left-1/2 -translate-x-1/2')
+          renderRoundCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
         ) : (
           <>
-            {renderRoundCorner(1, 'absolute bottom-3 left-3')}
-            {renderRoundCorner(2, 'absolute bottom-3 right-3')}
-            {renderRoundCorner(3, 'absolute top-3 left-3')}
-            {renderRoundCorner(4, 'absolute top-3 right-3')}
+            {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
+            {renderRoundCorner(2, 'absolute bottom-2.5 right-2.5')}
+            {renderRoundCorner(3, 'absolute top-2.5 left-2.5')}
+            {renderRoundCorner(4, 'absolute top-2.5 right-2.5')}
           </>
         )}
       </div>

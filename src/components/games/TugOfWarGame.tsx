@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Zap } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
+import { beginFullStage, endFullStage } from '../../utils/canvasStage';
 import { soundEngine } from '../../utils/sound';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
@@ -18,8 +19,8 @@ interface TugParticle {
 }
 
 const ARENA_W = 860;
-const ARENA_H = 440;
-const WIN_OFFSET = 225;
+const ARENA_H = 700;
+const WIN_OFFSET = 210;
 
 export const TugOfWarGame: React.FC<ActiveGameProps> = ({
   playerCount,
@@ -146,123 +147,132 @@ export const TugOfWarGame: React.FC<ActiveGameProps> = ({
       ctx.translate(x, y);
 
       // Ground Shadow Ellipse
-      ctx.fillStyle = 'rgba(0,0,0,0.48)';
+      ctx.fillStyle = 'rgba(0,0,0,0.52)';
       ctx.beginPath();
-      ctx.ellipse(0, 39, 30, 9, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 66, 52, 15, 0, 0, Math.PI * 2);
       ctx.fill();
 
+      ctx.scale(1.72, 1.72);
       ctx.rotate(tilt);
 
       // Back Leg & Armored Boot
       ctx.fillStyle = '#1E293B';
-      ctx.strokeStyle = '#64748B';
-      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = '#94A3B8';
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.roundRect(-12 * dir - 5, 10, 11, 23, 5);
+      ctx.roundRect(-13 * dir - 5, 10, 12, 24, 5);
       ctx.fill();
       ctx.stroke();
 
       ctx.fillStyle = '#0F172A';
       ctx.beginPath();
-      ctx.roundRect(-14 * dir - 7, 29, 17, 9, 4);
+      ctx.roundRect(-15 * dir - 7, 29, 18, 10, 4);
       ctx.fill();
       ctx.stroke();
 
       // Front Braced Leg & Armored Boot
       ctx.fillStyle = '#334155';
       ctx.beginPath();
-      ctx.roundRect(9 * dir - 5, 11, 11, 22, 5);
+      ctx.roundRect(10 * dir - 5, 11, 12, 23, 5);
       ctx.fill();
       ctx.stroke();
 
       ctx.fillStyle = slot.hex;
       ctx.beginPath();
-      ctx.roundRect(11 * dir - 6, 29, 18, 9, 4);
+      ctx.roundRect(12 * dir - 6, 29, 19, 10, 4);
       ctx.fill();
       ctx.strokeStyle = '#FFFFFF';
       ctx.stroke();
 
-      // Sculpted Armored Torso
-      const bodyGrad = ctx.createLinearGradient(-17, -18, 17, 18);
+      // Muscular Sculpted Armored Torso
+      const bodyGrad = ctx.createLinearGradient(-20, -20, 20, 18);
       bodyGrad.addColorStop(0, '#FFFFFF');
       bodyGrad.addColorStop(0.28, slot.hex);
       bodyGrad.addColorStop(1, '#0F172A');
       ctx.fillStyle = bodyGrad;
       ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.roundRect(-16, -17, 32, 31, 11);
+      ctx.roundRect(-19, -19, 38, 33, 12);
       ctx.fill();
       ctx.stroke();
 
-      // Chest Power Plate
-      ctx.fillStyle = 'rgba(9,5,20,0.55)';
+      // Chest Power Core Plate
+      ctx.fillStyle = 'rgba(9,5,20,0.62)';
       ctx.beginPath();
-      ctx.roundRect(-8, -9, 16, 12, 4);
+      ctx.roundRect(-9, -10, 18, 13, 4);
       ctx.fill();
-      ctx.fillStyle = '#FACC15';
+      ctx.fillStyle = lean > 0.25 ? '#FACC15' : '#38BDF8';
       ctx.beginPath();
-      ctx.arc(0, -3, 3, 0, Math.PI * 2);
+      ctx.arc(0, -3.5, 3.6, 0, Math.PI * 2);
       ctx.fill();
 
-      // Shoulder Pauldron
+      // Heavy Shoulder Pauldron
       ctx.fillStyle = slot.hex;
       ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 1.8;
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(-4 * dir, -10, 9, 0, Math.PI * 2);
+      ctx.arc(-6 * dir, -12, 10.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      // Sculpted Helmet Head + Glowing Visor
-      const headGrad = ctx.createRadialGradient(-4, -36, 3, 0, -32, 16);
+      // Sculpted Gladiator Helmet + Glowing Visor
+      const headGrad = ctx.createRadialGradient(-4, -38, 3, 0, -34, 17);
       headGrad.addColorStop(0, '#FFFFFF');
       headGrad.addColorStop(0.35, slot.hex);
       headGrad.addColorStop(1, '#1E293B');
       ctx.fillStyle = headGrad;
       ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.arc(0, -32, 15, 0, Math.PI * 2);
+      ctx.arc(0, -34, 16, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+
+      // Helmet Crest Fin
+      ctx.fillStyle = lean > 0.2 ? '#FACC15' : '#E2E8F0';
+      ctx.beginPath();
+      ctx.roundRect(-4, -54, 8, 8, 3);
+      ctx.fill();
 
       // Helmet Visor
       ctx.fillStyle = '#090514';
       ctx.beginPath();
-      ctx.roundRect(facingRight ? 1 : -13, -37, 12, 8, 4);
+      ctx.roundRect(facingRight ? 1 : -14, -39, 13, 8.5, 4);
       ctx.fill();
       ctx.fillStyle = lean > 0.25 ? '#FACC15' : '#38BDF8';
       ctx.beginPath();
-      ctx.roundRect(facingRight ? 4 : -10, -35, 6, 4, 2);
+      ctx.roundRect(facingRight ? 4 : -11, -37, 7, 4.5, 2);
       ctx.fill();
 
-      // Sculpted Forearm + Gloved Hand Gripping Rope
+      // Muscular Forearm + Heavy Gauntlet Gripping Rope
       ctx.fillStyle = '#E2E8F0';
       ctx.strokeStyle = '#0F172A';
-      ctx.lineWidth = 1.8;
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.roundRect(facingRight ? 2 : -24, -6, 22, 9, 4);
+      ctx.roundRect(facingRight ? 3 : -27, -7, 24, 10, 5);
       ctx.fill();
       ctx.stroke();
 
       ctx.fillStyle = '#FFFFFF';
       ctx.strokeStyle = slot.hex;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.arc(facingRight ? 24 : -24, -1, 6.5, 0, Math.PI * 2);
+      ctx.arc(facingRight ? 26 : -26, -1, 7.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
       ctx.restore();
 
       ctx.save();
-      ctx.font = '800 12px "Outfit", sans-serif';
+      ctx.font = '900 17px "Outfit", sans-serif';
       ctx.textAlign = 'center';
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 4;
+      const tagText = isAi ? 'AI' : slot.label;
+      ctx.strokeText(tagText, x, y - 102);
       ctx.fillStyle = '#FFFFFF';
-      ctx.shadowColor = 'rgba(0,0,0,0.85)';
-      ctx.shadowBlur = 4;
-      ctx.fillText(isAi ? 'AI' : slot.label, x, y - 58);
+      ctx.fillText(tagText, x, y - 102);
       ctx.restore();
     };
 
@@ -434,90 +444,144 @@ export const TugOfWarGame: React.FC<ActiveGameProps> = ({
 
       shake *= Math.pow(0.02, dt);
 
-      ctx.clearRect(0, 0, ARENA_W, ARENA_H);
+      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, {
+        top: '#180B1E',
+        mid: '#150F2B',
+        bottom: '#080B14',
+      });
+
       ctx.save();
       if (shake > 0.2) {
         ctx.translate((Math.random() - 0.5) * shake * 2, (Math.random() - 0.5) * shake * 2);
       }
 
-      const leftBg = ctx.createLinearGradient(0, 0, ARENA_W / 2, ARENA_H);
-      leftBg.addColorStop(0, '#7C2D12');
-      leftBg.addColorStop(1, '#2D0916');
+      const vLeft = stage.visibleLeft - 20;
+      const vTop = stage.visibleTop - 20;
+      const vRight = stage.visibleRight + 20;
+      const vBottom = stage.visibleBottom + 20;
+      const deckY = ARENA_H * 0.5 + 80;
+
+      // Full-Bleed Crimson vs Cobalt Stadium Backdrops
+      const leftBg = ctx.createLinearGradient(vLeft, vTop, ARENA_W / 2, vBottom);
+      leftBg.addColorStop(0, '#4C0519');
+      leftBg.addColorStop(0.55, '#881337');
+      leftBg.addColorStop(1, '#1E0814');
       ctx.fillStyle = leftBg;
-      ctx.fillRect(0, 0, ARENA_W / 2, ARENA_H);
+      ctx.fillRect(vLeft, vTop, ARENA_W / 2 - vLeft, vBottom - vTop);
 
-      const rightBg = ctx.createLinearGradient(ARENA_W / 2, 0, ARENA_W, ARENA_H);
-      rightBg.addColorStop(0, '#12123A');
-      rightBg.addColorStop(1, '#1E3A8A');
+      const rightBg = ctx.createLinearGradient(ARENA_W / 2, vTop, vRight, vBottom);
+      rightBg.addColorStop(0, '#172554');
+      rightBg.addColorStop(0.55, '#1E3A8A');
+      rightBg.addColorStop(1, '#091026');
       ctx.fillStyle = rightBg;
-      ctx.fillRect(ARENA_W / 2, 0, ARENA_W / 2, ARENA_H);
+      ctx.fillRect(ARENA_W / 2, vTop, vRight - ARENA_W / 2, vBottom - vTop);
 
-      // Textured Metal Deck Platform
-      const deckGrad = ctx.createLinearGradient(0, ARENA_H / 2 + 52, 0, ARENA_H);
-      deckGrad.addColorStop(0, '#1E1B4B');
-      deckGrad.addColorStop(1, '#090514');
+      // Sweeping Stadium Overhead Floodlights
+      for (const beamX of [170, 430, 690]) {
+        const beamGrad = ctx.createLinearGradient(beamX, vTop, beamX, deckY);
+        beamGrad.addColorStop(0, 'rgba(255,255,255,0.14)');
+        beamGrad.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = beamGrad;
+        ctx.beginPath();
+        ctx.moveTo(beamX - 24, vTop);
+        ctx.lineTo(beamX + 24, vTop);
+        ctx.lineTo(beamX + 125, deckY);
+        ctx.lineTo(beamX - 125, deckY);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Stylized Stadium Tier Bleachers & Crowd Sparkles
+      ctx.fillStyle = 'rgba(9, 11, 22, 0.45)';
+      ctx.fillRect(vLeft, deckY - 190, vRight - vLeft, 190);
+      for (let gx = Math.floor(vLeft / 34) * 34; gx < vRight; gx += 34) {
+        for (let row = 0; row < 4; row++) {
+          const gy = deckY - 165 + row * 30;
+          const isLeft = gx < ARENA_W / 2;
+          ctx.fillStyle = isLeft ? 'rgba(251, 113, 133, 0.24)' : 'rgba(96, 165, 250, 0.24)';
+          ctx.beginPath();
+          ctx.arc(gx + (row % 2) * 14, gy, 6.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // Heavy Textured Armored Battle Deck Platform extending to bottom edge
+      const deckGrad = ctx.createLinearGradient(0, deckY, 0, vBottom);
+      deckGrad.addColorStop(0, '#272448');
+      deckGrad.addColorStop(0.22, '#15152C');
+      deckGrad.addColorStop(1, '#070812');
       ctx.fillStyle = deckGrad;
-      ctx.fillRect(0, ARENA_H / 2 + 52, ARENA_W, ARENA_H);
+      ctx.fillRect(vLeft, deckY, vRight - vLeft, vBottom - deckY);
 
-      ctx.strokeStyle = 'rgba(255,255,255,0.12)';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+      ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.moveTo(0, ARENA_H / 2 + 52);
-      ctx.lineTo(ARENA_W, ARENA_H / 2 + 52);
+      ctx.moveTo(vLeft, deckY);
+      ctx.lineTo(vRight, deckY);
       ctx.stroke();
 
-      const chasmGrad = ctx.createLinearGradient(ARENA_W / 2 - 42, 0, ARENA_W / 2 + 42, 0);
+      // Deck Steel Seam Plates
+      ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+      ctx.lineWidth = 2;
+      for (let px = Math.floor(vLeft / 86) * 86; px < vRight; px += 86) {
+        ctx.beginPath();
+        ctx.moveTo(px, deckY);
+        ctx.lineTo(px - 28, vBottom);
+        ctx.stroke();
+      }
+
+      const chasmGrad = ctx.createLinearGradient(ARENA_W / 2 - 54, 0, ARENA_W / 2 + 54, 0);
       chasmGrad.addColorStop(0, 'rgba(9,5,20,0)');
-      chasmGrad.addColorStop(0.5, surgeRemaining > 0 ? 'rgba(250,204,21,0.35)' : 'rgba(56,189,248,0.22)');
+      chasmGrad.addColorStop(0.5, surgeRemaining > 0 ? 'rgba(250,204,21,0.42)' : 'rgba(56,189,248,0.28)');
       chasmGrad.addColorStop(1, 'rgba(9,5,20,0)');
       ctx.fillStyle = chasmGrad;
-      ctx.fillRect(ARENA_W / 2 - 42, 0, 84, ARENA_H);
+      ctx.fillRect(ARENA_W / 2 - 54, vTop, 108, vBottom - vTop);
 
-      ctx.strokeStyle = 'rgba(255, 59, 92, 0.55)';
-      ctx.lineWidth = 3;
-      ctx.setLineDash([8, 6]);
+      ctx.strokeStyle = 'rgba(255, 59, 92, 0.72)';
+      ctx.lineWidth = 4;
+      ctx.setLineDash([10, 8]);
       ctx.beginPath();
-      ctx.moveTo(ARENA_W / 2 - WIN_OFFSET, 40);
-      ctx.lineTo(ARENA_W / 2 - WIN_OFFSET, ARENA_H / 2 + 52);
+      ctx.moveTo(ARENA_W / 2 - WIN_OFFSET, deckY - 210);
+      ctx.lineTo(ARENA_W / 2 - WIN_OFFSET, deckY);
       ctx.stroke();
 
-      ctx.strokeStyle = 'rgba(45, 140, 255, 0.55)';
+      ctx.strokeStyle = 'rgba(45, 140, 255, 0.72)';
       ctx.beginPath();
-      ctx.moveTo(ARENA_W / 2 + WIN_OFFSET, 40);
-      ctx.lineTo(ARENA_W / 2 + WIN_OFFSET, ARENA_H / 2 + 52);
+      ctx.moveTo(ARENA_W / 2 + WIN_OFFSET, deckY - 210);
+      ctx.lineTo(ARENA_W / 2 + WIN_OFFSET, deckY);
       ctx.stroke();
       ctx.setLineDash([]);
 
       ctx.strokeStyle = surgeRemaining > 0 ? '#FACC15' : '#38BDF8';
-      ctx.lineWidth = 4;
+      ctx.lineWidth = 5;
       ctx.beginPath();
-      ctx.moveTo(ARENA_W / 2, 24);
-      ctx.lineTo(ARENA_W / 2, ARENA_H - 24);
+      ctx.moveTo(ARENA_W / 2, vTop + 16);
+      ctx.lineTo(ARENA_W / 2, vBottom - 16);
       ctx.stroke();
 
-      // Braided Multi-Strand Taut Rope with Vibration & Strain Pulses
-      const ropeY = ARENA_H / 2 + 12;
+      // Thick Braided Multi-Strand Taut Rope with Vibration & Strain Pulses
+      const ropeY = deckY - 64;
       const vibY = (Math.random() - 0.5) * ropeVibration;
-      const ropeLeftX = ARENA_W / 2 + ropeOffset - 310;
-      const ropeRightX = ARENA_W / 2 + ropeOffset + 310;
+      const ropeLeftX = ARENA_W / 2 + ropeOffset - 350;
+      const ropeRightX = ARENA_W / 2 + ropeOffset + 350;
 
-      ctx.strokeStyle = 'rgba(0,0,0,0.48)';
-      ctx.lineWidth = 15;
+      ctx.strokeStyle = 'rgba(0,0,0,0.52)';
+      ctx.lineWidth = 22;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(ropeLeftX, ropeY + 11);
-      ctx.quadraticCurveTo(ARENA_W / 2 + ropeOffset, ropeY + 11 + vibY, ropeRightX, ropeY + 11);
+      ctx.moveTo(ropeLeftX, ropeY + 14);
+      ctx.quadraticCurveTo(ARENA_W / 2 + ropeOffset, ropeY + 14 + vibY, ropeRightX, ropeY + 14);
       ctx.stroke();
 
-      ctx.strokeStyle = '#92400E';
-      ctx.lineWidth = 14;
+      ctx.strokeStyle = '#78350F';
+      ctx.lineWidth = 20;
       ctx.beginPath();
       ctx.moveTo(ropeLeftX, ropeY);
       ctx.quadraticCurveTo(ARENA_W / 2 + ropeOffset, ropeY + vibY, ropeRightX, ropeY);
       ctx.stroke();
 
       ctx.strokeStyle = '#F59E0B';
-      ctx.lineWidth = 9;
+      ctx.lineWidth = 13;
       ctx.beginPath();
       ctx.moveTo(ropeLeftX, ropeY);
       ctx.quadraticCurveTo(ARENA_W / 2 + ropeOffset, ropeY + vibY, ropeRightX, ropeY);
@@ -525,8 +589,8 @@ export const TugOfWarGame: React.FC<ActiveGameProps> = ({
 
       // Diagonal Twist Weave Strands
       ctx.strokeStyle = surgeRemaining > 0 ? '#FFFFFF' : '#FEF08A';
-      ctx.lineWidth = 4.5;
-      ctx.setLineDash([10, 10]);
+      ctx.lineWidth = 6;
+      ctx.setLineDash([12, 12]);
       ctx.lineDashOffset = -ropePulseWave * 6;
       ctx.beginPath();
       ctx.moveTo(ropeLeftX, ropeY);
@@ -539,28 +603,28 @@ export const TugOfWarGame: React.FC<ActiveGameProps> = ({
       const flagY = ropeY + vibY * 0.5;
       ctx.fillStyle = '#E2E8F0';
       ctx.strokeStyle = '#0F172A';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.5;
       ctx.beginPath();
-      ctx.roundRect(flagX - 7, flagY - 9, 14, 18, 4);
+      ctx.roundRect(flagX - 10, flagY - 12, 20, 24, 5);
       ctx.fill();
       ctx.stroke();
 
       ctx.fillStyle = '#FF3B5C';
       ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.moveTo(flagX, flagY + 6);
-      ctx.lineTo(flagX, flagY + 46);
-      ctx.lineTo(flagX + (ropeVel >= 0 ? 24 : -24), flagY + 30);
-      ctx.lineTo(flagX, flagY + 14);
+      ctx.moveTo(flagX, flagY + 8);
+      ctx.lineTo(flagX, flagY + 62);
+      ctx.lineTo(flagX + (ropeVel >= 0 ? 32 : -32), flagY + 40);
+      ctx.lineTo(flagX, flagY + 18);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
       leftSlots.forEach((sid, idx) => {
         drawTugger(
-          flagX - 115 - idx * 64,
-          ropeY + 14,
+          flagX - 135 - idx * 96,
+          ropeY + 18,
           sid,
           true,
           leanRef.current[sid] ?? 0,
@@ -570,8 +634,8 @@ export const TugOfWarGame: React.FC<ActiveGameProps> = ({
 
       rightSlots.forEach((sid, idx) => {
         drawTugger(
-          flagX + 115 + idx * 64,
-          ropeY + 14,
+          flagX + 135 + idx * 96,
+          ropeY + 18,
           sid,
           false,
           leanRef.current[sid] ?? 0,
@@ -590,6 +654,7 @@ export const TugOfWarGame: React.FC<ActiveGameProps> = ({
       }
 
       ctx.restore();
+      endFullStage(ctx);
       rafId = requestAnimationFrame(tick);
     };
 
@@ -652,15 +717,15 @@ export const TugOfWarGame: React.FC<ActiveGameProps> = ({
           color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
           touchAction: 'none',
         }}
-        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-20 w-20 sm:h-24 sm:w-24 flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
+        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
       >
-        <div className="text-xs sm:text-sm font-extrabold">
+        <div className="text-sm sm:text-base font-extrabold leading-none">
           {slot.label} {labelSide}
         </div>
-        <div className="mt-0.5 font-mono text-[10px] sm:text-xs tabular-nums opacity-95">
+        <div className="mt-1 font-mono text-xs sm:text-sm tabular-nums opacity-95">
           {pullCounts[slotId] ?? 0}
         </div>
-        <div className="text-[9px] font-bold opacity-85">PULL</div>
+        <div className="mt-0.5 text-[10px] sm:text-[11px] font-bold tracking-wide opacity-90">PULL</div>
       </button>
     );
   };
@@ -696,12 +761,10 @@ export const TugOfWarGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1 sm:p-1.5">
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
-          width={ARENA_W}
-          height={ARENA_H}
-          className="h-full w-full object-contain rounded-2xl"
+          className="block h-full w-full"
         />
 
         {countdownText && (

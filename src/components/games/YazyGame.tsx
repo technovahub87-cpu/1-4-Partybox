@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Dices, Flame, Hand, Sparkles } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
 import { soundEngine } from '../../utils/sound';
+import { beginFullStage, clientToArena, endFullStage } from '../../utils/canvasStage';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
 import { GameTopBar } from './GameTopBar';
@@ -200,9 +201,9 @@ export const YazyGame: React.FC<ActiveGameProps> = ({
     }));
 
     const dieLayout = (idx: number) => ({
-      x: 240 + idx * 140,
+      x: 220 + idx * 150,
       y: 285,
-      size: 94,
+      size: 108,
     });
     const rollBtnRect = { x: ARENA_W / 2 - 210, y: 425, w: 195, h: 66 };
     const bankBtnRect = { x: ARENA_W / 2 + 15, y: 425, w: 195, h: 66 };
@@ -445,9 +446,7 @@ export const YazyGame: React.FC<ActiveGameProps> = ({
     const onCanvasDown = (e: PointerEvent) => {
       const active = players[turnIdx];
       if (!active || active.isAi || countdownRemaining > 0 || isPausedRef.current || finished) return;
-      const rect = canvas.getBoundingClientRect();
-      const x = ((e.clientX - rect.left) / rect.width) * ARENA_W;
-      const y = ((e.clientY - rect.top) / rect.height) * ARENA_H;
+      const { x, y } = clientToArena(canvas, e.clientX, e.clientY, ARENA_W, ARENA_H);
 
       // Check dice clicks
       for (let i = 0; i < 5; i++) {
@@ -485,11 +484,11 @@ export const YazyGame: React.FC<ActiveGameProps> = ({
     const drawPip = (px: number, py: number, color: string) => {
       ctx.fillStyle = color;
       ctx.beginPath();
-      ctx.arc(px, py, 7.6, 0, Math.PI * 2);
+      ctx.arc(px, py, 8.6, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = 'rgba(255,255,255,0.22)';
       ctx.beginPath();
-      ctx.arc(px - 2, py - 2, 2.2, 0, Math.PI * 2);
+      ctx.arc(px - 2.2, py - 2.2, 2.6, 0, Math.PI * 2);
       ctx.fill();
     };
 
@@ -542,7 +541,7 @@ export const YazyGame: React.FC<ActiveGameProps> = ({
       ctx.fill();
 
       // Pips
-      const o = 24;
+      const o = 28;
       const pipColor = d.value === 1 ? '#DC2626' : '#0F172A';
       if (d.value === 1) {
         drawPip(0, 0, pipColor);
@@ -591,29 +590,54 @@ export const YazyGame: React.FC<ActiveGameProps> = ({
     };
 
     const renderScene = () => {
+      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, '#3B1408');
       // Mahogany Rail Background
-      const woodGrad = ctx.createLinearGradient(0, 0, ARENA_W, ARENA_H);
+      const woodGrad = ctx.createLinearGradient(
+        stage.visibleLeft,
+        stage.visibleTop,
+        stage.visibleRight,
+        stage.visibleBottom
+      );
       woodGrad.addColorStop(0, '#4A1D0D');
       woodGrad.addColorStop(0.5, '#6B2A14');
       woodGrad.addColorStop(1, '#3B1408');
       ctx.fillStyle = woodGrad;
-      ctx.fillRect(0, 0, ARENA_W, ARENA_H);
+      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
 
       // Felt Surface
-      const feltGrad = ctx.createRadialGradient(ARENA_W / 2, ARENA_H / 2, 40, ARENA_W / 2, ARENA_H / 2, 560);
+      const feltGrad = ctx.createRadialGradient(
+        ARENA_W / 2,
+        ARENA_H / 2,
+        40,
+        ARENA_W / 2,
+        ARENA_H / 2,
+        Math.max(stage.visibleW, stage.visibleH) * 0.56
+      );
       feltGrad.addColorStop(0, '#11633B');
       feltGrad.addColorStop(0.65, '#094025');
       feltGrad.addColorStop(1, '#042415');
       ctx.fillStyle = feltGrad;
       ctx.beginPath();
-      ctx.roundRect(26, 24, ARENA_W - 52, ARENA_H - 48, 36);
+      ctx.roundRect(
+        stage.visibleLeft + 26,
+        stage.visibleTop + 24,
+        stage.visibleW - 52,
+        stage.visibleH - 48,
+        36
+      );
       ctx.fill();
 
       // Gold Pin-Stripe Inlay
       ctx.strokeStyle = 'rgba(251, 191, 36, 0.45)';
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.roundRect(38, 36, ARENA_W - 76, ARENA_H - 72, 28);
+      ctx.roundRect(
+        stage.visibleLeft + 38,
+        stage.visibleTop + 36,
+        stage.visibleW - 76,
+        stage.visibleH - 72,
+        28
+      );
       ctx.stroke();
 
       const active = players[turnIdx];
@@ -731,6 +755,7 @@ export const YazyGame: React.FC<ActiveGameProps> = ({
         ctx.fill();
         ctx.restore();
       });
+      endFullStage(ctx);
     };
 
     const tick = (now: number) => {
@@ -911,14 +936,14 @@ export const YazyGame: React.FC<ActiveGameProps> = ({
           color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
           touchAction: 'none',
         }}
-        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-20 w-20 sm:h-24 sm:w-24 flex-col items-center justify-center font-display font-extrabold transition-all select-none cursor-pointer active:scale-95`}
+        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] flex-col items-center justify-center font-display font-extrabold transition-all select-none cursor-pointer active:scale-95`}
       >
-        <div className="flex items-center gap-1 text-xs sm:text-sm">
-          <Dices className="h-3.5 w-3.5" aria-hidden="true" />
+        <div className="flex items-center gap-1 text-sm sm:text-base">
+          <Dices className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 inline-flex items-center gap-0.5 text-[9px] sm:text-[10px] font-bold opacity-95">
-          <Hand className="h-2.5 w-2.5" aria-hidden="true" />
+        <span className="mt-0.5 inline-flex items-center gap-0.5 text-[11px] sm:text-xs font-bold opacity-95">
+          <Hand className="h-3 w-3" aria-hidden="true" />
           {isMyTurn ? `Roll (${rollsLeft})` : 'Wait'}
         </span>
       </button>
@@ -971,12 +996,10 @@ export const YazyGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1 sm:p-1.5">
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
-          width={ARENA_W}
-          height={ARENA_H}
-          className="h-full w-full rounded-2xl border-2 border-emerald-400/45 object-contain shadow-[0_0_55px_rgba(16,185,129,0.28)]"
+          className="block h-full w-full"
         />
 
         {countdownText && (

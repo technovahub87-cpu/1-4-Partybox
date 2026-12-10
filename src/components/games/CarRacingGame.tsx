@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Flame } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
 import { soundEngine } from '../../utils/sound';
+import { beginFullStage, endFullStage } from '../../utils/canvasStage';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
 import { GameTopBar } from './GameTopBar';
@@ -263,7 +264,7 @@ export const CarRacingGame: React.FC<ActiveGameProps> = ({
       ctx.save();
       ctx.translate(c.x, c.y);
       ctx.rotate(c.angle);
-      ctx.scale(1.24, 1.24);
+      ctx.scale(1.48, 1.48);
 
       // Ground Drop Shadow
       ctx.fillStyle = 'rgba(0,0,0,0.48)';
@@ -366,12 +367,12 @@ export const CarRacingGame: React.FC<ActiveGameProps> = ({
 
       // Player Tag
       ctx.save();
-      ctx.font = '800 11px "Outfit", sans-serif';
+      ctx.font = '800 12px "Outfit", sans-serif';
       ctx.textAlign = 'center';
       ctx.fillStyle = '#FFFFFF';
       ctx.shadowColor = 'rgba(0,0,0,0.9)';
       ctx.shadowBlur = 4;
-      ctx.fillText(c.isAi ? 'AI' : `P${c.id}`, c.x, c.y - 20);
+      ctx.fillText(c.isAi ? 'AI' : `P${c.id}`, c.x, c.y - 26);
       ctx.restore();
     };
 
@@ -567,14 +568,26 @@ export const CarRacingGame: React.FC<ActiveGameProps> = ({
       }
 
       // Render Track
-      ctx.clearRect(0, 0, ARENA_W, ARENA_H);
+      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, {
+        top: '#081817',
+        mid: '#10232C',
+        bottom: '#070410',
+        glow: 'rgba(16, 185, 129, 0.14)',
+      });
 
-      const turfGrad = ctx.createRadialGradient(ARENA_W / 2, ARENA_H / 2, 40, ARENA_W / 2, ARENA_H / 2, ARENA_W * 0.65);
+      const turfGrad = ctx.createRadialGradient(
+        ARENA_W / 2,
+        ARENA_H / 2,
+        40,
+        ARENA_W / 2,
+        ARENA_H / 2,
+        Math.max(stage.visibleW, stage.visibleH) * 0.65
+      );
       turfGrad.addColorStop(0, '#0F2E28');
       turfGrad.addColorStop(0.65, '#13212E');
       turfGrad.addColorStop(1, '#080412');
       ctx.fillStyle = turfGrad;
-      ctx.fillRect(0, 0, ARENA_W, ARENA_H);
+      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
 
       ctx.save();
       ctx.lineJoin = 'round';
@@ -660,6 +673,7 @@ export const CarRacingGame: React.FC<ActiveGameProps> = ({
         ctx.restore();
       }
 
+      endFullStage(ctx);
       rafId = requestAnimationFrame(tick);
     };
 
@@ -702,8 +716,8 @@ export const CarRacingGame: React.FC<ActiveGameProps> = ({
     return (
       <div
         key={slotId}
-        className={`${posClass} z-20 flex items-center gap-1.5 rounded-2xl border bg-[#090514]/82 p-1.5 backdrop-blur-md`}
-        style={{ borderColor: `${slot.hex}99`, touchAction: 'none' }}
+        className={`${posClass} z-20 flex items-center gap-1.5 rounded-full border-2 bg-[#090514]/82 p-1.5 shadow-[0_10px_24px_rgba(0,0,0,0.65)] backdrop-blur-md`}
+        style={{ borderColor: slot.metallicRim, touchAction: 'none' }}
       >
         <button
           type="button"
@@ -717,9 +731,9 @@ export const CarRacingGame: React.FC<ActiveGameProps> = ({
           onPointerCancel={() => setTouchBtn(slotId, 'left', false)}
           onPointerLeave={() => setTouchBtn(slotId, 'left', false)}
           style={{ touchAction: 'none' }}
-          className="flex h-12 w-12 items-center justify-center rounded-full border border-white/20 bg-white/10 text-white active:bg-white/25 cursor-pointer"
+          className="flex h-13 w-13 sm:h-14 sm:w-14 items-center justify-center rounded-full border-2 border-white/25 bg-white/12 text-white active:scale-95 active:bg-white/25 cursor-pointer"
         >
-          <ChevronLeft className="h-6 w-6" aria-hidden="true" />
+          <ChevronLeft className="h-7 w-7" aria-hidden="true" />
         </button>
 
         <button
@@ -737,9 +751,9 @@ export const CarRacingGame: React.FC<ActiveGameProps> = ({
             color: slot.id === 4 ? '#422006' : slot.id === 3 ? '#052E16' : '#FFFFFF',
             touchAction: 'none',
           }}
-          className={`corner-pad-round p${slotId} flex h-13 w-13 flex-col items-center justify-center font-display text-[10px] font-extrabold active:scale-95 cursor-pointer`}
+          className={`corner-pad-round p${slotId} flex h-16 w-16 sm:h-[70px] sm:w-[70px] flex-col items-center justify-center font-display text-[11px] font-extrabold active:scale-95 cursor-pointer`}
         >
-          <Flame className="h-3.5 w-3.5" aria-hidden="true" />
+          <Flame className="h-4 w-4" aria-hidden="true" />
           <span>L{hud?.lap ?? 1}/{TOTAL_LAPS}</span>
         </button>
 
@@ -755,9 +769,9 @@ export const CarRacingGame: React.FC<ActiveGameProps> = ({
           onPointerCancel={() => setTouchBtn(slotId, 'right', false)}
           onPointerLeave={() => setTouchBtn(slotId, 'right', false)}
           style={{ touchAction: 'none' }}
-          className="flex h-12 w-12 items-center justify-center rounded-full border border-white/20 bg-white/10 text-white active:bg-white/25 cursor-pointer"
+          className="flex h-13 w-13 sm:h-14 sm:w-14 items-center justify-center rounded-full border-2 border-white/25 bg-white/12 text-white active:scale-95 active:bg-white/25 cursor-pointer"
         >
-          <ChevronRight className="h-6 w-6" aria-hidden="true" />
+          <ChevronRight className="h-7 w-7" aria-hidden="true" />
         </button>
       </div>
     );
@@ -800,12 +814,10 @@ export const CarRacingGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1 sm:p-1.5">
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
-          width={ARENA_W}
-          height={ARENA_H}
-          className="h-full w-full object-contain rounded-2xl"
+          className="block h-full w-full"
         />
 
         {countdownText && (

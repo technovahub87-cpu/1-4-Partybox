@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Flame, Hand } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
+import { beginFullStage, endFullStage } from '../../utils/canvasStage';
 import { soundEngine } from '../../utils/sound';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
@@ -61,9 +62,9 @@ interface ShockwaveRing {
 
 const LOGICAL_SIZE = 720;
 const CENTER = LOGICAL_SIZE / 2;
-const INITIAL_ARENA_RADIUS = 315;
-const MIN_ARENA_RADIUS = 205;
-const SPINNER_RADIUS = 33;
+const INITIAL_ARENA_RADIUS = 330;
+const MIN_ARENA_RADIUS = 215;
+const SPINNER_RADIUS = 48;
 
 export const SpinnerWarGame: React.FC<ActiveGameProps> = ({
   playerCount,
@@ -262,6 +263,7 @@ export const SpinnerWarGame: React.FC<ActiveGameProps> = ({
 
       ctx.save();
       ctx.translate(core.x, core.y);
+      ctx.scale(1.38, 1.38);
 
       // Pulsing outer aura ring
       ctx.strokeStyle = primary;
@@ -449,12 +451,12 @@ export const SpinnerWarGame: React.FC<ActiveGameProps> = ({
 
       // Upright Player Tag
       ctx.save();
-      ctx.font = '700 11px "Outfit", sans-serif';
+      ctx.font = '900 15px "Outfit", sans-serif';
       ctx.textAlign = 'center';
       ctx.fillStyle = '#FFFFFF';
       ctx.shadowColor = 'rgba(0,0,0,0.85)';
       ctx.shadowBlur = 4;
-      ctx.fillText(s.isAi ? 'AI' : `P${s.id}`, s.x, s.y - r - 11);
+      ctx.fillText(s.isAi ? 'AI' : `P${s.id}`, s.x, s.y - r - 14);
       ctx.restore();
     };
 
@@ -734,8 +736,14 @@ export const SpinnerWarGame: React.FC<ActiveGameProps> = ({
 
       shakePower *= Math.pow(0.02, dt);
 
-      // Render Arena
-      ctx.clearRect(0, 0, LOGICAL_SIZE, LOGICAL_SIZE);
+      // Render Full-Stage Volcanic Reactor Arena
+      const stage = beginFullStage(ctx, canvas, LOGICAL_SIZE, LOGICAL_SIZE, {
+        top: '#19081B',
+        mid: '#120518',
+        bottom: '#080412',
+        glow: 'rgba(225, 29, 72, 0.16)',
+        gridColor: 'rgba(255, 255, 255, 0.04)',
+      });
       ctx.save();
       if (shakePower > 0.3) {
         ctx.translate(
@@ -744,12 +752,24 @@ export const SpinnerWarGame: React.FC<ActiveGameProps> = ({
         );
       }
 
-      const bgGrad = ctx.createRadialGradient(CENTER, CENTER, arenaRadius * 0.7, CENTER, CENTER, LOGICAL_SIZE * 0.6);
-      bgGrad.addColorStop(0, '#3D0E26');
-      bgGrad.addColorStop(0.75, '#19081B');
+      const bgGrad = ctx.createRadialGradient(
+        CENTER,
+        CENTER,
+        arenaRadius * 0.7,
+        CENTER,
+        CENTER,
+        Math.max(stage.visibleW, stage.visibleH) * 0.65
+      );
+      bgGrad.addColorStop(0, '#4C0E2E');
+      bgGrad.addColorStop(0.65, '#19081B');
       bgGrad.addColorStop(1, '#080412');
       ctx.fillStyle = bgGrad;
-      ctx.fillRect(0, 0, LOGICAL_SIZE, LOGICAL_SIZE);
+      ctx.fillRect(
+        stage.visibleLeft - 20,
+        stage.visibleTop - 20,
+        stage.visibleW + 40,
+        stage.visibleH + 40
+      );
 
       ctx.fillStyle = 'rgba(0,0,0,0.6)';
       ctx.beginPath();
@@ -819,6 +839,7 @@ export const SpinnerWarGame: React.FC<ActiveGameProps> = ({
       }
 
       ctx.restore();
+      endFullStage(ctx);
       rafId = requestAnimationFrame(tick);
     };
 
@@ -898,16 +919,16 @@ export const SpinnerWarGame: React.FC<ActiveGameProps> = ({
           color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
           touchAction: 'none',
         }}
-        className={`${positionClass} corner-pad-round p${slotId} z-20 flex h-20 w-20 sm:h-24 sm:w-24 flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer ${
+        className={`${positionClass} corner-pad-round p${slotId} z-20 flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer ${
           !status.alive ? 'opacity-30 grayscale' : 'active:scale-95'
         }`}
       >
-        <div className="flex items-center gap-1 text-xs sm:text-sm">
-          <Flame className="h-3.5 w-3.5" aria-hidden="true" />
+        <div className="flex items-center gap-1 text-sm sm:text-base">
+          <Flame className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 text-[9px] sm:text-[10px] font-bold opacity-90 inline-flex items-center gap-0.5">
-          <Hand className="h-2.5 w-2.5" aria-hidden="true" />
+        <span className="mt-1 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-1">
+          <Hand className="h-3.5 w-3.5" aria-hidden="true" />
           Dash
         </span>
       </button>
@@ -947,12 +968,10 @@ export const SpinnerWarGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1 sm:p-1.5">
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
-          width={LOGICAL_SIZE}
-          height={LOGICAL_SIZE}
-          className="h-full w-full object-contain"
+          className="block h-full w-full"
         />
 
         {countdownText && (

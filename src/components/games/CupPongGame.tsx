@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Flame, Hand, Target, Timer } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
+import { beginFullStage, endFullStage, StageFrame } from '../../utils/canvasStage';
 import { soundEngine } from '../../utils/sound';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
@@ -407,14 +408,26 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
       return shooterId !== cupOwnerId;
     };
 
-    const drawTableArena = () => {
+    const drawTableArena = (stage: StageFrame) => {
+      const vl = stage.visibleLeft;
+      const vt = stage.visibleTop;
+      const vw = stage.visibleW;
+      const vh = stage.visibleH;
+
       // Warm crimson-plum party arcade backdrop
-      const bg = ctx.createRadialGradient(ARENA_W / 2, ARENA_H / 2, 60, ARENA_W / 2, ARENA_H / 2, 660);
+      const bg = ctx.createRadialGradient(
+        ARENA_W / 2,
+        ARENA_H / 2,
+        60,
+        ARENA_W / 2,
+        ARENA_H / 2,
+        Math.max(vw, vh) * 0.7,
+      );
       bg.addColorStop(0, '#4A1230');
       bg.addColorStop(0.55, '#2A091B');
       bg.addColorStop(1, '#12030D');
       ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, ARENA_W, ARENA_H);
+      ctx.fillRect(vl, vt, vw, vh);
 
       // Ambient overhead spotlight pools
       for (const lx of [260, 520, 780]) {
@@ -422,7 +435,7 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
         glow.addColorStop(0, 'rgba(253, 224, 71, 0.14)');
         glow.addColorStop(1, 'rgba(253, 224, 71, 0)');
         ctx.fillStyle = glow;
-        ctx.fillRect(lx - 220, 0, 440, 420);
+        ctx.fillRect(lx - 220, vt, 440, 420 - vt);
       }
 
       // Polished Mahogany Oak Table Frame with Outer Bevel Shadow
@@ -484,7 +497,7 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
     const drawShadedCup = (cup: TableCup) => {
       if (!cup.active && cup.sinkAnim <= 0) return;
 
-      const scale = cup.active ? 1 : Math.max(0, cup.sinkAnim);
+      const scale = (cup.active ? 1 : Math.max(0, cup.sinkAnim)) * 1.18;
       const r = cup.radius * scale;
       const cupH = 26 * scale;
       const wobX = Math.sin(elapsed * 26) * cup.wobble * 4;
@@ -575,7 +588,7 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
       ctx.ellipse(shadowX, shadowY + 8, 12 * shadowScale, 6 * shadowScale, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      const r = 10 + h * 0.045;
+      const r = 12 + h * 0.05;
       ctx.save();
       ctx.translate(x, y - h);
 
@@ -860,7 +873,11 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
         if (c.life <= 0) callouts.splice(i, 1);
       }
 
-      drawTableArena();
+      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, {
+        top: '#2A091B',
+        bottom: '#12030D',
+      });
+      drawTableArena(stage);
 
       // Sort cups back-to-front by Y so perspective overlaps cleanly
       const sortedCups = [...cups].sort((a, b) => a.y - b.y);
@@ -904,6 +921,7 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
         ctx.save();
         ctx.translate(p.baseX, p.baseY);
         ctx.rotate(p.aimAngle);
+        ctx.scale(1.24, 1.24);
         ctx.fillStyle = '#0F172A';
         ctx.strokeStyle = p.color;
         ctx.lineWidth = 3;
@@ -959,6 +977,7 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
         ctx.restore();
       }
 
+      endFullStage(ctx);
       rafId = requestAnimationFrame(tick);
     };
 
@@ -1036,14 +1055,14 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
           color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
           touchAction: 'none',
         }}
-        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-20 w-20 sm:h-24 sm:w-24 flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
+        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
       >
-        <div className="flex items-center gap-1 text-xs sm:text-sm">
-          <Target className="h-3.5 w-3.5" aria-hidden="true" />
+        <div className="flex items-center gap-1 text-sm sm:text-base">
+          <Target className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 text-[9px] sm:text-[10px] font-bold opacity-95 inline-flex items-center gap-0.5">
-          <Hand className="h-2.5 w-2.5" aria-hidden="true" />
+        <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-1">
+          <Hand className="h-3 w-3" aria-hidden="true" />
           {pressed ? 'Release!' : 'Shoot!'}
         </span>
       </button>
@@ -1089,12 +1108,10 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1 sm:p-1.5">
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
-          width={ARENA_W}
-          height={ARENA_H}
-          className="h-full w-full object-contain rounded-2xl border-2 border-rose-400/40 shadow-[0_0_55px_rgba(255,59,92,0.28)]"
+          className="block h-full w-full"
         />
 
         {countdownText && (

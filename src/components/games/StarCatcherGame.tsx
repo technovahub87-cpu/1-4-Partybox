@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Flame, Hand, Sparkles, Timer } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
 import { soundEngine } from '../../utils/sound';
+import { beginFullStage, clientToArena, endFullStage } from '../../utils/canvasStage';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
 import { GameTopBar } from './GameTopBar';
@@ -220,15 +221,14 @@ export const StarCatcherGame: React.FC<ActiveGameProps> = ({
 
     const onCanvasPointerDown = (e: PointerEvent) => {
       if (playerCount !== 1 || countdownTimer > 0 || isPausedRef.current || finished) return;
-      const rect = canvas.getBoundingClientRect();
-      const x = ((e.clientX - rect.left) / rect.width) * ARENA_W;
-      canvasPointerXRef.current = { active: true, x };
+      const pt = clientToArena(canvas, e.clientX, e.clientY, ARENA_W, ARENA_H);
+      canvasPointerXRef.current = { active: true, x: pt.x };
     };
 
     const onCanvasPointerMove = (e: PointerEvent) => {
       if (!canvasPointerXRef.current.active || playerCount !== 1) return;
-      const rect = canvas.getBoundingClientRect();
-      canvasPointerXRef.current.x = ((e.clientX - rect.left) / rect.width) * ARENA_W;
+      const pt = clientToArena(canvas, e.clientX, e.clientY, ARENA_W, ARENA_H);
+      canvasPointerXRef.current.x = pt.x;
     };
 
     const onCanvasPointerUp = () => {
@@ -280,6 +280,7 @@ export const StarCatcherGame: React.FC<ActiveGameProps> = ({
       ctx.save();
       ctx.translate(obj.x, obj.y);
       ctx.rotate(obj.rot);
+      ctx.scale(1.26, 1.26);
 
       if (obj.kind === 'star' || obj.kind === 'comet') {
         const isComet = obj.kind === 'comet';
@@ -358,6 +359,7 @@ export const StarCatcherGame: React.FC<ActiveGameProps> = ({
 
       ctx.save();
       ctx.translate(p.x, p.y);
+      ctx.scale(1.28, 1.28);
       if (p.stunTimer > 0) {
         ctx.globalAlpha = 0.6;
         ctx.rotate(Math.sin(elapsed * 26) * 0.16);
@@ -415,31 +417,37 @@ export const StarCatcherGame: React.FC<ActiveGameProps> = ({
     };
 
     const renderScene = () => {
+      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, {
+        top: '#07051A',
+        mid: '#171342',
+        bottom: '#2E1065',
+        glow: 'rgba(168, 85, 247, 0.14)',
+      });
       ctx.save();
       if (screenShake > 0) {
         const mag = screenShake * 10;
         ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
       }
 
-      // Deep Twilight Cosmic Gradient
-      const sky = ctx.createLinearGradient(0, 0, 0, ARENA_H);
+      // Deep Twilight Cosmic Gradient across full visible stage
+      const sky = ctx.createLinearGradient(0, stage.visibleTop, 0, stage.visibleBottom);
       sky.addColorStop(0, '#07051A');
       sky.addColorStop(0.55, '#171342');
       sky.addColorStop(1, '#2E1065');
       ctx.fillStyle = sky;
-      ctx.fillRect(0, 0, ARENA_W, ARENA_H);
+      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
 
       // Aurora Nebula Ribbon
-      const aurora = ctx.createLinearGradient(0, 60, ARENA_W, 240);
+      const aurora = ctx.createLinearGradient(stage.visibleLeft, 60, stage.visibleRight, 240);
       aurora.addColorStop(0, 'rgba(56, 189, 248, 0.08)');
       aurora.addColorStop(0.5, 'rgba(168, 85, 247, 0.16)');
       aurora.addColorStop(1, 'rgba(244, 63, 94, 0.08)');
       ctx.fillStyle = aurora;
       ctx.beginPath();
-      ctx.moveTo(0, 140);
-      ctx.bezierCurveTo(320, 40, 720, 240, ARENA_W, 110);
-      ctx.lineTo(ARENA_W, 250);
-      ctx.bezierCurveTo(700, 320, 340, 150, 0, 230);
+      ctx.moveTo(stage.visibleLeft, 140);
+      ctx.bezierCurveTo(320, 40, 720, 240, stage.visibleRight, 110);
+      ctx.lineTo(stage.visibleRight, 250);
+      ctx.bezierCurveTo(700, 320, 340, 150, stage.visibleLeft, 230);
       ctx.closePath();
       ctx.fill();
 
@@ -452,18 +460,18 @@ export const StarCatcherGame: React.FC<ActiveGameProps> = ({
         ctx.fill();
       }
 
-      // Distant mountain horizon ridge
+      // Distant mountain horizon ridge across full width
       ctx.fillStyle = '#0F0B29';
       ctx.beginPath();
-      ctx.moveTo(0, ARENA_H);
-      ctx.lineTo(0, ARENA_H - 95);
+      ctx.moveTo(stage.visibleLeft, stage.visibleBottom);
+      ctx.lineTo(stage.visibleLeft, ARENA_H - 95);
       ctx.lineTo(180, ARENA_H - 148);
       ctx.lineTo(360, ARENA_H - 102);
       ctx.lineTo(540, ARENA_H - 165);
       ctx.lineTo(760, ARENA_H - 108);
       ctx.lineTo(930, ARENA_H - 146);
-      ctx.lineTo(ARENA_W, ARENA_H - 96);
-      ctx.lineTo(ARENA_W, ARENA_H);
+      ctx.lineTo(stage.visibleRight, ARENA_H - 96);
+      ctx.lineTo(stage.visibleRight, stage.visibleBottom);
       ctx.closePath();
       ctx.fill();
 
@@ -471,8 +479,8 @@ export const StarCatcherGame: React.FC<ActiveGameProps> = ({
       ctx.strokeStyle = 'rgba(125, 211, 252, 0.32)';
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.moveTo(42, RAIL_Y + 20);
-      ctx.lineTo(ARENA_W - 42, RAIL_Y + 20);
+      ctx.moveTo(stage.visibleLeft + 24, RAIL_Y + 20);
+      ctx.lineTo(stage.visibleRight - 24, RAIL_Y + 20);
       ctx.stroke();
 
       // Falling Objects
@@ -505,6 +513,7 @@ export const StarCatcherGame: React.FC<ActiveGameProps> = ({
       }
 
       ctx.restore();
+      endFullStage(ctx);
     };
 
     const finalizeMatch = () => {
@@ -884,14 +893,14 @@ export const StarCatcherGame: React.FC<ActiveGameProps> = ({
           color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
           touchAction: 'none',
         }}
-        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-20 w-20 sm:h-24 sm:w-24 flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
+        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
       >
-        <div className="flex items-center gap-1 text-xs sm:text-sm">
-          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+        <div className="flex items-center gap-1 text-sm sm:text-base">
+          <Sparkles className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 text-[9px] sm:text-[10px] font-bold opacity-95 inline-flex items-center gap-0.5">
-          <Hand className="h-2.5 w-2.5" aria-hidden="true" />
+        <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5">
+          <Hand className="h-3 w-3" aria-hidden="true" />
           Dash!
         </span>
       </button>
@@ -943,12 +952,10 @@ export const StarCatcherGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1 sm:p-1.5">
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
-          width={ARENA_W}
-          height={ARENA_H}
-          className="h-full w-full object-contain rounded-2xl border-2 border-indigo-400/45 shadow-[0_0_55px_rgba(99,102,241,0.3)]"
+          className="block h-full w-full"
         />
 
         {countdownText && (

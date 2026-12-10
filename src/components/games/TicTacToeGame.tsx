@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Grid3X3, Hand, Timer } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
 import { soundEngine } from '../../utils/sound';
+import { beginFullStage, clientToArena, endFullStage, StageFrame } from '../../utils/canvasStage';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
 import { GameTopBar } from './GameTopBar';
@@ -332,7 +333,7 @@ export const TicTacToeGame: React.FC<ActiveGameProps> = ({
 
       if (owner === 1) {
         // Sculpted Crimson X
-        const arm = size * 0.31;
+        const arm = size * 0.34;
         ctx.strokeStyle = '#0F172A';
         ctx.lineWidth = 17;
         ctx.lineCap = 'round';
@@ -360,7 +361,7 @@ export const TicTacToeGame: React.FC<ActiveGameProps> = ({
         ctx.stroke();
       } else if (owner === 2) {
         // Sculpted Cobalt Ring O
-        const r = size * 0.31;
+        const r = size * 0.34;
         ctx.strokeStyle = '#0F172A';
         ctx.lineWidth = 17;
         ctx.beginPath();
@@ -380,7 +381,7 @@ export const TicTacToeGame: React.FC<ActiveGameProps> = ({
         ctx.stroke();
       } else if (owner === 3) {
         // Sculpted Emerald Triangle ▲
-        const r = size * 0.34;
+        const r = size * 0.36;
         ctx.strokeStyle = '#0F172A';
         ctx.lineWidth = 15;
         ctx.lineJoin = 'round';
@@ -396,8 +397,8 @@ export const TicTacToeGame: React.FC<ActiveGameProps> = ({
         ctx.stroke();
       } else {
         // Sculpted Gold Star ★
-        const outerR = size * 0.36;
-        const innerR = size * 0.16;
+        const outerR = size * 0.38;
+        const innerR = size * 0.17;
         ctx.fillStyle = color;
         ctx.strokeStyle = '#FFFFFF';
         ctx.lineWidth = 2.5;
@@ -426,14 +427,21 @@ export const TicTacToeGame: React.FC<ActiveGameProps> = ({
       ctx.restore();
     };
 
-    const drawTableAndBoard = (blitz: boolean) => {
+    const drawTableAndBoard = (blitz: boolean, stage: StageFrame) => {
       // Architectural Slate & Brass Desk
-      const bg = ctx.createRadialGradient(ARENA_W / 2, ARENA_H / 2, 70, ARENA_W / 2, ARENA_H / 2, 620);
+      const bg = ctx.createRadialGradient(
+        ARENA_W / 2,
+        ARENA_H / 2,
+        70,
+        ARENA_W / 2,
+        ARENA_H / 2,
+        Math.max(stage.visibleW, stage.visibleH) * 0.65
+      );
       bg.addColorStop(0, blitz ? '#26183D' : '#17253B');
       bg.addColorStop(0.6, '#0E1729');
       bg.addColorStop(1, '#060A14');
       ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, ARENA_W, ARENA_H);
+      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
 
       // Outer Carved Slate & Brass Slab Frame
       ctx.fillStyle = 'rgba(0,0,0,0.55)';
@@ -696,8 +704,9 @@ export const TicTacToeGame: React.FC<ActiveGameProps> = ({
         if (c.life <= 0) callouts.splice(i, 1);
       }
 
+      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, '#060A14');
       const blitz = remaining <= 10 && countdownTimer <= 0;
-      drawTableAndBoard(blitz);
+      drawTableAndBoard(blitz, stage);
 
       // Identify oldest piece for active owner if at maxPerOwner so user sees which fades next
       const curOwner = players[turnIdx].markOwner;
@@ -768,6 +777,7 @@ export const TicTacToeGame: React.FC<ActiveGameProps> = ({
         ctx.restore();
       }
 
+      endFullStage(ctx);
       rafId = requestAnimationFrame(tick);
     };
 
@@ -817,16 +827,7 @@ export const TicTacToeGame: React.FC<ActiveGameProps> = ({
     const canvas = canvasRef.current;
     if (!canvas) return;
     soundEngine.unlockNow();
-    const rect = canvas.getBoundingClientRect();
-    const scale = Math.min(rect.width / ARENA_W, rect.height / ARENA_H);
-    const drawW = ARENA_W * scale;
-    const drawH = ARENA_H * scale;
-    const offX = (rect.width - drawW) / 2;
-    const offY = (rect.height - drawH) / 2;
-    canvasCellClickRef.current = {
-      x: ((e.clientX - rect.left - offX) / drawW) * ARENA_W,
-      y: ((e.clientY - rect.top - offY) / drawH) * ARENA_H,
-    };
+    canvasCellClickRef.current = clientToArena(canvas, e.clientX, e.clientY, ARENA_W, ARENA_H);
   };
 
   const startRoundPad = (slotId: 1 | 2 | 3 | 4, e: React.PointerEvent<HTMLButtonElement>) => {
@@ -885,14 +886,14 @@ export const TicTacToeGame: React.FC<ActiveGameProps> = ({
           color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
           touchAction: 'none',
         }}
-        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-20 w-20 sm:h-24 sm:w-24 flex-col items-center justify-center font-display font-extrabold transition-all select-none cursor-pointer active:scale-95`}
+        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] flex-col items-center justify-center font-display font-extrabold transition-all select-none cursor-pointer active:scale-95`}
       >
-        <div className="flex items-center gap-1 text-xs sm:text-sm">
-          <Grid3X3 className="h-3.5 w-3.5" aria-hidden="true" />
+        <div className="flex items-center gap-1 text-sm sm:text-base">
+          <Grid3X3 className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 text-[9px] sm:text-[10px] font-bold opacity-95 inline-flex items-center gap-0.5">
-          <Hand className="h-2.5 w-2.5" aria-hidden="true" />
+        <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5">
+          <Hand className="h-3 w-3" aria-hidden="true" />
           {isMyTurn ? 'Place!' : 'Wait'}
         </span>
       </button>
@@ -945,13 +946,11 @@ export const TicTacToeGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1 sm:p-1.5">
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
-          width={ARENA_W}
-          height={ARENA_H}
           onPointerDown={handleCanvasClick}
-          className="h-full w-full object-contain rounded-2xl border-2 border-sky-400/40 shadow-[0_0_55px_rgba(96,165,250,0.25)] cursor-pointer"
+          className="block h-full w-full cursor-pointer"
         />
 
         {countdownText && (

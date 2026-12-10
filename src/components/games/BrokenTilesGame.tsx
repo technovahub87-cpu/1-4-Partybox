@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Flame, Hand, Sparkles, Timer } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
+import { beginFullStage, endFullStage, StageFrame } from '../../utils/canvasStage';
 import { soundEngine } from '../../utils/sound';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
@@ -262,25 +263,38 @@ export const BrokenTilesGame: React.FC<ActiveGameProps> = ({
       soundEngine.playJump();
     };
 
-    const drawAbyssBackground = (frenzy: boolean) => {
-      const bg = ctx.createRadialGradient(ARENA_W / 2, ARENA_H / 2, 60, ARENA_W / 2, ARENA_H / 2, 640);
+    const drawAbyssBackground = (stage: StageFrame, frenzy: boolean) => {
+      const vl = stage.visibleLeft;
+      const vt = stage.visibleTop;
+      const vw = stage.visibleW;
+      const vh = stage.visibleH;
+      const vb = stage.visibleBottom;
+
+      const bg = ctx.createRadialGradient(
+        ARENA_W / 2,
+        ARENA_H / 2,
+        60,
+        ARENA_W / 2,
+        ARENA_H / 2,
+        Math.max(vw, vh) * 0.72,
+      );
       bg.addColorStop(0, frenzy ? '#2E1038' : '#0B243D');
       bg.addColorStop(0.6, frenzy ? '#1A0B26' : '#071728');
       bg.addColorStop(1, '#020812');
       ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, ARENA_W, ARENA_H);
+      ctx.fillRect(vl, vt, vw, vh);
 
       // Volumetric aurora shafts descending into the chasm
       for (const beam of [220, 520, 820]) {
-        const g = ctx.createLinearGradient(beam, 0, beam + 90, ARENA_H);
+        const g = ctx.createLinearGradient(beam, vt, beam + 90, vb);
         g.addColorStop(0, frenzy ? 'rgba(244, 63, 94, 0.14)' : 'rgba(34, 211, 238, 0.11)');
         g.addColorStop(1, 'rgba(34, 211, 238, 0)');
         ctx.fillStyle = g;
         ctx.beginPath();
-        ctx.moveTo(beam - 45, 0);
-        ctx.lineTo(beam + 45, 0);
-        ctx.lineTo(beam + 185, ARENA_H);
-        ctx.lineTo(beam + 15, ARENA_H);
+        ctx.moveTo(beam - 45, vt);
+        ctx.lineTo(beam + 45, vt);
+        ctx.lineTo(beam + 185, vb);
+        ctx.lineTo(beam + 15, vb);
         ctx.closePath();
         ctx.fill();
       }
@@ -421,7 +435,8 @@ export const BrokenTilesGame: React.FC<ActiveGameProps> = ({
       if (!g.active) return;
       const bob = Math.sin(elapsed * 5 + g.id) * 4;
       ctx.save();
-      ctx.translate(g.x, g.y - 10 + bob);
+      ctx.translate(g.x, g.y - 12 + bob);
+      ctx.scale(1.24, 1.24);
 
       // Soft hex shadow on tile
       ctx.fillStyle = 'rgba(4,16,30,0.4)';
@@ -490,7 +505,7 @@ export const BrokenTilesGame: React.FC<ActiveGameProps> = ({
       }
 
       ctx.translate(0, -leapLift + (p.fallTimer > 0 ? (1.1 - p.fallTimer) * 75 : 0));
-      ctx.scale(fallShrink, fallShrink);
+      ctx.scale(fallShrink * 1.35, fallShrink * 1.35);
 
       const step = Math.sin(p.stride) * 6;
 
@@ -538,14 +553,14 @@ export const BrokenTilesGame: React.FC<ActiveGameProps> = ({
 
       if (p.fallTimer <= 0) {
         ctx.save();
-        ctx.font = '800 11px "Outfit", sans-serif';
+        ctx.font = '800 12px "Outfit", sans-serif';
         ctx.textAlign = 'center';
         ctx.fillStyle = '#090D16';
         ctx.beginPath();
-        ctx.roundRect(p.x - 15, p.y - 46 - leapLift, 30, 15, 5);
+        ctx.roundRect(p.x - 16, p.y - 54 - leapLift, 32, 16, 5);
         ctx.fill();
         ctx.fillStyle = p.color;
-        ctx.fillText(p.isAi ? 'AI' : `P${p.id}`, p.x, p.y - 35 - leapLift);
+        ctx.fillText(p.isAi ? 'AI' : `P${p.id}`, p.x, p.y - 42 - leapLift);
         ctx.restore();
       }
     };
@@ -927,7 +942,11 @@ export const BrokenTilesGame: React.FC<ActiveGameProps> = ({
       }
 
       const frenzy = remaining <= 10 && countdownTimer <= 0;
-      drawAbyssBackground(frenzy);
+      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, {
+        top: frenzy ? '#1A0B26' : '#071728',
+        bottom: '#020812',
+      });
+      drawAbyssBackground(stage, frenzy);
 
       for (const t of tiles) drawHexTile(t, frenzy);
       for (const g of gems) drawSkyGem(g);
@@ -983,6 +1002,7 @@ export const BrokenTilesGame: React.FC<ActiveGameProps> = ({
         ctx.restore();
       }
 
+      endFullStage(ctx);
       rafId = requestAnimationFrame(tick);
     };
 
@@ -1066,14 +1086,14 @@ export const BrokenTilesGame: React.FC<ActiveGameProps> = ({
           color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
           touchAction: 'none',
         }}
-        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-20 w-20 sm:h-24 sm:w-24 flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
+        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
       >
-        <div className="flex items-center gap-1 text-xs sm:text-sm">
-          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+        <div className="flex items-center gap-1 text-sm sm:text-base">
+          <Sparkles className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 text-[9px] sm:text-[10px] font-bold opacity-95 inline-flex items-center gap-0.5">
-          <Hand className="h-2.5 w-2.5" aria-hidden="true" />
+        <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-1">
+          <Hand className="h-3 w-3" aria-hidden="true" />
           Hop!
         </span>
       </button>
@@ -1125,12 +1145,10 @@ export const BrokenTilesGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1 sm:p-1.5">
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
-          width={ARENA_W}
-          height={ARENA_H}
-          className="h-full w-full object-contain rounded-2xl border-2 border-cyan-400/40 shadow-[0_0_55px_rgba(34,211,238,0.25)]"
+          className="block h-full w-full"
         />
 
         {countdownText && (

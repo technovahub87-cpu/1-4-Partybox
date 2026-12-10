@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Crosshair } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
 import { soundEngine } from '../../utils/sound';
+import { beginFullStage, endFullStage } from '../../utils/canvasStage';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
 import { GameTopBar } from './GameTopBar';
@@ -350,7 +351,7 @@ export const TankBattleGame: React.FC<ActiveGameProps> = ({
     const drawTank = (t: TankEntity) => {
       ctx.save();
       ctx.translate(t.x, t.y);
-      ctx.scale(1.2, 1.2);
+      ctx.scale(1.42, 1.42);
 
       // Ground Shadow
       ctx.save();
@@ -456,14 +457,14 @@ export const TankBattleGame: React.FC<ActiveGameProps> = ({
         ctx.strokeStyle = '#090514';
         ctx.lineWidth = 1.2;
         ctx.beginPath();
-        ctx.roundRect(t.x - 16 + p * 11, t.y - 34, 9, 5, 2);
+        ctx.roundRect(t.x - 16 + p * 11, t.y - 42, 9, 5, 2);
         ctx.fill();
         ctx.stroke();
       }
-      ctx.font = '800 11px "Outfit", sans-serif';
+      ctx.font = '800 12px "Outfit", sans-serif';
       ctx.textAlign = 'center';
       ctx.fillStyle = '#FFFFFF';
-      ctx.fillText(t.isAi ? 'AI' : `P${t.id}`, t.x, t.y - 39);
+      ctx.fillText(t.isAi ? 'AI' : `P${t.id}`, t.x, t.y - 48);
       ctx.restore();
     };
 
@@ -675,33 +676,47 @@ export const TankBattleGame: React.FC<ActiveGameProps> = ({
       shake *= Math.pow(0.02, dt);
 
       // Render Arena
-      ctx.clearRect(0, 0, ARENA_W, ARENA_H);
+      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, {
+        top: '#1E293B',
+        mid: '#15202E',
+        bottom: '#0F172A',
+        glow: 'rgba(245, 158, 11, 0.12)',
+        gridColor: 'rgba(148,163,184,0.08)',
+        gridStep: 60,
+      });
       ctx.save();
       if (shake > 0.2) {
         ctx.translate((Math.random() - 0.5) * shake * 2, (Math.random() - 0.5) * shake * 2);
       }
 
-      // Armored Steel Floor
-      const floorGrad = ctx.createRadialGradient(ARENA_W / 2, ARENA_H / 2, 40, ARENA_W / 2, ARENA_H / 2, ARENA_W * 0.65);
+      // Armored Steel Floor across entire visible stage
+      const floorGrad = ctx.createRadialGradient(
+        ARENA_W / 2,
+        ARENA_H / 2,
+        40,
+        ARENA_W / 2,
+        ARENA_H / 2,
+        Math.max(stage.visibleW, stage.visibleH) * 0.65
+      );
       floorGrad.addColorStop(0, '#334155');
       floorGrad.addColorStop(0.65, '#1E293B');
       floorGrad.addColorStop(1, '#0F172A');
       ctx.fillStyle = floorGrad;
-      ctx.fillRect(0, 0, ARENA_W, ARENA_H);
+      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
 
-      // Floor Plating Grid
+      // Floor Plating Grid across entire visible stage
       ctx.strokeStyle = 'rgba(148,163,184,0.12)';
       ctx.lineWidth = 1.5;
-      for (let gx = 60; gx < ARENA_W; gx += 60) {
+      for (let gx = Math.floor(stage.visibleLeft / 60) * 60; gx <= stage.visibleRight; gx += 60) {
         ctx.beginPath();
-        ctx.moveTo(gx, 0);
-        ctx.lineTo(gx, ARENA_H);
+        ctx.moveTo(gx, stage.visibleTop);
+        ctx.lineTo(gx, stage.visibleBottom);
         ctx.stroke();
       }
-      for (let gy = 60; gy < ARENA_H; gy += 60) {
+      for (let gy = Math.floor(stage.visibleTop / 60) * 60; gy <= stage.visibleBottom; gy += 60) {
         ctx.beginPath();
-        ctx.moveTo(0, gy);
-        ctx.lineTo(ARENA_W, gy);
+        ctx.moveTo(stage.visibleLeft, gy);
+        ctx.lineTo(stage.visibleRight, gy);
         ctx.stroke();
       }
 
@@ -761,6 +776,7 @@ export const TankBattleGame: React.FC<ActiveGameProps> = ({
       }
 
       ctx.restore();
+      endFullStage(ctx);
       rafId = requestAnimationFrame(tick);
     };
 
@@ -801,13 +817,13 @@ export const TankBattleGame: React.FC<ActiveGameProps> = ({
     if (!start || start.pointerId !== e.pointerId) return;
     const dx = e.clientX - start.x;
     const dy = e.clientY - start.y;
-    const maxR = 26;
+    const maxR = 40;
     const dist = Math.hypot(dx, dy);
     const clamped = dist > maxR ? maxR / dist : 1;
     const vx = (dx * clamped) / maxR;
     const vy = (dy * clamped) / maxR;
     stickVecRef.current[slotId] = { dx: vx, dy: vy };
-    setStickVisuals((prev) => ({ ...prev, [slotId]: { x: vx * 16, y: vy * 16 } }));
+    setStickVisuals((prev) => ({ ...prev, [slotId]: { x: vx * 26, y: vy * 26 } }));
   };
 
   const handleStickUp = (slotId: 1 | 2 | 3 | 4) => {
@@ -823,48 +839,73 @@ export const TankBattleGame: React.FC<ActiveGameProps> = ({
     const status = hpStatus.find((h) => h.id === slotId);
     const alive = (status?.hp ?? 3) > 0;
     const offset = stickVisuals[slotId] ?? { x: 0, y: 0 };
+    const isRight = slotId === 2 || slotId === 4;
 
     return (
       <div
         key={slotId}
-        className={`${posClass} z-20 flex items-center gap-2 rounded-2xl border border-white/15 bg-[#0D0D14]/86 p-2 backdrop-blur-md transition-opacity ${
+        className={`${posClass} z-20 flex items-center gap-2 transition-opacity ${
           alive ? 'opacity-100' : 'opacity-30 grayscale pointer-events-none'
         }`}
-        style={{ borderColor: `${slot.hex}88`, touchAction: 'none' }}
+        style={{ touchAction: 'none' }}
       >
+        {isRight && (
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              soundEngine.unlockNow();
+              fireReqRef.current[slotId] = true;
+            }}
+            style={{
+              color: slot.id === 4 ? '#422006' : '#FFFFFF',
+              touchAction: 'none',
+            }}
+            className={`corner-pad-round p${slotId} flex h-14 w-14 sm:h-16 sm:w-16 flex-col items-center justify-center font-display text-[10px] sm:text-xs font-extrabold active:scale-95 cursor-pointer`}
+          >
+            <Crosshair className="h-4 w-4" aria-hidden="true" />
+            <span>FIRE</span>
+          </button>
+        )}
+
         <div
           onPointerDown={(e) => handleStickDown(slotId, e)}
           onPointerMove={(e) => handleStickMove(slotId, e)}
           onPointerUp={() => handleStickUp(slotId)}
           onPointerCancel={() => handleStickUp(slotId)}
           aria-label={`${slot.label} tank drive stick`}
-          className="relative flex h-16 w-16 items-center justify-center rounded-full border-2 bg-white/5 cursor-grab active:cursor-grabbing"
+          className="relative flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] items-center justify-center rounded-full border-3 bg-[#090D16]/75 shadow-[0_10px_24px_rgba(0,0,0,0.65)] backdrop-blur-md cursor-grab active:cursor-grabbing"
           style={{ borderColor: slot.metallicRim, touchAction: 'none' }}
         >
           <span
-            className={`corner-pad-round p${slotId} h-7 w-7 transition-transform duration-75`}
+            className={`corner-pad-round p${slotId} flex h-12 w-12 sm:h-14 sm:w-14 items-center justify-center font-display text-xs sm:text-sm font-extrabold transition-transform duration-75`}
             style={{
+              color: slot.id === 4 ? '#422006' : slot.id === 3 ? '#052E16' : '#FFFFFF',
               transform: `translate3d(${offset.x}px, ${offset.y}px, 0)`,
             }}
-          />
+          >
+            {slot.label}
+          </span>
         </div>
 
-        <button
-          type="button"
-          onPointerDown={(e) => {
-            e.preventDefault();
-            soundEngine.unlockNow();
-            fireReqRef.current[slotId] = true;
-          }}
-          style={{
-            color: slot.id === 4 ? '#422006' : slot.id === 3 ? '#052E16' : '#FFFFFF',
-            touchAction: 'none',
-          }}
-          className={`corner-pad-round p${slotId} flex h-14 w-14 flex-col items-center justify-center font-display text-[10px] font-extrabold active:scale-95 cursor-pointer`}
-        >
-          <Crosshair className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>FIRE</span>
-        </button>
+        {!isRight && (
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              soundEngine.unlockNow();
+              fireReqRef.current[slotId] = true;
+            }}
+            style={{
+              color: slot.id === 3 ? '#052E16' : '#FFFFFF',
+              touchAction: 'none',
+            }}
+            className={`corner-pad-round p${slotId} flex h-14 w-14 sm:h-16 sm:w-16 flex-col items-center justify-center font-display text-[10px] sm:text-xs font-extrabold active:scale-95 cursor-pointer`}
+          >
+            <Crosshair className="h-4 w-4" aria-hidden="true" />
+            <span>FIRE</span>
+          </button>
+        )}
       </div>
     );
   };
@@ -893,12 +934,10 @@ export const TankBattleGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1 sm:p-1.5">
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
-          width={ARENA_W}
-          height={ARENA_H}
-          className="h-full w-full object-contain rounded-2xl"
+          className="block h-full w-full"
         />
 
         {countdownText && (

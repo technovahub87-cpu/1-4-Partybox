@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Anchor, Flame, Hand, Timer } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
 import { soundEngine } from '../../utils/sound';
+import { beginFullStage, endFullStage } from '../../utils/canvasStage';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
 import { GameTopBar } from './GameTopBar';
@@ -270,13 +271,13 @@ export const SeaBattleGame: React.FC<ActiveGameProps> = ({
       soundEngine.playNavalCannon();
     };
 
-    const drawOceanScene = (barrage: boolean) => {
+    const drawOceanScene = (barrage: boolean, stage: ReturnType<typeof beginFullStage>) => {
       // Twilight Naval Sky + Moonlight Horizon
-      const sky = ctx.createLinearGradient(0, 0, 0, 120);
+      const sky = ctx.createLinearGradient(0, stage.visibleTop, 0, 120);
       sky.addColorStop(0, '#020B18');
       sky.addColorStop(1, barrage ? '#1E1B4B' : '#0A2C4A');
       ctx.fillStyle = sky;
-      ctx.fillRect(0, 0, ARENA_W, 118);
+      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, 118 - stage.visibleTop);
 
       // Moon & ocean shimmer
       const moon = ctx.createRadialGradient(ARENA_W / 2, 54, 8, ARENA_W / 2, 54, 72);
@@ -289,12 +290,12 @@ export const SeaBattleGame: React.FC<ActiveGameProps> = ({
       ctx.fill();
 
       // Deep rolling ocean waters
-      const sea = ctx.createLinearGradient(0, 110, 0, ARENA_H);
+      const sea = ctx.createLinearGradient(0, 110, 0, stage.visibleBottom);
       sea.addColorStop(0, '#075985');
       sea.addColorStop(0.5, '#0369A1');
       sea.addColorStop(1, '#082F49');
       ctx.fillStyle = sea;
-      ctx.fillRect(0, 110, ARENA_W, ARENA_H - 110);
+      ctx.fillRect(stage.visibleLeft, 110, stage.visibleW, stage.visibleBottom - 110);
 
       // Subtle Radar Range Grid Arcs
       ctx.strokeStyle = 'rgba(125, 211, 252, 0.14)';
@@ -308,12 +309,13 @@ export const SeaBattleGame: React.FC<ActiveGameProps> = ({
       // Animated Wave Crests
       ctx.strokeStyle = 'rgba(224, 242, 254, 0.22)';
       ctx.lineWidth = 2.2;
-      for (let row = 0; row < 7; row++) {
+      for (let row = 0; row < 9; row++) {
         const y = 148 + row * 68;
+        if (y > stage.visibleBottom) break;
         ctx.beginPath();
-        for (let x = 0; x <= ARENA_W; x += 26) {
+        for (let x = stage.visibleLeft; x <= stage.visibleRight + 26; x += 26) {
           const wy = y + Math.sin(x * 0.024 + elapsed * 2.4 + row) * 5;
-          if (x === 0) ctx.moveTo(x, wy);
+          if (x === stage.visibleLeft) ctx.moveTo(x, wy);
           else ctx.lineTo(x, wy);
         }
         ctx.stroke();
@@ -326,6 +328,7 @@ export const SeaBattleGame: React.FC<ActiveGameProps> = ({
 
       ctx.save();
       ctx.translate(ship.x, ship.y + bobY);
+      ctx.scale(1.22, 1.22);
       if (ship.respawnTimer > 0) {
         ctx.globalAlpha = 0.35;
         ctx.translate(0, (1 - ship.respawnTimer) * 14);
@@ -677,7 +680,8 @@ export const SeaBattleGame: React.FC<ActiveGameProps> = ({
       }
 
       const barrage = remaining <= 10 && countdownTimer <= 0;
-      drawOceanScene(barrage);
+      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, '#082F49');
+      drawOceanScene(barrage, stage);
 
       for (const rp of ripples) {
         ctx.save();
@@ -743,7 +747,7 @@ export const SeaBattleGame: React.FC<ActiveGameProps> = ({
           ctx.globalAlpha = ((i + 1) / sh.trail.length) * 0.45;
           ctx.fillStyle = sh.color;
           ctx.beginPath();
-          ctx.arc(tp.x, tp.y - tp.h, 5.5, 0, Math.PI * 2);
+          ctx.arc(tp.x, tp.y - tp.h, 6.8, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
         }
@@ -751,13 +755,13 @@ export const SeaBattleGame: React.FC<ActiveGameProps> = ({
         if (cur) {
           ctx.fillStyle = 'rgba(0,0,0,0.35)';
           ctx.beginPath();
-          ctx.ellipse(cur.x, cur.y + 4, 8, 4, 0, 0, Math.PI * 2);
+          ctx.ellipse(cur.x, cur.y + 4, 10, 5, 0, 0, Math.PI * 2);
           ctx.fill();
           ctx.fillStyle = '#FACC15';
           ctx.strokeStyle = '#FFFFFF';
           ctx.lineWidth = 2;
           ctx.beginPath();
-          ctx.arc(cur.x, cur.y - cur.h, 8, 0, Math.PI * 2);
+          ctx.arc(cur.x, cur.y - cur.h, 10, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
         }
@@ -795,6 +799,7 @@ export const SeaBattleGame: React.FC<ActiveGameProps> = ({
         ctx.restore();
       }
 
+      endFullStage(ctx);
       rafId = requestAnimationFrame(tick);
     };
 
@@ -837,7 +842,7 @@ export const SeaBattleGame: React.FC<ActiveGameProps> = ({
     const origin = padOriginXRef.current[slotId];
     if (!origin || origin.pointerId !== e.pointerId) return;
     const dx = e.clientX - origin.x;
-    padSteerRef.current[slotId] = Math.abs(dx) > 8 ? Math.max(-1, Math.min(1, dx / 24)) : 0;
+    padSteerRef.current[slotId] = Math.abs(dx) > 8 ? Math.max(-1, Math.min(1, dx / 40)) : 0;
   };
 
   const endRoundPad = (slotId: 1 | 2 | 3 | 4) => {
@@ -872,14 +877,14 @@ export const SeaBattleGame: React.FC<ActiveGameProps> = ({
           color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
           touchAction: 'none',
         }}
-        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-20 w-20 sm:h-24 sm:w-24 flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
+        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
       >
-        <div className="flex items-center gap-1 text-xs sm:text-sm">
-          <Anchor className="h-3.5 w-3.5" aria-hidden="true" />
+        <div className="flex items-center gap-1 text-sm sm:text-base">
+          <Anchor className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 text-[9px] sm:text-[10px] font-bold opacity-95 inline-flex items-center gap-0.5">
-          <Hand className="h-2.5 w-2.5" aria-hidden="true" />
+        <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5">
+          <Hand className="h-3 w-3" aria-hidden="true" />
           {pressed ? 'Release!' : 'Fire!'}
         </span>
       </button>
@@ -931,12 +936,10 @@ export const SeaBattleGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1 sm:p-1.5">
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
-          width={ARENA_W}
-          height={ARENA_H}
-          className="h-full w-full object-contain rounded-2xl border-2 border-sky-400/40 shadow-[0_0_55px_rgba(14,165,233,0.28)]"
+          className="block h-full w-full"
         />
 
         {countdownText && (

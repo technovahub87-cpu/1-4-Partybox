@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Flame, Hand, Snowflake, Timer } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
+import { beginFullStage, clientToArena, endFullStage } from '../../utils/canvasStage';
 import { soundEngine } from '../../utils/sound';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
@@ -343,13 +344,8 @@ export const FrozenBeaksGame: React.FC<ActiveGameProps> = ({
       keysHeldRef.current.delete(e.code);
     };
 
-    const toArenaPos = (clientX: number, clientY: number) => {
-      const rect = canvas.getBoundingClientRect();
-      return {
-        x: ((clientX - rect.left) / rect.width) * ARENA_W,
-        y: ((clientY - rect.top) / rect.height) * ARENA_H,
-      };
-    };
+    const toArenaPos = (clientX: number, clientY: number) =>
+      clientToArena(canvas, clientX, clientY, ARENA_W, ARENA_H);
 
     const onCanvasDown = (e: PointerEvent) => {
       if (playerCount !== 1) return;
@@ -377,6 +373,7 @@ export const FrozenBeaksGame: React.FC<ActiveGameProps> = ({
       ctx.save();
       ctx.translate(f.x, f.y + Math.sin(nowSec * 5 + f.wobble) * 2.5);
       ctx.rotate(Math.sin(nowSec * 4 + f.wobble) * 0.14);
+      ctx.scale(1.24, 1.24);
 
       if (f.kind === 'salmon') {
         const halo = ctx.createRadialGradient(0, 0, 4, 0, 0, 26);
@@ -430,6 +427,7 @@ export const FrozenBeaksGame: React.FC<ActiveGameProps> = ({
       if (p.respawnTimer > 0) return;
       ctx.save();
       ctx.translate(p.x, p.y);
+      ctx.scale(1.26, 1.26);
       if (p.invulnTimer > 0 && Math.floor(nowSec * 16) % 2 === 0) {
         ctx.globalAlpha = 0.55;
       }
@@ -556,13 +554,22 @@ export const FrozenBeaksGame: React.FC<ActiveGameProps> = ({
     };
 
     const renderScene = (nowSec: number) => {
+      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, {
+        top: '#072D4F',
+        bottom: '#03152A',
+      });
+      const vl = stage.visibleLeft;
+      const vt = stage.visibleTop;
+      const vw = stage.visibleW;
+      const vh = stage.visibleH;
+
       // Arctic Ocean
-      const seaGrad = ctx.createRadialGradient(cx, cy, 120, cx, cy, 620);
+      const seaGrad = ctx.createRadialGradient(cx, cy, 120, cx, cy, Math.max(vw, vh) * 0.68);
       seaGrad.addColorStop(0, '#0E4B75');
       seaGrad.addColorStop(0.6, '#072D4F');
       seaGrad.addColorStop(1, '#03152A');
       ctx.fillStyle = seaGrad;
-      ctx.fillRect(0, 0, ARENA_W, ARENA_H);
+      ctx.fillRect(vl, vt, vw, vh);
 
       // Animated Ocean Ripples
       ctx.save();
@@ -678,8 +685,8 @@ export const FrozenBeaksGame: React.FC<ActiveGameProps> = ({
       // Snowfall overlay
       ctx.fillStyle = 'rgba(255,255,255,0.75)';
       snowflakes.forEach((s) => {
-        const sx = ((s.x + nowSec * s.spdX + Math.sin(nowSec + s.phase) * 12) % ARENA_W + ARENA_W) % ARENA_W;
-        const sy = (s.y + nowSec * s.spdY) % ARENA_H;
+        const sx = vl + (((s.x + nowSec * s.spdX + Math.sin(nowSec + s.phase) * 12) % vw + vw) % vw);
+        const sy = vt + (((s.y + nowSec * s.spdY) % vh + vh) % vh);
         ctx.beginPath();
         ctx.arc(sx, sy, s.r, 0, Math.PI * 2);
         ctx.fill();
@@ -698,6 +705,8 @@ export const FrozenBeaksGame: React.FC<ActiveGameProps> = ({
         ctx.fillText(c.text, c.x, c.y);
         ctx.restore();
       });
+
+      endFullStage(ctx);
     };
 
     const tick = (now: number) => {
@@ -1044,14 +1053,14 @@ export const FrozenBeaksGame: React.FC<ActiveGameProps> = ({
           color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
           touchAction: 'none',
         }}
-        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-20 w-20 sm:h-24 sm:w-24 flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
+        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
       >
-        <div className="flex items-center gap-1 text-xs sm:text-sm">
-          <Snowflake className="h-3.5 w-3.5" aria-hidden="true" />
+        <div className="flex items-center gap-1 text-sm sm:text-base">
+          <Snowflake className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 inline-flex items-center gap-0.5 text-[9px] sm:text-[10px] font-bold opacity-95">
-          <Hand className="h-2.5 w-2.5" aria-hidden="true" />
+        <span className="mt-0.5 inline-flex items-center gap-1 text-[11px] sm:text-xs font-bold opacity-95">
+          <Hand className="h-3 w-3" aria-hidden="true" />
           Slide!
         </span>
       </button>
@@ -1103,12 +1112,10 @@ export const FrozenBeaksGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1 sm:p-1.5">
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
-          width={ARENA_W}
-          height={ARENA_H}
-          className="h-full w-full rounded-2xl border-2 border-sky-300/45 object-contain shadow-[0_0_55px_rgba(56,189,248,0.28)]"
+          className="block h-full w-full"
         />
 
         {countdownText && (

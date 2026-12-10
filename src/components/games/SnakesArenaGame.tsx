@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Zap } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
 import { soundEngine } from '../../utils/sound';
+import { beginFullStage, endFullStage } from '../../utils/canvasStage';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
 import { GameTopBar } from './GameTopBar';
@@ -234,7 +235,7 @@ export const SnakesArenaGame: React.FC<ActiveGameProps> = ({
     };
 
     const drawFruit = (f: SnakeFruit) => {
-      const sc = 1 + Math.sin(f.bob) * 0.1;
+      const sc = (1 + Math.sin(f.bob) * 0.1) * 1.28;
       ctx.save();
       ctx.translate(f.x, f.y);
       ctx.scale(sc, sc);
@@ -310,7 +311,7 @@ export const SnakesArenaGame: React.FC<ActiveGameProps> = ({
       for (let i = s.trail.length - 1; i >= 1; i -= 2) {
         const pt = s.trail[i];
         const t = 1 - i / s.trail.length;
-        const radius = 5.5 + t * 7.5;
+        const radius = 7 + t * 9.5;
         const isStripe = Math.floor(i / 4) % 2 === 0;
 
         ctx.save();
@@ -335,6 +336,7 @@ export const SnakesArenaGame: React.FC<ActiveGameProps> = ({
       ctx.save();
       ctx.translate(s.x, s.y);
       ctx.rotate(s.angle);
+      ctx.scale(1.3, 1.3);
 
       // Flicking Crimson Forked Tongue
       if (Math.sin(s.tonguePhase) > 0.1) {
@@ -385,12 +387,12 @@ export const SnakesArenaGame: React.FC<ActiveGameProps> = ({
 
       // Upright Tag
       ctx.save();
-      ctx.font = '800 11px "Outfit", sans-serif';
+      ctx.font = '800 12px "Outfit", sans-serif';
       ctx.textAlign = 'center';
       ctx.fillStyle = '#FFFFFF';
       ctx.shadowColor = 'rgba(0,0,0,0.9)';
       ctx.shadowBlur = 4;
-      ctx.fillText(s.isAi ? 'AI' : `P${s.id}`, s.x, s.y - 20);
+      ctx.fillText(s.isAi ? 'AI' : `P${s.id}`, s.x, s.y - 25);
       ctx.restore();
     };
 
@@ -578,32 +580,46 @@ export const SnakesArenaGame: React.FC<ActiveGameProps> = ({
 
       shake *= Math.pow(0.02, dt);
 
-      ctx.clearRect(0, 0, ARENA_W, ARENA_H);
+      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, {
+        top: '#0A1E1A',
+        mid: '#091A16',
+        bottom: '#061210',
+        glow: 'rgba(74, 222, 128, 0.14)',
+        gridColor: 'rgba(74, 222, 128, 0.06)',
+        gridStep: 48,
+      });
       ctx.save();
       if (shake > 0.2) {
         ctx.translate((Math.random() - 0.5) * shake * 2, (Math.random() - 0.5) * shake * 2);
       }
 
-      // Jungle-Stone Tiled Floor
-      const bgGrad = ctx.createRadialGradient(ARENA_W / 2, ARENA_H / 2, 40, ARENA_W / 2, ARENA_H / 2, ARENA_W * 0.65);
+      // Jungle-Stone Tiled Floor extending across entire visible stage
+      const bgGrad = ctx.createRadialGradient(
+        ARENA_W / 2,
+        ARENA_H / 2,
+        40,
+        ARENA_W / 2,
+        ARENA_H / 2,
+        Math.max(stage.visibleW, stage.visibleH) * 0.65
+      );
       bgGrad.addColorStop(0, '#0F2E22');
       bgGrad.addColorStop(0.65, '#0A1E1A');
       bgGrad.addColorStop(1, '#061210');
       ctx.fillStyle = bgGrad;
-      ctx.fillRect(0, 0, ARENA_W, ARENA_H);
+      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
 
       ctx.strokeStyle = 'rgba(74, 222, 128, 0.08)';
       ctx.lineWidth = 1.5;
-      for (let gx = 48; gx < ARENA_W; gx += 48) {
+      for (let gx = Math.floor(stage.visibleLeft / 48) * 48; gx <= stage.visibleRight; gx += 48) {
         ctx.beginPath();
-        ctx.moveTo(gx, 0);
-        ctx.lineTo(gx, ARENA_H);
+        ctx.moveTo(gx, stage.visibleTop);
+        ctx.lineTo(gx, stage.visibleBottom);
         ctx.stroke();
       }
-      for (let gy = 48; gy < ARENA_H; gy += 48) {
+      for (let gy = Math.floor(stage.visibleTop / 48) * 48; gy <= stage.visibleBottom; gy += 48) {
         ctx.beginPath();
-        ctx.moveTo(0, gy);
-        ctx.lineTo(ARENA_W, gy);
+        ctx.moveTo(stage.visibleLeft, gy);
+        ctx.lineTo(stage.visibleRight, gy);
         ctx.stroke();
       }
 
@@ -631,6 +647,7 @@ export const SnakesArenaGame: React.FC<ActiveGameProps> = ({
       }
 
       ctx.restore();
+      endFullStage(ctx);
       rafId = requestAnimationFrame(tick);
     };
 
@@ -671,13 +688,13 @@ export const SnakesArenaGame: React.FC<ActiveGameProps> = ({
     if (!start || start.pointerId !== e.pointerId) return;
     const dx = e.clientX - start.x;
     const dy = e.clientY - start.y;
-    const maxR = 26;
+    const maxR = 40;
     const dist = Math.hypot(dx, dy);
     const clamped = dist > maxR ? maxR / dist : 1;
     const vx = (dx * clamped) / maxR;
     const vy = (dy * clamped) / maxR;
     stickVecRef.current[slotId] = { dx: vx, dy: vy };
-    setStickVisuals((prev) => ({ ...prev, [slotId]: { x: vx * 16, y: vy * 16 } }));
+    setStickVisuals((prev) => ({ ...prev, [slotId]: { x: vx * 26, y: vy * 26 } }));
   };
 
   const handleStickUp = (slotId: 1 | 2 | 3 | 4) => {
@@ -693,57 +710,91 @@ export const SnakesArenaGame: React.FC<ActiveGameProps> = ({
     const status = hudStats.find((h) => h.id === slotId);
     const alive = status?.alive ?? true;
     const offset = stickVisuals[slotId] ?? { x: 0, y: 0 };
+    const isRight = slotId === 2 || slotId === 4;
 
     return (
       <div
         key={slotId}
-        className={`${posClass} z-20 flex items-center gap-2 rounded-2xl border bg-[#0D0D14]/86 p-2 backdrop-blur-md transition-opacity ${
+        className={`${posClass} z-20 flex items-center gap-2 transition-opacity ${
           alive ? 'opacity-100' : 'opacity-30 grayscale pointer-events-none'
         }`}
-        style={{ borderColor: `${slot.hex}88`, touchAction: 'none' }}
+        style={{ touchAction: 'none' }}
       >
+        {isRight && (
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              soundEngine.unlockNow();
+              boostPadRef.current[slotId] = true;
+            }}
+            onPointerUp={() => {
+              boostPadRef.current[slotId] = false;
+            }}
+            onPointerCancel={() => {
+              boostPadRef.current[slotId] = false;
+            }}
+            onPointerLeave={() => {
+              boostPadRef.current[slotId] = false;
+            }}
+            style={{
+              color: slot.id === 4 ? '#422006' : '#FFFFFF',
+              touchAction: 'none',
+            }}
+            className={`corner-pad-round p${slotId} flex h-14 w-14 sm:h-16 sm:w-16 flex-col items-center justify-center font-display text-[10px] sm:text-xs font-extrabold active:scale-95 cursor-pointer`}
+          >
+            <Zap className="h-4 w-4" aria-hidden="true" />
+            <span>BOOST</span>
+          </button>
+        )}
+
         <div
           onPointerDown={(e) => handleStickDown(slotId, e)}
           onPointerMove={(e) => handleStickMove(slotId, e)}
           onPointerUp={() => handleStickUp(slotId)}
           onPointerCancel={() => handleStickUp(slotId)}
           aria-label={`${slot.label} snake steering stick`}
-          className="relative flex h-16 w-16 items-center justify-center rounded-full border-2 bg-white/5 cursor-grab active:cursor-grabbing"
+          className="relative flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] items-center justify-center rounded-full border-3 bg-[#090D16]/75 shadow-[0_10px_24px_rgba(0,0,0,0.65)] backdrop-blur-md cursor-grab active:cursor-grabbing"
           style={{ borderColor: slot.metallicRim, touchAction: 'none' }}
         >
           <span
-            className={`corner-pad-round p${slotId} h-7 w-7 transition-transform duration-75`}
+            className={`corner-pad-round p${slotId} flex h-12 w-12 sm:h-14 sm:w-14 items-center justify-center font-display text-xs sm:text-sm font-extrabold transition-transform duration-75`}
             style={{
+              color: slot.id === 4 ? '#422006' : slot.id === 3 ? '#052E16' : '#FFFFFF',
               transform: `translate3d(${offset.x}px, ${offset.y}px, 0)`,
             }}
-          />
+          >
+            {slot.label}
+          </span>
         </div>
 
-        <button
-          type="button"
-          onPointerDown={(e) => {
-            e.preventDefault();
-            soundEngine.unlockNow();
-            boostPadRef.current[slotId] = true;
-          }}
-          onPointerUp={() => {
-            boostPadRef.current[slotId] = false;
-          }}
-          onPointerCancel={() => {
-            boostPadRef.current[slotId] = false;
-          }}
-          onPointerLeave={() => {
-            boostPadRef.current[slotId] = false;
-          }}
-          style={{
-            color: slot.id === 4 ? '#422006' : slot.id === 3 ? '#052E16' : '#FFFFFF',
-            touchAction: 'none',
-          }}
-          className={`corner-pad-round p${slotId} flex h-14 w-14 flex-col items-center justify-center font-display text-[10px] font-extrabold active:scale-95 cursor-pointer`}
-        >
-          <Zap className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>BOOST</span>
-        </button>
+        {!isRight && (
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              soundEngine.unlockNow();
+              boostPadRef.current[slotId] = true;
+            }}
+            onPointerUp={() => {
+              boostPadRef.current[slotId] = false;
+            }}
+            onPointerCancel={() => {
+              boostPadRef.current[slotId] = false;
+            }}
+            onPointerLeave={() => {
+              boostPadRef.current[slotId] = false;
+            }}
+            style={{
+              color: slot.id === 3 ? '#052E16' : '#FFFFFF',
+              touchAction: 'none',
+            }}
+            className={`corner-pad-round p${slotId} flex h-14 w-14 sm:h-16 sm:w-16 flex-col items-center justify-center font-display text-[10px] sm:text-xs font-extrabold active:scale-95 cursor-pointer`}
+          >
+            <Zap className="h-4 w-4" aria-hidden="true" />
+            <span>BOOST</span>
+          </button>
+        )}
       </div>
     );
   };
@@ -770,12 +821,10 @@ export const SnakesArenaGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1 sm:p-1.5">
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
-          width={ARENA_W}
-          height={ARENA_H}
-          className="h-full w-full object-contain rounded-2xl"
+          className="block h-full w-full"
         />
 
         {countdownText && (

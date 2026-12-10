@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Sparkles } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
+import { beginFullStage, endFullStage } from '../../utils/canvasStage';
 import { soundEngine } from '../../utils/sound';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
@@ -34,10 +35,8 @@ interface PaintDroplet {
   life: number;
 }
 
-const ARENA_W = 800;
-const ARENA_H = 520;
 const MATCH_DURATION = 30;
-const ROLLER_SPEED = 245;
+const ROLLER_SPEED = 275;
 
 export const PaintFightGame: React.FC<ActiveGameProps> = ({
   playerCount,
@@ -47,6 +46,11 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
   onSurpriseNextGame,
   onMatchComplete,
 }) => {
+  const [isPortrait] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerHeight > window.innerWidth * 1.05 : false
+  );
+  const ARENA_W = isPortrait ? 620 : 880;
+  const ARENA_H = isPortrait ? 880 : 620;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [matchSeed, setMatchSeed] = useState(0);
   const [timeLeft, setTimeLeft] = useState(MATCH_DURATION);
@@ -204,22 +208,22 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
       pCtx.rotate(angle);
       pCtx.fillStyle = color;
       pCtx.beginPath();
-      pCtx.roundRect(-14, -23, 28, 46, 10);
+      pCtx.roundRect(-22, -36, 44, 72, 14);
       pCtx.fill();
 
       // Glossy wet highlight & bristle stipple edge
-      pCtx.fillStyle = 'rgba(255,255,255,0.16)';
+      pCtx.fillStyle = 'rgba(255,255,255,0.18)';
       pCtx.beginPath();
-      pCtx.roundRect(-7, -15, 11, 26, 5);
+      pCtx.roundRect(-11, -24, 17, 42, 7);
       pCtx.fill();
       pCtx.restore();
 
-      if (Math.random() < 0.4) {
-        const ox = x + (Math.random() - 0.5) * 48;
-        const oy = y + (Math.random() - 0.5) * 48;
+      if (Math.random() < 0.45) {
+        const ox = x + (Math.random() - 0.5) * 68;
+        const oy = y + (Math.random() - 0.5) * 68;
         pCtx.fillStyle = color;
         pCtx.beginPath();
-        pCtx.arc(ox, oy, 2.5 + Math.random() * 4.5, 0, Math.PI * 2);
+        pCtx.arc(ox, oy, 3.5 + Math.random() * 5.5, 0, Math.PI * 2);
         pCtx.fill();
       }
     };
@@ -227,41 +231,40 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
     const triggerSplashBurst = (p: PaintRollerPlayer) => {
       if (p.burstCooldown > 0) return;
       p.burstCooldown = 1.8;
-      shake = Math.max(shake, 7);
+      shake = Math.max(shake, 8);
       soundEngine.playSplash();
 
       pCtx.save();
       pCtx.fillStyle = p.color;
       pCtx.beginPath();
-      pCtx.arc(p.x, p.y, 58, 0, Math.PI * 2);
+      pCtx.arc(p.x, p.y, 82, 0, Math.PI * 2);
       pCtx.fill();
-      for (let i = 0; i < 12; i++) {
-        const a = (i * Math.PI * 2) / 12 + Math.random() * 0.35;
-        const dist = 44 + Math.random() * 38;
+      for (let i = 0; i < 14; i++) {
+        const a = (i * Math.PI * 2) / 14 + Math.random() * 0.35;
+        const dist = 62 + Math.random() * 52;
         pCtx.beginPath();
-        pCtx.arc(p.x + Math.cos(a) * dist, p.y + Math.sin(a) * dist, 10 + Math.random() * 14, 0, Math.PI * 2);
+        pCtx.arc(p.x + Math.cos(a) * dist, p.y + Math.sin(a) * dist, 14 + Math.random() * 18, 0, Math.PI * 2);
         pCtx.fill();
       }
-      // Wet glossy specular arcs inside pool
       pCtx.strokeStyle = 'rgba(255,255,255,0.28)';
-      pCtx.lineWidth = 4;
+      pCtx.lineWidth = 5;
       pCtx.lineCap = 'round';
       pCtx.beginPath();
-      pCtx.arc(p.x - 10, p.y - 10, 26, -2.4, -0.8);
+      pCtx.arc(p.x - 14, p.y - 14, 36, -2.4, -0.8);
       pCtx.stroke();
       pCtx.restore();
 
-      for (let i = 0; i < 18; i++) {
+      for (let i = 0; i < 20; i++) {
         const a = Math.random() * Math.PI * 2;
-        const spd = 120 + Math.random() * 220;
+        const spd = 140 + Math.random() * 250;
         droplets.push({
           x: p.x,
           y: p.y,
           vx: Math.cos(a) * spd,
           vy: Math.sin(a) * spd,
-          radius: 4 + Math.random() * 5,
+          radius: 5 + Math.random() * 6,
           color: p.color,
-          life: 0.4,
+          life: 0.42,
         });
       }
     };
@@ -310,6 +313,7 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
     const drawRoller = (p: PaintRollerPlayer) => {
       ctx.save();
       ctx.translate(p.x, p.y);
+      ctx.scale(1.55, 1.55);
       ctx.rotate(p.angle);
 
       // Ground Drop Shadow
@@ -408,12 +412,12 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
 
       // Upright Label
       ctx.save();
-      ctx.font = '700 11px "Outfit", sans-serif';
+      ctx.font = '800 15px "Outfit", sans-serif';
       ctx.textAlign = 'center';
       ctx.fillStyle = '#FFFFFF';
-      ctx.shadowColor = 'rgba(0,0,0,0.85)';
-      ctx.shadowBlur = 4;
-      ctx.fillText(p.isAi ? 'AI' : `P${p.id}`, p.x, p.y - 34);
+      ctx.shadowColor = 'rgba(0,0,0,0.9)';
+      ctx.shadowBlur = 5;
+      ctx.fillText(p.isAi ? 'AI' : `P${p.id}`, p.x, p.y - 54);
       ctx.restore();
     };
 
@@ -540,23 +544,32 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
 
       shake *= Math.pow(0.02, dt);
 
-      ctx.clearRect(0, 0, ARENA_W, ARENA_H);
+      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, {
+        top: '#0B1020',
+        mid: '#0F172A',
+        bottom: '#070A14',
+        gridColor: 'rgba(255,255,255,0.04)',
+      });
       ctx.save();
       if (shake > 0.3) {
         ctx.translate((Math.random() - 0.5) * shake * 2, (Math.random() - 0.5) * shake * 2);
       }
 
+      // Subtle bordered canvas perimeter inside full-viewport stage
       ctx.drawImage(paintLayer, 0, 0);
+      ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(1.5, 1.5, ARENA_W - 3, ARENA_H - 3);
 
       ctx.strokeStyle = 'rgba(255,255,255,0.06)';
       ctx.lineWidth = 1;
-      for (let gx = 40; gx < ARENA_W; gx += 40) {
+      for (let gx = 44; gx < ARENA_W; gx += 44) {
         ctx.beginPath();
         ctx.moveTo(gx, 0);
         ctx.lineTo(gx, ARENA_H);
         ctx.stroke();
       }
-      for (let gy = 40; gy < ARENA_H; gy += 40) {
+      for (let gy = 44; gy < ARENA_H; gy += 44) {
         ctx.beginPath();
         ctx.moveTo(0, gy);
         ctx.lineTo(ARENA_W, gy);
@@ -575,13 +588,15 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
         ctx.restore();
       }
 
+      void stage;
       ctx.restore();
+      endFullStage(ctx);
       rafId = requestAnimationFrame(tick);
     };
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [matchSeed, playerCount, onMatchComplete]);
+  }, [ARENA_H, ARENA_W, matchSeed, playerCount, onMatchComplete]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -616,13 +631,13 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
     if (!start || start.pointerId !== e.pointerId) return;
     const dx = e.clientX - start.x;
     const dy = e.clientY - start.y;
-    const maxR = 26;
+    const maxR = 40;
     const dist = Math.hypot(dx, dy);
     const clamped = dist > maxR ? maxR / dist : 1;
     const vx = (dx * clamped) / maxR;
     const vy = (dy * clamped) / maxR;
     stickVecRef.current[slotId] = { dx: vx, dy: vy };
-    setStickVisuals((prev) => ({ ...prev, [slotId]: { x: vx * 16, y: vy * 16 } }));
+    setStickVisuals((prev) => ({ ...prev, [slotId]: { x: vx * 26, y: vy * 26 } }));
   };
 
   const handleStickUp = (slotId: 1 | 2 | 3 | 4) => {
@@ -636,46 +651,71 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
     if (playerCount > 1 && slotId > playerCount) return null;
     const slot = PLAYER_SLOTS.find((s) => s.id === slotId)!;
     const offset = stickVisuals[slotId] ?? { x: 0, y: 0 };
+    const isRight = slotId === 2 || slotId === 4;
 
     return (
       <div
         key={slotId}
-        className={`${posClass} z-20 flex items-center gap-2 rounded-2xl border border-white/15 bg-[#0D0D14]/86 p-2 backdrop-blur-md`}
-        style={{ borderColor: `${slot.hex}88`, touchAction: 'none' }}
+        className={`${posClass} z-20 flex items-center gap-2`}
+        style={{ touchAction: 'none' }}
       >
+        {isRight && (
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              soundEngine.unlockNow();
+              burstReqRef.current[slotId] = true;
+            }}
+            style={{
+              color: slot.id === 4 ? '#422006' : '#FFFFFF',
+              touchAction: 'none',
+            }}
+            className={`corner-pad-round p${slotId} flex h-14 w-14 sm:h-16 sm:w-16 flex-col items-center justify-center font-display text-[10px] sm:text-xs font-extrabold active:scale-95 cursor-pointer`}
+          >
+            <Sparkles className="h-4 w-4" aria-hidden="true" />
+            <span>SPLASH</span>
+          </button>
+        )}
+
         <div
           onPointerDown={(e) => handleStickDown(slotId, e)}
           onPointerMove={(e) => handleStickMove(slotId, e)}
           onPointerUp={() => handleStickUp(slotId)}
           onPointerCancel={() => handleStickUp(slotId)}
           aria-label={`${slot.label} steering pad`}
-          className="relative flex h-16 w-16 items-center justify-center rounded-full border-2 bg-white/5 cursor-grab active:cursor-grabbing"
+          className="relative flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] items-center justify-center rounded-full border-3 bg-[#090D16]/75 shadow-[0_10px_24px_rgba(0,0,0,0.65)] backdrop-blur-md cursor-grab active:cursor-grabbing"
           style={{ borderColor: slot.metallicRim, touchAction: 'none' }}
         >
           <span
-            className={`corner-pad-round p${slotId} h-7 w-7 transition-transform duration-75`}
+            className={`corner-pad-round p${slotId} flex h-12 w-12 sm:h-14 sm:w-14 items-center justify-center font-display text-xs sm:text-sm font-extrabold transition-transform duration-75`}
             style={{
+              color: slot.id === 4 ? '#422006' : slot.id === 3 ? '#052E16' : '#FFFFFF',
               transform: `translate3d(${offset.x}px, ${offset.y}px, 0)`,
             }}
-          />
+          >
+            {slot.label}
+          </span>
         </div>
 
-        <button
-          type="button"
-          onPointerDown={(e) => {
-            e.preventDefault();
-            soundEngine.unlockNow();
-            burstReqRef.current[slotId] = true;
-          }}
-          style={{
-            color: slot.id === 4 ? '#422006' : slot.id === 3 ? '#052E16' : '#FFFFFF',
-            touchAction: 'none',
-          }}
-          className={`corner-pad-round p${slotId} flex h-14 w-14 flex-col items-center justify-center font-display text-[10px] font-extrabold active:scale-95 cursor-pointer`}
-        >
-          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>SPLASH</span>
-        </button>
+        {!isRight && (
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              soundEngine.unlockNow();
+              burstReqRef.current[slotId] = true;
+            }}
+            style={{
+              color: slot.id === 3 ? '#052E16' : '#FFFFFF',
+              touchAction: 'none',
+            }}
+            className={`corner-pad-round p${slotId} flex h-14 w-14 sm:h-16 sm:w-16 flex-col items-center justify-center font-display text-[10px] sm:text-xs font-extrabold active:scale-95 cursor-pointer`}
+          >
+            <Sparkles className="h-4 w-4" aria-hidden="true" />
+            <span>SPLASH</span>
+          </button>
+        )}
       </div>
     );
   };
@@ -704,8 +744,8 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      <div className="mx-auto flex w-full max-w-5xl items-center gap-3 px-3 py-1.5">
-        <div className="flex h-3.5 flex-1 overflow-hidden rounded-full border border-stone-900/15 bg-stone-200 shadow-inner">
+      <div className="flex w-full items-center justify-center gap-3 border-b border-white/10 bg-[#0B101D] px-3 py-1.5">
+        <div className="flex h-3 max-w-md flex-1 overflow-hidden rounded-full border border-white/15 bg-slate-900 shadow-inner">
           {coverage.map((c) => (
             <div
               key={c.id}
@@ -721,7 +761,7 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
           {coverage.map((c) => {
             const slot = PLAYER_SLOTS.find((s) => s.id === c.id)!;
             return (
-              <span key={c.id} className="inline-flex items-center gap-1 font-extrabold text-[#141824]">
+              <span key={c.id} className="inline-flex items-center gap-1 font-extrabold text-white">
                 <span
                   className={`player-badge-round p${c.id} flex h-5 w-5 items-center justify-center text-[10px] font-extrabold`}
                   style={{
@@ -737,12 +777,10 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
         </div>
       </div>
 
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1 sm:p-1.5">
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
-          width={ARENA_W}
-          height={ARENA_H}
-          className="h-full w-full object-contain rounded-2xl"
+          className="block h-full w-full"
         />
 
         {countdownText && (

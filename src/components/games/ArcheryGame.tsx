@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Crosshair, Hand } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
+import { beginFullStage, endFullStage, StageFrame } from '../../utils/canvasStage';
 import { soundEngine } from '../../utils/sound';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
@@ -252,15 +253,21 @@ export const ArcheryGame: React.FC<ActiveGameProps> = ({
       soundEngine.playBowRelease();
     };
 
-    const drawScenery = () => {
+    const drawScenery = (stage: StageFrame) => {
+      const vl = stage.visibleLeft;
+      const vt = stage.visibleTop;
+      const vr = stage.visibleRight;
+      const vb = stage.visibleBottom;
+      const vw = stage.visibleW;
+
       // Morning Sunlit Sky
-      const sky = ctx.createLinearGradient(0, 0, 0, 295);
+      const sky = ctx.createLinearGradient(0, vt, 0, 295);
       sky.addColorStop(0, '#0F3460');
       sky.addColorStop(0.55, '#2980B9');
       sky.addColorStop(0.88, '#7DD3FC');
       sky.addColorStop(1, '#FEF08A');
       ctx.fillStyle = sky;
-      ctx.fillRect(0, 0, ARENA_W, 300);
+      ctx.fillRect(vl, vt, vw, 300 - vt);
 
       // Warm Glowing Sun
       const sunGrad = ctx.createRadialGradient(860, 68, 8, 860, 68, 82);
@@ -281,38 +288,39 @@ export const ArcheryGame: React.FC<ActiveGameProps> = ({
         ctx.arc(cx + 46 * s, cy, 18 * s, 0, Math.PI * 2);
         ctx.fill();
       };
-      drawCloud(((130 + elapsed * 12) % (ARENA_W + 140)) - 70, 64, 1);
-      drawCloud(((580 + elapsed * 8) % (ARENA_W + 140)) - 70, 96, 0.85);
+      drawCloud(vl + (((130 + elapsed * 12) % (vw + 140)) - 70), 64, 1);
+      drawCloud(vl + (((580 + elapsed * 8) % (vw + 140)) - 70), 96, 0.85);
 
       // Distant Pine Hills
       ctx.fillStyle = '#0F5132';
       ctx.beginPath();
-      ctx.moveTo(0, 260);
+      ctx.moveTo(vl, 260);
       ctx.quadraticCurveTo(250, 198, 520, 252);
-      ctx.quadraticCurveTo(790, 196, ARENA_W, 250);
-      ctx.lineTo(ARENA_W, 300);
-      ctx.lineTo(0, 300);
+      ctx.quadraticCurveTo(790, 196, vr, 250);
+      ctx.lineTo(vr, 300);
+      ctx.lineTo(vl, 300);
       ctx.closePath();
       ctx.fill();
 
       // Sunlit Striped Range Turf
-      const turfGrad = ctx.createLinearGradient(0, 265, 0, ARENA_H);
+      const turfGrad = ctx.createLinearGradient(0, 265, 0, vb);
       turfGrad.addColorStop(0, '#16A34A');
       turfGrad.addColorStop(0.45, '#15803D');
       turfGrad.addColorStop(1, '#0F4D26');
       ctx.fillStyle = turfGrad;
-      ctx.fillRect(0, 265, ARENA_W, ARENA_H - 265);
+      ctx.fillRect(vl, 265, vw, vb - 265);
 
       ctx.fillStyle = 'rgba(255, 255, 255, 0.055)';
-      for (let i = 0; i < 8; i += 2) {
-        const w = ARENA_W / 8;
-        ctx.fillRect(i * w, 265, w, ARENA_H - 265);
+      const stripeW = ARENA_W / 8;
+      const startStripe = Math.floor(vl / (stripeW * 2)) * (stripeW * 2);
+      for (let sx = startStripe; sx < vr; sx += stripeW * 2) {
+        ctx.fillRect(sx, 265, stripeW, vb - 265);
       }
 
       // Wooden Target Rail Tracks
       [170, 248, 112].forEach((ly) => {
         ctx.fillStyle = 'rgba(69, 26, 3, 0.44)';
-        ctx.fillRect(60, ly + 36, ARENA_W - 120, 6);
+        ctx.fillRect(vl + 24, ly + 36, vw - 48, 6);
       });
 
       // Animated Wind Gust Streaks across the range
@@ -362,6 +370,7 @@ export const ArcheryGame: React.FC<ActiveGameProps> = ({
       ctx.save();
       ctx.translate(t.x, t.laneY + bobY);
       ctx.rotate(recoilAngle);
+      ctx.scale(1.18, 1.18);
 
       if (t.kind === 'balloon') {
         // Flying Gold Medal Hot-Air Bonus Target (+10)
@@ -520,6 +529,7 @@ export const ArcheryGame: React.FC<ActiveGameProps> = ({
 
       ctx.save();
       ctx.translate(a.x, a.y);
+      ctx.scale(1.24, 1.24);
 
       // Firing Mat Pedestal with Metallic Rim
       ctx.fillStyle = 'rgba(0,0,0,0.35)';
@@ -909,7 +919,12 @@ export const ArcheryGame: React.FC<ActiveGameProps> = ({
         if (callouts[i].life <= 0) callouts.splice(i, 1);
       }
 
-      drawScenery();
+      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, {
+        top: '#0F3460',
+        mid: '#15803D',
+        bottom: '#0F4D26',
+      });
+      drawScenery(stage);
       for (const t of targets) drawTarget(t);
       for (const ar of arrows) drawArrow(ar);
       for (const a of archers) drawArcherBow(a);
@@ -938,6 +953,7 @@ export const ArcheryGame: React.FC<ActiveGameProps> = ({
         ctx.restore();
       }
 
+      endFullStage(ctx);
       rafId = requestAnimationFrame(tick);
     };
 
@@ -1015,14 +1031,14 @@ export const ArcheryGame: React.FC<ActiveGameProps> = ({
           color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
           touchAction: 'none',
         }}
-        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-20 w-20 sm:h-24 sm:w-24 flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
+        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
       >
-        <div className="flex items-center gap-1 text-xs sm:text-sm">
-          <Crosshair className="h-3.5 w-3.5" aria-hidden="true" />
+        <div className="flex items-center gap-1 text-sm sm:text-base">
+          <Crosshair className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 text-[9px] sm:text-[10px] font-bold opacity-90 inline-flex items-center gap-0.5">
-          <Hand className="h-2.5 w-2.5" aria-hidden="true" />
+        <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-90 inline-flex items-center gap-1">
+          <Hand className="h-3 w-3" aria-hidden="true" />
           {pressed ? 'Release!' : 'Hold'}
         </span>
       </button>
@@ -1066,12 +1082,10 @@ export const ArcheryGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1 sm:p-1.5">
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
-          width={ARENA_W}
-          height={ARENA_H}
-          className="h-full w-full object-contain rounded-2xl border-2 border-amber-300/40 shadow-[0_0_55px_rgba(56,189,248,0.28)]"
+          className="block h-full w-full"
         />
 
         {countdownText && (

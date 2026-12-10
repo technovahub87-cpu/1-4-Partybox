@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Crown, Hand, ShieldAlert, Timer } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
 import { soundEngine } from '../../utils/sound';
+import { beginFullStage, clientToArena, endFullStage } from '../../utils/canvasStage';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
 import { GameTopBar } from './GameTopBar';
@@ -907,13 +908,21 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
     };
 
     const renderScene = () => {
+      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, '#090710');
       // Candlelit Royal Mahogany Chess Parlor Backdrop
-      const bg = ctx.createRadialGradient(ARENA_W / 2, ARENA_H / 2, 60, ARENA_W / 2, ARENA_H / 2, 600);
+      const bg = ctx.createRadialGradient(
+        ARENA_W / 2,
+        ARENA_H / 2,
+        60,
+        ARENA_W / 2,
+        ARENA_H / 2,
+        Math.max(stage.visibleW, stage.visibleH) * 0.65
+      );
       bg.addColorStop(0, '#271738');
       bg.addColorStop(0.6, '#160E24');
       bg.addColorStop(1, '#090710');
       ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, ARENA_W, ARENA_H);
+      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
 
       // Subtle side turn banner plates (Left & Right)
       const activeIdx = getActivePlayerIdx();
@@ -1103,7 +1112,7 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
           const px = BOARD_X + c * CELL + CELL / 2;
           const py = BOARD_Y + r * CELL + CELL / 2;
           const sel = Boolean(selectedSquare && selectedSquare.r === r && selectedSquare.c === c);
-          drawStauntonPiece(ctx, piece, px, py, CELL * 0.41, sel);
+          drawStauntonPiece(ctx, piece, px, py, CELL * 0.44, sel);
         }
       }
 
@@ -1130,6 +1139,7 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
         ctx.fillText(fl.text, fl.x, fl.y);
         ctx.restore();
       }
+      endFullStage(ctx);
     };
 
     let lastTime = performance.now();
@@ -1250,14 +1260,7 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    const scale = Math.min(rect.width / ARENA_W, rect.height / ARENA_H);
-    const drawW = ARENA_W * scale;
-    const drawH = ARENA_H * scale;
-    const offsetX = rect.left + (rect.width - drawW) / 2;
-    const offsetY = rect.top + (rect.height - drawH) / 2;
-    const ax = (e.clientX - offsetX) / scale;
-    const ay = (e.clientY - offsetY) / scale;
+    const { x: ax, y: ay } = clientToArena(canvas, e.clientX, e.clientY, ARENA_W, ARENA_H);
 
     const c = Math.floor((ax - BOARD_X) / CELL);
     const r = Math.floor((ay - BOARD_Y) / CELL);
@@ -1327,16 +1330,16 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
           color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
           touchAction: 'none',
         }}
-        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-20 w-20 sm:h-24 sm:w-24 flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95 ${
+        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95 ${
           isTurn ? 'scale-105' : 'opacity-80'
         }`}
       >
-        <div className="flex items-center gap-1 text-xs sm:text-sm">
-          <Crown className="h-3.5 w-3.5" aria-hidden="true" />
+        <div className="flex items-center gap-1 text-sm sm:text-base">
+          <Crown className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 text-[9px] sm:text-[10px] font-bold opacity-95 inline-flex items-center gap-0.5">
-          <Hand className="h-2.5 w-2.5" aria-hidden="true" />
+        <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5">
+          <Hand className="h-3 w-3" aria-hidden="true" />
           {isTurn ? 'Move!' : 'Wait'}
         </span>
       </button>
@@ -1393,13 +1396,11 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1 sm:p-1.5">
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
-          width={ARENA_W}
-          height={ARENA_H}
           onPointerDown={handleCanvasPointerDown}
-          className="h-full w-full object-contain rounded-2xl border-2 border-amber-500/40 shadow-[0_0_55px_rgba(245,158,11,0.22)] cursor-pointer"
+          className="block h-full w-full cursor-pointer"
         />
 
         {countdownText && (

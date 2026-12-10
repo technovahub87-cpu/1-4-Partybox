@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Flame, Hand, Layers, Timer } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
 import { soundEngine } from '../../utils/sound';
+import { beginFullStage, endFullStage } from '../../utils/canvasStage';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
 import { GameTopBar } from './GameTopBar';
@@ -84,6 +85,7 @@ const ARENA_W = 1040;
 const ARENA_H = 600;
 const MATCH_DURATION = 45;
 const GROUND_Y = 524;
+const LAYER_H = 44;
 const LASER_GATES = [4, 8, 12, 16, 20, 24];
 const MEME_KINDS: MemeCritterKind[] = [
   'croissant-cat',
@@ -331,8 +333,8 @@ export const BrainrotStackGame: React.FC<ActiveGameProps> = ({
           {
             kind: MEME_KINDS[idx % MEME_KINDS.length],
             offsetX: 0,
-            w: total >= 3 ? 86 : 106,
-            h: 40,
+            w: total >= 3 ? 98 : 122,
+            h: LAYER_H,
             squash: 0,
             winkTimer: 0,
           },
@@ -387,9 +389,9 @@ export const BrainrotStackGame: React.FC<ActiveGameProps> = ({
     };
 
     const getLayerDims = (p: BrainrotPlayer) => {
-      const baseW = total >= 3 ? 86 : 106;
-      const shrink = Math.min(24, p.tower.length * 1.1);
-      return { w: Math.max(58, baseW - shrink), h: 40 };
+      const baseW = total >= 3 ? 98 : 122;
+      const shrink = Math.min(26, p.tower.length * 1.1);
+      return { w: Math.max(66, baseW - shrink), h: LAYER_H };
     };
 
     const getCraneX = (p: BrainrotPlayer) => {
@@ -400,7 +402,7 @@ export const BrainrotStackGame: React.FC<ActiveGameProps> = ({
     const dropForPlayer = (p: BrainrotPlayer) => {
       if (p.falling || p.cooldown > 0) return;
       const dims = getLayerDims(p);
-      const topWorldY = GROUND_Y - p.tower.length * 40 + p.cameraY;
+      const topWorldY = GROUND_Y - p.tower.length * LAYER_H + p.cameraY;
       const dropY = Math.max(76, topWorldY - 120);
       p.falling = {
         kind: p.nextKind,
@@ -490,18 +492,21 @@ export const BrainrotStackGame: React.FC<ActiveGameProps> = ({
     };
 
     const renderScene = () => {
+      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, '#1A143A');
+
       // Surreal Arcade Toy Studio Sky
-      const sky = ctx.createLinearGradient(0, 0, 0, ARENA_H);
+      const sky = ctx.createLinearGradient(0, stage.visibleTop, 0, stage.visibleBottom);
       sky.addColorStop(0, '#2B0848');
       sky.addColorStop(0.55, '#431259');
       sky.addColorStop(1, '#1A143A');
       ctx.fillStyle = sky;
-      ctx.fillRect(0, 0, ARENA_W, ARENA_H);
+      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
 
       // Drifting Stylized Arcade Clouds
       ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
-      for (let i = 0; i < 5; i++) {
-        const cx = ((i * 250 + skyPhase * (18 + i * 3)) % (ARENA_W + 180)) - 90;
+      const cloudSpan = stage.visibleW + 180;
+      for (let i = 0; i < 6; i++) {
+        const cx = stage.visibleLeft - 90 + ((i * 250 + skyPhase * (18 + i * 3)) % cloudSpan);
         const cy = 78 + (i % 3) * 58;
         ctx.beginPath();
         ctx.arc(cx, cy, 28, 0, Math.PI * 2);
@@ -516,8 +521,8 @@ export const BrainrotStackGame: React.FC<ActiveGameProps> = ({
         ctx.lineWidth = 2;
         ctx.setLineDash([8, 8]);
         ctx.beginPath();
-        ctx.moveTo(laneSpacing * i, 24);
-        ctx.lineTo(laneSpacing * i, ARENA_H - 18);
+        ctx.moveTo(laneSpacing * i, stage.visibleTop + 20);
+        ctx.lineTo(laneSpacing * i, stage.visibleBottom - 16);
         ctx.stroke();
         ctx.setLineDash([]);
       }
@@ -529,8 +534,8 @@ export const BrainrotStackGame: React.FC<ActiveGameProps> = ({
 
         // Golden Laser Bonus Gates across this lane
         for (const gH of LASER_GATES) {
-          const gy = GROUND_Y - gH * 40 + p.cameraY;
-          if (gy > 45 && gy < ARENA_H - 30) {
+          const gy = GROUND_Y - gH * LAYER_H + p.cameraY;
+          if (gy > 45 && gy < stage.visibleBottom - 30) {
             ctx.save();
             ctx.strokeStyle = p.tower.length >= gH ? '#4ADE80' : '#FACC15';
             ctx.lineWidth = 2.2;
@@ -551,7 +556,7 @@ export const BrainrotStackGame: React.FC<ActiveGameProps> = ({
 
         // Sculpted Metallic Toy Pedestal
         const pedY = GROUND_Y + p.cameraY;
-        if (pedY < ARENA_H + 60) {
+        if (pedY < stage.visibleBottom + 60) {
           const pedGrad = ctx.createLinearGradient(0, pedY, 0, pedY + 36);
           pedGrad.addColorStop(0, p.color);
           pedGrad.addColorStop(1, '#1E1B4B');
@@ -559,7 +564,7 @@ export const BrainrotStackGame: React.FC<ActiveGameProps> = ({
           ctx.strokeStyle = '#FFFFFF';
           ctx.lineWidth = 2.4;
           ctx.beginPath();
-          ctx.roundRect(p.laneX - 72, pedY, 144, 34, 12);
+          ctx.roundRect(p.laneX - 76, pedY, 152, 34, 12);
           ctx.fill();
           ctx.stroke();
         }
@@ -568,14 +573,14 @@ export const BrainrotStackGame: React.FC<ActiveGameProps> = ({
         p.tower.forEach((layer, idx) => {
           const sway = Math.sin(p.swayPhase + idx * 0.25) * p.swayAmp * (idx * 0.42);
           const lx = p.laneX + layer.offsetX + sway;
-          const ly = GROUND_Y - idx * 40 - 20 + p.cameraY;
-          if (ly > -60 && ly < ARENA_H + 60) {
+          const ly = GROUND_Y - idx * LAYER_H - LAYER_H / 2 + p.cameraY;
+          if (ly > stage.visibleTop - 60 && ly < stage.visibleBottom + 60) {
             drawMemeCritter(ctx, layer.kind, lx, ly, layer.w, layer.h, layer.squash, 0);
           }
         });
 
         // Swinging Claw Crane Overhead (if no block currently falling)
-        const topWorldY = GROUND_Y - p.tower.length * 40 + p.cameraY;
+        const topWorldY = GROUND_Y - p.tower.length * LAYER_H + p.cameraY;
         const craneY = Math.max(76, topWorldY - 120);
         if (!p.falling) {
           const cx = getCraneX(p);
@@ -584,7 +589,7 @@ export const BrainrotStackGame: React.FC<ActiveGameProps> = ({
           ctx.strokeStyle = '#E2E8F0';
           ctx.lineWidth = 3;
           ctx.beginPath();
-          ctx.moveTo(cx, 0);
+          ctx.moveTo(cx, stage.visibleTop);
           ctx.lineTo(cx, craneY - dims.h / 2 - 4);
           ctx.stroke();
 
@@ -649,6 +654,8 @@ export const BrainrotStackGame: React.FC<ActiveGameProps> = ({
         ctx.fillText(b.text, b.x, b.y);
         ctx.restore();
       }
+
+      endFullStage(ctx);
     };
 
     let lastTime = performance.now();
@@ -685,7 +692,7 @@ export const BrainrotStackGame: React.FC<ActiveGameProps> = ({
             p.swayPhase += dt * 2.1;
             p.cranePhase += dt * (p.craneSpeed + Math.min(1.6, p.tower.length * 0.08));
 
-            const targetCamY = Math.max(0, (p.tower.length - 5) * 40);
+            const targetCamY = Math.max(0, (p.tower.length - 5) * LAYER_H);
             p.cameraY += (targetCamY - p.cameraY) * Math.min(1, dt * 6);
 
             for (const layer of p.tower) {
@@ -709,7 +716,7 @@ export const BrainrotStackGame: React.FC<ActiveGameProps> = ({
               p.falling.y += p.falling.vy * dt;
               p.falling.vy += 420 * dt;
               const top = p.tower[p.tower.length - 1];
-              const targetY = GROUND_Y - p.tower.length * 40 - 20 + p.cameraY;
+              const targetY = GROUND_Y - p.tower.length * LAYER_H - LAYER_H / 2 + p.cameraY;
 
               if (p.falling.y >= targetY) {
                 const sway = Math.sin(p.swayPhase + (p.tower.length - 1) * 0.25) * p.swayAmp * ((p.tower.length - 1) * 0.42);
@@ -848,14 +855,14 @@ export const BrainrotStackGame: React.FC<ActiveGameProps> = ({
           color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
           touchAction: 'none',
         }}
-        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-20 w-20 sm:h-24 sm:w-24 flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
+        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
       >
-        <div className="flex items-center gap-1 text-xs sm:text-sm">
-          <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+        <div className="flex items-center gap-1 text-sm sm:text-base">
+          <Layers className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 text-[9px] sm:text-[10px] font-bold opacity-95 inline-flex items-center gap-0.5">
-          <Hand className="h-2.5 w-2.5" aria-hidden="true" />
+        <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5">
+          <Hand className="h-3 w-3" aria-hidden="true" />
           Drop!
         </span>
       </button>
@@ -907,12 +914,10 @@ export const BrainrotStackGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1 sm:p-1.5">
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
-          width={ARENA_W}
-          height={ARENA_H}
-          className="h-full w-full object-contain rounded-2xl border-2 border-pink-400/45 shadow-[0_0_55px_rgba(244,114,182,0.28)]"
+          className="block h-full w-full"
         />
 
         {countdownText && (

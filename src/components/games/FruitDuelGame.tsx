@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Flame, Hand, Swords, Timer } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
 import { soundEngine } from '../../utils/sound';
+import { beginFullStage, clientToArena, endFullStage } from '../../utils/canvasStage';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
 import { GameTopBar } from './GameTopBar';
@@ -226,27 +227,27 @@ export const FruitDuelGame: React.FC<ActiveGameProps> = ({
       for (let i = 0; i < count; i++) {
         const roll = Math.random();
         let kind: FruitKind = 'watermelon';
-        let radius = 32;
+        let radius = 38;
         let points = 12;
         if (roll < 0.14) {
           kind = 'bomb';
-          radius = 27;
+          radius = 32;
           points = -18;
         } else if (roll < 0.24) {
           kind = 'starfruit';
-          radius = 27;
+          radius = 33;
           points = 25;
         } else if (roll < 0.44) {
           kind = 'pineapple';
-          radius = 31;
+          radius = 37;
           points = 15;
         } else if (roll < 0.65) {
           kind = 'orange';
-          radius = 26;
+          radius = 32;
           points = 10;
         } else if (roll < 0.82) {
           kind = 'strawberry';
-          radius = 24;
+          radius = 30;
           points = 11;
         }
 
@@ -375,13 +376,8 @@ export const FruitDuelGame: React.FC<ActiveGameProps> = ({
       keysHeldRef.current.delete(e.code);
     };
 
-    const getCanvasXY = (clientX: number, clientY: number) => {
-      const rect = canvas.getBoundingClientRect();
-      return {
-        x: ((clientX - rect.left) / rect.width) * ARENA_W,
-        y: ((clientY - rect.top) / rect.height) * ARENA_H,
-      };
-    };
+    const getCanvasXY = (clientX: number, clientY: number) =>
+      clientToArena(canvas, clientX, clientY, ARENA_W, ARENA_H);
 
     const onCanvasPointerDown = (e: PointerEvent) => {
       if (playerCount !== 1 || countdownTimer > 0 || isPausedRef.current || finished) return;
@@ -625,50 +621,51 @@ export const FruitDuelGame: React.FC<ActiveGameProps> = ({
         ctx.strokeStyle = '#FFFFFF';
         ctx.shadowColor = p.color;
         ctx.shadowBlur = 18;
-        ctx.lineWidth = 7;
+        ctx.lineWidth = 8;
         ctx.beginPath();
-        ctx.arc(0, 0, 56, -1.1, 1.1);
+        ctx.arc(0, 0, 68, -1.1, 1.1);
         ctx.stroke();
         ctx.strokeStyle = p.color;
-        ctx.lineWidth = 3.5;
+        ctx.lineWidth = 4;
         ctx.beginPath();
-        ctx.arc(0, 0, 62, -0.95, 0.95);
+        ctx.arc(0, 0, 74, -0.95, 0.95);
         ctx.stroke();
         ctx.restore();
       }
 
       // Blade Crest Emblem
-      const crest = ctx.createRadialGradient(-4, -5, 2, 0, 0, 18);
+      const crest = ctx.createRadialGradient(-5, -6, 2, 0, 0, 23);
       crest.addColorStop(0, '#FFFFFF');
       crest.addColorStop(0.35, p.color);
       crest.addColorStop(1, '#0F172A');
       ctx.fillStyle = crest;
       ctx.beginPath();
-      ctx.arc(0, 0, 17, 0, Math.PI * 2);
+      ctx.arc(0, 0, 22, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = '#FEF08A';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.4;
       ctx.stroke();
 
       // Crossed katana silhouette inside crest
       ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 2.4;
+      ctx.lineWidth = 2.8;
       ctx.beginPath();
-      ctx.moveTo(-7, 7);
-      ctx.lineTo(7, -7);
-      ctx.moveTo(-7, -7);
-      ctx.lineTo(7, 7);
+      ctx.moveTo(-9, 9);
+      ctx.lineTo(9, -9);
+      ctx.moveTo(-9, -9);
+      ctx.lineTo(9, 9);
       ctx.stroke();
 
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = '800 11px sans-serif';
+      ctx.font = '800 12px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(p.isAi ? 'AI' : `P${p.id}`, 0, 30);
+      ctx.fillText(p.isAi ? 'AI' : `P${p.id}`, 0, 38);
 
       ctx.restore();
     };
 
     const renderScene = () => {
+      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, '#2B180B');
       ctx.save();
       if (screenShake > 0) {
         const mag = screenShake * 10;
@@ -676,17 +673,18 @@ export const FruitDuelGame: React.FC<ActiveGameProps> = ({
       }
 
       // Sunlit Bamboo Dojo Veranda backdrop
-      const sky = ctx.createLinearGradient(0, 0, 0, ARENA_H);
+      const sky = ctx.createLinearGradient(0, stage.visibleTop, 0, stage.visibleBottom);
       sky.addColorStop(0, '#432818');
       sky.addColorStop(0.55, '#6F4518');
       sky.addColorStop(1, '#2B180B');
       ctx.fillStyle = sky;
-      ctx.fillRect(0, 0, ARENA_W, ARENA_H);
+      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
 
       // Shoji lattice & warm wood planks
       ctx.fillStyle = 'rgba(254, 243, 199, 0.08)';
-      for (let x = 50; x < ARENA_W; x += 150) {
-        ctx.fillRect(x, 20, 118, ARENA_H - 90);
+      const startLatticeX = Math.floor(stage.visibleLeft / 150) * 150;
+      for (let x = startLatticeX; x < stage.visibleRight; x += 150) {
+        ctx.fillRect(x, stage.visibleTop + 20, 118, stage.visibleH - 90);
       }
 
       // Cedar cutting board stage planks
@@ -764,6 +762,7 @@ export const FruitDuelGame: React.FC<ActiveGameProps> = ({
       }
 
       ctx.restore();
+      endFullStage(ctx);
     };
 
     const finalizeMatch = () => {
@@ -1037,8 +1036,8 @@ export const FruitDuelGame: React.FC<ActiveGameProps> = ({
     const origin = padOriginRef.current[slotId];
     if (!origin || origin.pointerId !== e.pointerId) return;
     padSteerRef.current[slotId] = {
-      x: Math.max(-1, Math.min(1, (e.clientX - origin.x) / 26)),
-      y: Math.max(-1, Math.min(1, (e.clientY - origin.y) / 26)),
+      x: Math.max(-1, Math.min(1, (e.clientX - origin.x) / 40)),
+      y: Math.max(-1, Math.min(1, (e.clientY - origin.y) / 40)),
     };
   };
 
@@ -1073,14 +1072,14 @@ export const FruitDuelGame: React.FC<ActiveGameProps> = ({
           color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
           touchAction: 'none',
         }}
-        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-20 w-20 sm:h-24 sm:w-24 flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
+        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
       >
-        <div className="flex items-center gap-1 text-xs sm:text-sm">
-          <Swords className="h-3.5 w-3.5" aria-hidden="true" />
+        <div className="flex items-center gap-1 text-sm sm:text-base">
+          <Swords className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 text-[9px] sm:text-[10px] font-bold opacity-95 inline-flex items-center gap-0.5">
-          <Hand className="h-2.5 w-2.5" aria-hidden="true" />
+        <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5">
+          <Hand className="h-3 w-3" aria-hidden="true" />
           Slash!
         </span>
       </button>
@@ -1132,12 +1131,10 @@ export const FruitDuelGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1 sm:p-1.5">
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
-          width={ARENA_W}
-          height={ARENA_H}
-          className="h-full w-full object-contain rounded-2xl border-2 border-amber-500/45 shadow-[0_0_55px_rgba(245,158,11,0.28)]"
+          className="block h-full w-full"
         />
 
         {countdownText && (

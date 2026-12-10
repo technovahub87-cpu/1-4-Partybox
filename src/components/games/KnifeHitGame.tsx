@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Swords } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
 import { soundEngine } from '../../utils/sound';
+import { beginFullStage, endFullStage } from '../../utils/canvasStage';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
 import { GameTopBar } from './GameTopBar';
@@ -78,8 +79,8 @@ interface FloatingLabel {
 
 const LOGICAL_SIZE = 720;
 const CENTER = LOGICAL_SIZE / 2;
-const LOG_RADIUS = 104;
-const STATION_DIST = 262;
+const LOG_RADIUS = 118;
+const STATION_DIST = 266;
 const MATCH_DURATION = 28;
 
 function normalizeAngleDiff(a: number, b: number): number {
@@ -313,13 +314,14 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
 
     const drawRimTarget = (t: RimTarget) => {
       const worldAng = logAngle + t.localAngle;
-      const dist = LOG_RADIUS + 18 + Math.sin(t.bob) * 2;
+      const dist = LOG_RADIUS + 21 + Math.sin(t.bob) * 2;
       const tx = CENTER + Math.cos(worldAng) * dist;
       const ty = CENTER + Math.sin(worldAng) * dist;
 
       ctx.save();
       ctx.translate(tx, ty);
       ctx.rotate(worldAng + Math.PI / 2);
+      ctx.scale(1.22, 1.22);
 
       if (t.kind === 'apple') {
         // Shaded Juicy Red Apple + Leaf
@@ -713,34 +715,35 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
       shake *= Math.pow(0.02, dt);
 
       // Render Scene
-      ctx.clearRect(0, 0, LOGICAL_SIZE, LOGICAL_SIZE);
+      const stage = beginFullStage(ctx, canvas, LOGICAL_SIZE, LOGICAL_SIZE, '#080412');
       ctx.save();
       if (shake > 0.2) {
         ctx.translate((Math.random() - 0.5) * shake * 2, (Math.random() - 0.5) * shake * 2);
       }
 
-      const bgGrad = ctx.createRadialGradient(CENTER, CENTER, 40, CENTER, CENTER, LOGICAL_SIZE * 0.65);
+      const bgRadius = Math.max(stage.visibleW, stage.visibleH) * 0.7;
+      const bgGrad = ctx.createRadialGradient(CENTER, CENTER, 48, CENTER, CENTER, bgRadius);
       bgGrad.addColorStop(0, '#451A03');
       bgGrad.addColorStop(0.55, '#1C0D06');
       bgGrad.addColorStop(1, '#080412');
       ctx.fillStyle = bgGrad;
-      ctx.fillRect(0, 0, LOGICAL_SIZE, LOGICAL_SIZE);
+      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
 
       // Subtle Target Distance Ring
       ctx.strokeStyle = 'rgba(251, 191, 36, 0.14)';
       ctx.lineWidth = 2;
       ctx.setLineDash([10, 10]);
       ctx.beginPath();
-      ctx.arc(CENTER, CENTER, LOG_RADIUS + 46, 0, Math.PI * 2);
+      ctx.arc(CENTER, CENTER, LOG_RADIUS + 52, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
 
       // Draw Embedded Knives Behind Rim
       for (const sk of stuckKnives) {
         const worldAng = logAngle + sk.localAngle;
-        const kx = CENTER + Math.cos(worldAng) * (LOG_RADIUS + 20);
-        const ky = CENTER + Math.sin(worldAng) * (LOG_RADIUS + 20);
-        drawSteelKnife(kx, ky, worldAng + Math.PI, sk.color, 0.95);
+        const kx = CENTER + Math.cos(worldAng) * (LOG_RADIUS + 22);
+        const ky = CENTER + Math.sin(worldAng) * (LOG_RADIUS + 22);
+        drawSteelKnife(kx, ky, worldAng + Math.PI, sk.color, 1.12);
       }
 
       // Draw Rim Fruits & Gems
@@ -751,12 +754,12 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
 
       // Draw Flying & Deflected Knives
       for (const fk of flyingKnives) {
-        drawSteelKnife(fk.x, fk.y, fk.angle, fk.color, 1);
+        drawSteelKnife(fk.x, fk.y, fk.angle, fk.color, 1.22);
       }
       for (const dk of deflectedKnives) {
         ctx.save();
         ctx.globalAlpha = Math.max(0, dk.life * 1.6);
-        drawSteelKnife(dk.x, dk.y, dk.angle, dk.color, 0.95);
+        drawSteelKnife(dk.x, dk.y, dk.angle, dk.color, 1.12);
         ctx.restore();
       }
 
@@ -771,34 +774,34 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
         ctx.translate(p.x, p.y);
         ctx.fillStyle = 'rgba(0,0,0,0.45)';
         ctx.beginPath();
-        ctx.arc(2, 4, 24, 0, Math.PI * 2);
+        ctx.arc(2, 4, 29, 0, Math.PI * 2);
         ctx.fill();
 
-        const padGrad = ctx.createRadialGradient(-5, -5, 2, 0, 0, 24);
+        const padGrad = ctx.createRadialGradient(-6, -6, 2, 0, 0, 29);
         padGrad.addColorStop(0, '#FFFFFF');
         padGrad.addColorStop(0.3, p.color);
         padGrad.addColorStop(1, '#0F172A');
         ctx.fillStyle = padGrad;
         ctx.strokeStyle = p.stunTimer > 0 ? '#FB7185' : '#FFFFFF';
-        ctx.lineWidth = 2.4;
+        ctx.lineWidth = 2.6;
         ctx.beginPath();
-        ctx.arc(0, 0, 22, 0, Math.PI * 2);
+        ctx.arc(0, 0, 27, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
         ctx.restore();
 
         if (p.stunTimer <= 0) {
           drawSteelKnife(
-            rx + Math.cos(aimAngle) * 18,
-            ry + Math.sin(aimAngle) * 18,
+            rx + Math.cos(aimAngle) * 20,
+            ry + Math.sin(aimAngle) * 20,
             aimAngle,
             p.color,
-            1
+            1.22
           );
         }
 
         ctx.save();
-        ctx.font = '800 12px "Outfit", sans-serif';
+        ctx.font = '800 13px "Outfit", sans-serif';
         ctx.textAlign = 'center';
         ctx.fillStyle = p.stunTimer > 0 ? '#FB7185' : '#FFFFFF';
         ctx.shadowColor = 'rgba(0,0,0,0.9)';
@@ -806,7 +809,7 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
         ctx.fillText(
           p.stunTimer > 0 ? 'STUN!' : `${p.isAi ? 'AI' : `P${p.id}`}: ${p.score}`,
           p.x,
-          p.y + (p.stationAngle > 0 ? 38 : -30)
+          p.y + (p.stationAngle > 0 ? 44 : -36)
         );
         ctx.restore();
       }
@@ -843,6 +846,7 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
       }
 
       ctx.restore();
+      endFullStage(ctx);
       rafId = requestAnimationFrame(tick);
     };
 
@@ -905,16 +909,16 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
           color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
           touchAction: 'none',
         }}
-        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-20 w-20 sm:h-24 sm:w-24 flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
+        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
       >
-        <div className="flex items-center gap-1 text-xs sm:text-sm font-extrabold">
-          <Swords className="h-3.5 w-3.5" aria-hidden="true" />
+        <div className="flex items-center gap-1 text-sm sm:text-base font-extrabold">
+          <Swords className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <div className="mt-0.5 font-mono text-[10px] sm:text-xs tabular-nums opacity-95">
+        <div className="mt-0.5 font-mono text-[11px] sm:text-xs tabular-nums opacity-95">
           {scoreObj?.score ?? 0} pts
         </div>
-        <div className="text-[9px] font-bold opacity-85">THROW</div>
+        <div className="text-[10px] sm:text-[11px] font-bold opacity-85">THROW</div>
       </button>
     );
   };
@@ -941,12 +945,10 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1 sm:p-1.5">
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
-          width={LOGICAL_SIZE}
-          height={LOGICAL_SIZE}
-          className="h-full w-full object-contain"
+          className="block h-full w-full"
         />
 
         {countdownText && (

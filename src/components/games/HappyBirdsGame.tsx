@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Bird, Flame, Hand, Timer } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
 import { soundEngine } from '../../utils/sound';
+import { beginFullStage, endFullStage } from '../../utils/canvasStage';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
 import { GameTopBar } from './GameTopBar';
@@ -373,6 +374,7 @@ export const HappyBirdsGame: React.FC<ActiveGameProps> = ({
 
       ctx.save();
       ctx.translate(p.x, p.y);
+      ctx.scale(1.26, 1.26);
       const pitch = Math.max(-0.45, Math.min(0.45, p.vy * 0.0014));
       ctx.rotate(pitch);
 
@@ -465,31 +467,37 @@ export const HappyBirdsGame: React.FC<ActiveGameProps> = ({
     };
 
     const renderScene = (nowSec: number) => {
+      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, '#0284C7');
+
       // Sunlit Sky Gradient
-      const sky = ctx.createLinearGradient(0, 0, 0, ARENA_H);
+      const sky = ctx.createLinearGradient(0, stage.visibleTop, 0, stage.visibleBottom);
       sky.addColorStop(0, '#0284C7');
       sky.addColorStop(0.55, '#38BDF8');
       sky.addColorStop(0.88, '#BAE6FD');
       sky.addColorStop(1, '#FDE68A');
       ctx.fillStyle = sky;
-      ctx.fillRect(0, 0, ARENA_W, ARENA_H);
+      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
 
       // Sun Glow
-      const sun = ctx.createRadialGradient(840, 110, 12, 840, 110, 145);
+      const sun = ctx.createRadialGradient(840, 110, 12, 840, 110, 160);
       sun.addColorStop(0, '#FEF9C3');
       sun.addColorStop(0.35, 'rgba(253,224,71,0.55)');
       sun.addColorStop(1, 'rgba(253,224,71,0)');
       ctx.fillStyle = sun;
       ctx.beginPath();
-      ctx.arc(840, 110, 145, 0, Math.PI * 2);
+      ctx.arc(840, 110, 160, 0, Math.PI * 2);
       ctx.fill();
 
       // Fluffy Parallax Clouds
+      const cloudSpan = stage.visibleW + 240;
       bgClouds.forEach((c) => {
-        const cx = ((c.x - nowSec * c.spd) % (ARENA_W + 220) + ARENA_W + 220) % (ARENA_W + 220) - 110;
+        const cx =
+          stage.visibleLeft -
+          120 +
+          ((((c.x - nowSec * c.spd) % cloudSpan) + cloudSpan) % cloudSpan);
         ctx.save();
         ctx.translate(cx, c.y);
-        ctx.scale(c.sc, c.sc);
+        ctx.scale(c.sc * 1.15, c.sc * 1.15);
         ctx.fillStyle = 'rgba(255,255,255,0.72)';
         ctx.beginPath();
         ctx.arc(0, 0, 26, 0, Math.PI * 2);
@@ -502,23 +510,23 @@ export const HappyBirdsGame: React.FC<ActiveGameProps> = ({
       // Rolling Green Hills / Mountains at bottom
       ctx.fillStyle = '#0D9488';
       ctx.beginPath();
-      ctx.moveTo(0, ARENA_H);
-      for (let x = 0; x <= ARENA_W; x += 65) {
-        const h = Math.sin(x * 0.009 + nowSec * 0.5) * 26 + 52;
-        ctx.lineTo(x, ARENA_H - h);
+      ctx.moveTo(stage.visibleLeft, stage.visibleBottom);
+      for (let x = stage.visibleLeft; x <= stage.visibleRight + 65; x += 65) {
+        const h = Math.sin(x * 0.009 + nowSec * 0.5) * 26 + 56;
+        ctx.lineTo(x, stage.visibleBottom - h);
       }
-      ctx.lineTo(ARENA_W, ARENA_H);
+      ctx.lineTo(stage.visibleRight, stage.visibleBottom);
       ctx.closePath();
       ctx.fill();
 
       ctx.fillStyle = '#10B981';
       ctx.beginPath();
-      ctx.moveTo(0, ARENA_H);
-      for (let x = 0; x <= ARENA_W; x += 55) {
-        const h = Math.cos(x * 0.013 + nowSec * 0.9) * 18 + 30;
-        ctx.lineTo(x, ARENA_H - h);
+      ctx.moveTo(stage.visibleLeft, stage.visibleBottom);
+      for (let x = stage.visibleLeft; x <= stage.visibleRight + 55; x += 55) {
+        const h = Math.cos(x * 0.013 + nowSec * 0.9) * 18 + 34;
+        ctx.lineTo(x, stage.visibleBottom - h);
       }
-      ctx.lineTo(ARENA_W, ARENA_H);
+      ctx.lineTo(stage.visibleRight, stage.visibleBottom);
       ctx.closePath();
       ctx.fill();
 
@@ -601,6 +609,8 @@ export const HappyBirdsGame: React.FC<ActiveGameProps> = ({
         ctx.fillText(c.text, c.x, c.y);
         ctx.restore();
       });
+
+      endFullStage(ctx);
     };
 
     const tick = (now: number) => {
@@ -832,14 +842,14 @@ export const HappyBirdsGame: React.FC<ActiveGameProps> = ({
           color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
           touchAction: 'none',
         }}
-        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-20 w-20 sm:h-24 sm:w-24 flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
+        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
       >
-        <div className="flex items-center gap-1 text-xs sm:text-sm">
-          <Bird className="h-3.5 w-3.5" aria-hidden="true" />
+        <div className="flex items-center gap-1 text-sm sm:text-base">
+          <Bird className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 inline-flex items-center gap-0.5 text-[9px] sm:text-[10px] font-bold opacity-95">
-          <Hand className="h-2.5 w-2.5" aria-hidden="true" />
+        <span className="mt-0.5 inline-flex items-center gap-0.5 text-[11px] sm:text-xs font-bold opacity-95">
+          <Hand className="h-3 w-3" aria-hidden="true" />
           Flap!
         </span>
       </button>
@@ -891,12 +901,10 @@ export const HappyBirdsGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1 sm:p-1.5">
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
-          width={ARENA_W}
-          height={ARENA_H}
-          className="h-full w-full rounded-2xl border-2 border-sky-400/45 object-contain shadow-[0_0_55px_rgba(56,189,248,0.28)]"
+          className="block h-full w-full"
         />
 
         {countdownText && (

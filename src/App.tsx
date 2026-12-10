@@ -532,7 +532,7 @@ export function App() {
     }
   };
 
-  const isLightTheme = screen === 'LOBBY' || screen === 'PLAYING';
+  const isLightTheme = screen === 'LOBBY';
 
   return (
     <GameModeProvider value={modeContextValue}>

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Fish, Hand, Timer, Zap } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
+import { beginFullStage, clientToArena, endFullStage } from '../../utils/canvasStage';
 import { soundEngine } from '../../utils/sound';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
@@ -365,13 +366,8 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
       keysHeldRef.current.delete(e.code);
     };
 
-    const toArenaPos = (clientX: number, clientY: number) => {
-      const rect = canvas.getBoundingClientRect();
-      return {
-        x: ((clientX - rect.left) / rect.width) * ARENA_W,
-        y: ((clientY - rect.top) / rect.height) * ARENA_H,
-      };
-    };
+    const toArenaPos = (clientX: number, clientY: number) =>
+      clientToArena(canvas, clientX, clientY, ARENA_W, ARENA_H);
 
     const onCanvasDown = (e: PointerEvent) => {
       if (playerCount !== 1) return;
@@ -398,6 +394,7 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
     const drawBaitFish = (l: RiverLoot, nowSec: number) => {
       ctx.save();
       ctx.translate(l.x, l.y);
+      ctx.scale(1.24, 1.24);
       const bob = Math.sin(nowSec * 5 + l.wobble) * 3;
       ctx.translate(0, bob);
 
@@ -486,6 +483,7 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
     const drawPiranha = (p: PiranhaEntity, nowSec: number) => {
       ctx.save();
       ctx.translate(p.x, p.y);
+      ctx.scale(1.28, 1.28);
 
       if (p.invulnTimer > 0 && Math.floor(nowSec * 18) % 2 === 0) {
         ctx.globalAlpha = 0.55;
@@ -670,13 +668,25 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
     };
 
     const renderScene = (nowSec: number) => {
+      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, {
+        top: '#052946',
+        mid: '#0B5176',
+        bottom: '#042540',
+      });
+      const vl = stage.visibleLeft;
+      const vt = stage.visibleTop;
+      const vr = stage.visibleRight;
+      const vb = stage.visibleBottom;
+      const vw = stage.visibleW;
+      const vh = stage.visibleH;
+
       // Riverbed Lagoon Gradient
-      const bg = ctx.createLinearGradient(0, 0, 0, ARENA_H);
+      const bg = ctx.createLinearGradient(0, vt, 0, vb);
       bg.addColorStop(0, '#052946');
       bg.addColorStop(0.5, '#0B5176');
       bg.addColorStop(1, '#042540');
       ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, ARENA_W, ARENA_H);
+      ctx.fillRect(vl, vt, vw, vh);
 
       // Sunlit River Current Ribbons
       ctx.save();
@@ -686,9 +696,9 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
         ctx.lineWidth = 18;
         ctx.lineCap = 'round';
         ctx.beginPath();
-        for (let x = -40; x <= ARENA_W + 40; x += 40) {
+        for (let x = vl - 40; x <= vr + 40; x += 40) {
           const y = yBase + Math.sin(x * 0.012 + nowSec * 2.2 + i) * 18;
-          if (x === -40) ctx.moveTo(x, y);
+          if (x === vl - 40) ctx.moveTo(x, y);
           else ctx.lineTo(x, y);
         }
         ctx.stroke();
@@ -698,19 +708,19 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
       // Mossy Stone Riverbanks (top & bottom edges)
       const drawBank = (isTop: boolean) => {
         ctx.save();
-        const yEdge = isTop ? 0 : ARENA_H;
+        const yEdge = isTop ? vt : vb;
         const dir = isTop ? 1 : -1;
         const bankGrad = ctx.createLinearGradient(0, yEdge, 0, yEdge + dir * 36);
         bankGrad.addColorStop(0, '#14532D');
         bankGrad.addColorStop(1, '#1E3A2F');
         ctx.fillStyle = bankGrad;
         ctx.beginPath();
-        ctx.moveTo(0, yEdge);
-        for (let x = 0; x <= ARENA_W; x += 52) {
+        ctx.moveTo(vl, yEdge);
+        for (let x = vl; x <= vr + 52; x += 52) {
           const wave = Math.sin(x * 0.04 + (isTop ? 0 : 2.1)) * 7;
           ctx.lineTo(x, yEdge + dir * (26 + wave));
         }
-        ctx.lineTo(ARENA_W, yEdge);
+        ctx.lineTo(vr, yEdge);
         ctx.closePath();
         ctx.fill();
         ctx.strokeStyle = 'rgba(134,239,172,0.35)';
@@ -723,8 +733,8 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
 
       // Ambient Rising Bubbles
       ambientBubbles.forEach((b) => {
-        const bx = b.x + Math.sin(nowSec * 2 + b.phase) * 8;
-        const by = ((b.y - nowSec * b.spd) % ARENA_H + ARENA_H) % ARENA_H;
+        const bx = vl + (((b.x + Math.sin(nowSec * 2 + b.phase) * 8) % vw + vw) % vw);
+        const by = vt + (((b.y - nowSec * b.spd) % vh + vh) % vh);
         ctx.strokeStyle = 'rgba(224,242,254,0.35)';
         ctx.fillStyle = 'rgba(186,230,253,0.12)';
         ctx.lineWidth = 1.2;
@@ -809,6 +819,8 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
         ctx.fillText(ft.text, ft.x, ft.y);
         ctx.restore();
       });
+
+      endFullStage(ctx);
     };
 
     const tick = (now: number) => {
@@ -1176,14 +1188,14 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
           color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
           touchAction: 'none',
         }}
-        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-20 w-20 sm:h-24 sm:w-24 flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
+        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
       >
-        <div className="flex items-center gap-1 text-xs sm:text-sm">
-          <Fish className="h-3.5 w-3.5" aria-hidden="true" />
+        <div className="flex items-center gap-1 text-sm sm:text-base">
+          <Fish className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 inline-flex items-center gap-0.5 text-[9px] sm:text-[10px] font-bold opacity-95">
-          <Hand className="h-2.5 w-2.5" aria-hidden="true" />
+        <span className="mt-0.5 inline-flex items-center gap-1 text-[11px] sm:text-xs font-bold opacity-95">
+          <Hand className="h-3 w-3" aria-hidden="true" />
           Chomp!
         </span>
       </button>
@@ -1235,12 +1247,10 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1 sm:p-1.5">
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
-          width={ARENA_W}
-          height={ARENA_H}
-          className="h-full w-full rounded-2xl border-2 border-cyan-400/45 object-contain shadow-[0_0_55px_rgba(34,211,238,0.28)]"
+          className="block h-full w-full"
         />
 
         {countdownText && (

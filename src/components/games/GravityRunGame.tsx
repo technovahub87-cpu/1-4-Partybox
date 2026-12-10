@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Flame, Hand, Timer, Zap } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
+import { beginFullStage, endFullStage, StageFrame } from '../../utils/canvasStage';
 import { soundEngine } from '../../utils/sound';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
@@ -200,18 +201,26 @@ export const GravityRunGame: React.FC<ActiveGameProps> = ({
       soundEngine.playGravityFlip(r.gravDir === -1);
     };
 
-    const drawConduitBackground = (overdrive: boolean) => {
-      const bg = ctx.createLinearGradient(0, 0, 0, ARENA_H);
+    const drawConduitBackground = (stage: StageFrame, overdrive: boolean) => {
+      const vl = stage.visibleLeft;
+      const vt = stage.visibleTop;
+      const vw = stage.visibleW;
+      const vh = stage.visibleH;
+      const vr = stage.visibleRight;
+      const vb = stage.visibleBottom;
+
+      const bg = ctx.createLinearGradient(0, vt, 0, vb);
       bg.addColorStop(0, overdrive ? '#230624' : '#090418');
       bg.addColorStop(0.5, overdrive ? '#320B3B' : '#190B36');
       bg.addColorStop(1, overdrive ? '#18072E' : '#07122B');
       ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, ARENA_W, ARENA_H);
+      ctx.fillRect(vl, vt, vw, vh);
 
       // Parallax depth grid pillars
       const pillarGap = 180;
       const pOff = (worldDist * 0.45) % pillarGap;
-      for (let px = -pillarGap; px <= ARENA_W + pillarGap; px += pillarGap) {
+      const startP = Math.floor(vl / pillarGap) * pillarGap - pillarGap;
+      for (let px = startP; px <= vr + pillarGap; px += pillarGap) {
         const x = px - pOff;
         const pGrad = ctx.createLinearGradient(x, 0, x + 36, 0);
         pGrad.addColorStop(0, 'rgba(168, 85, 247, 0.03)');
@@ -224,39 +233,42 @@ export const GravityRunGame: React.FC<ActiveGameProps> = ({
       // Mid-tunnel ambient speed streaks
       ctx.strokeStyle = overdrive ? 'rgba(250, 204, 21, 0.18)' : 'rgba(192, 132, 252, 0.14)';
       ctx.lineWidth = 2;
+      const streakSpan = vw + 200;
       for (let i = 0; i < 7; i++) {
         const ly = 132 + i * 56;
-        const lx = ((i * 230 - worldDist * 0.9) % (ARENA_W + 200) + (ARENA_W + 200)) % (ARENA_W + 200) - 100;
+        const lx =
+          vl - 100 + (((i * 230 - worldDist * 0.9) % streakSpan + streakSpan) % streakSpan);
         ctx.beginPath();
         ctx.moveTo(lx, ly);
         ctx.lineTo(lx + 72, ly);
         ctx.stroke();
       }
 
-      // Beveled Ceiling Plasma Track
-      const ceilGrad = ctx.createLinearGradient(0, 0, 0, CEILING_Y);
+      // Beveled Ceiling Plasma Track (extends to visible top & edges)
+      const ceilGrad = ctx.createLinearGradient(0, vt, 0, CEILING_Y);
       ceilGrad.addColorStop(0, '#090414');
       ceilGrad.addColorStop(1, overdrive ? '#9D174D' : '#6D28D9');
       ctx.fillStyle = ceilGrad;
-      ctx.fillRect(0, 0, ARENA_W, CEILING_Y);
+      ctx.fillRect(vl, vt, vw, CEILING_Y - vt);
       ctx.fillStyle = overdrive ? '#FDE047' : '#E879F9';
-      ctx.fillRect(0, CEILING_Y - 5, ARENA_W, 5);
+      ctx.fillRect(vl, CEILING_Y - 5, vw, 5);
 
-      // Beveled Floor Plasma Track
-      const floorGrad = ctx.createLinearGradient(0, FLOOR_Y, 0, ARENA_H);
+      // Beveled Floor Plasma Track (extends to visible bottom & edges)
+      const floorGrad = ctx.createLinearGradient(0, FLOOR_Y, 0, vb);
       floorGrad.addColorStop(0, overdrive ? '#0E7490' : '#0284C7');
       floorGrad.addColorStop(1, '#060B18');
       ctx.fillStyle = floorGrad;
-      ctx.fillRect(0, FLOOR_Y, ARENA_W, ARENA_H - FLOOR_Y);
+      ctx.fillRect(vl, FLOOR_Y, vw, vb - FLOOR_Y);
       ctx.fillStyle = overdrive ? '#FACC15' : '#22D3EE';
-      ctx.fillRect(0, FLOOR_Y, ARENA_W, 5);
+      ctx.fillRect(vl, FLOOR_Y, vw, 5);
 
       // Track chevrons scrolling
       const chevGap = 110;
       const cOff = worldDist % chevGap;
+      const startC = Math.floor(vl / chevGap) * chevGap - chevGap;
       ctx.strokeStyle = 'rgba(255,255,255,0.28)';
       ctx.lineWidth = 2.5;
-      for (let x = -chevGap; x < ARENA_W + chevGap; x += chevGap) {
+      for (let x = startC; x < vr + chevGap; x += chevGap) {
         const sx = x - cOff;
         ctx.beginPath();
         ctx.moveTo(sx, FLOOR_Y + 14);
@@ -274,7 +286,7 @@ export const GravityRunGame: React.FC<ActiveGameProps> = ({
         ctx.save();
         ctx.strokeStyle = `rgba(250, 204, 21, ${0.35 + Math.sin(elapsed * 12) * 0.2})`;
         ctx.lineWidth = 6;
-        ctx.strokeRect(3, 3, ARENA_W - 6, ARENA_H - 6);
+        ctx.strokeRect(vl + 3, vt + 3, vw - 6, vh - 6);
         ctx.restore();
       }
     };
@@ -356,8 +368,8 @@ export const GravityRunGame: React.FC<ActiveGameProps> = ({
       }
 
       ctx.save();
-      ctx.translate(r.x, r.y);
-      ctx.scale(1, r.gravDir);
+      ctx.translate(r.x, r.y - 6 * r.gravDir);
+      ctx.scale(1.34, 1.34 * r.gravDir);
 
       // Ground glow ring when grounded
       if (r.grounded) {
@@ -731,12 +743,17 @@ export const GravityRunGame: React.FC<ActiveGameProps> = ({
       }
 
       const overdrive = remaining <= 10 && countdownTimer <= 0;
-      drawConduitBackground(overdrive);
+      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, {
+        top: overdrive ? '#230624' : '#090418',
+        mid: overdrive ? '#320B3B' : '#190B36',
+        bottom: overdrive ? '#18072E' : '#07122B',
+      });
+      drawConduitBackground(stage, overdrive);
 
       for (const hz of hazards) drawCrystalHazard(hz);
 
       for (const o of orbs) {
-        const pulse = 1 + Math.sin(elapsed * 8 + o.id) * 0.12;
+        const pulse = (1 + Math.sin(elapsed * 8 + o.id) * 0.12) * 1.24;
         ctx.save();
         ctx.translate(o.x, o.y);
         ctx.scale(pulse, pulse);
@@ -799,6 +816,7 @@ export const GravityRunGame: React.FC<ActiveGameProps> = ({
         ctx.restore();
       }
 
+      endFullStage(ctx);
       rafId = requestAnimationFrame(tick);
     };
 
@@ -869,14 +887,14 @@ export const GravityRunGame: React.FC<ActiveGameProps> = ({
           color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
           touchAction: 'none',
         }}
-        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-20 w-20 sm:h-24 sm:w-24 flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
+        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
       >
-        <div className="flex items-center gap-1 text-xs sm:text-sm">
-          <Zap className="h-3.5 w-3.5" aria-hidden="true" />
+        <div className="flex items-center gap-1 text-sm sm:text-base">
+          <Zap className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 text-[9px] sm:text-[10px] font-bold opacity-95 inline-flex items-center gap-0.5">
-          <Hand className="h-2.5 w-2.5" aria-hidden="true" />
+        <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-1">
+          <Hand className="h-3 w-3" aria-hidden="true" />
           Flip!
         </span>
       </button>
@@ -928,12 +946,10 @@ export const GravityRunGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1 sm:p-1.5">
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
-          width={ARENA_W}
-          height={ARENA_H}
-          className="h-full w-full object-contain rounded-2xl border-2 border-purple-400/40 shadow-[0_0_55px_rgba(168,85,247,0.28)]"
+          className="block h-full w-full"
         />
 
         {countdownText && (

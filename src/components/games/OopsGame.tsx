@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Flame, ShieldAlert } from 'lucide-react';
 import { PLAYER_SLOTS, PlayerCount } from '../../data/games';
 import { soundEngine } from '../../utils/sound';
+import { beginFullStage, endFullStage } from '../../utils/canvasStage';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
 import { GameTopBar } from './GameTopBar';
@@ -641,6 +642,12 @@ export const OopsGame: React.FC<ActiveGameProps> = ({
       const canvas = canvasRef.current;
       const ctx = canvas?.getContext('2d');
       if (canvas && ctx) {
+        const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, {
+          top: '#0F2744',
+          mid: '#1D4168',
+          bottom: '#312142',
+          glow: 'rgba(250, 204, 21, 0.12)',
+        });
         ctx.save();
         if (shakeRef.current > 0.2) {
           ctx.translate(
@@ -649,23 +656,23 @@ export const OopsGame: React.FC<ActiveGameProps> = ({
           );
         }
 
-        // Sunlit canyon sky backdrop
-        const skyGrad = ctx.createLinearGradient(0, 0, 0, ARENA_H);
+        // Sunlit canyon sky backdrop across full visible stage
+        const skyGrad = ctx.createLinearGradient(0, stage.visibleTop, 0, stage.visibleBottom);
         skyGrad.addColorStop(0, '#0F2744');
         skyGrad.addColorStop(0.55, '#1D4168');
         skyGrad.addColorStop(1, '#312142');
         ctx.fillStyle = skyGrad;
-        ctx.fillRect(0, 0, ARENA_W, ARENA_H);
+        ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
 
         // Soft volumetric cloud rings below arena
         ctx.fillStyle = 'rgba(255, 226, 178, 0.08)';
-        for (let i = 0; i < 6; i++) {
+        for (let i = -1; i < 8; i++) {
           ctx.beginPath();
           ctx.ellipse(
             110 + i * 140,
-            ARENA_H - 36 + Math.sin(now * 0.001 + i) * 8,
-            115,
-            34,
+            stage.visibleBottom - 36 + Math.sin(now * 0.001 + i) * 8,
+            125,
+            36,
             0,
             0,
             Math.PI * 2
@@ -802,7 +809,7 @@ export const OopsGame: React.FC<ActiveGameProps> = ({
         for (const r of sortedRunners) {
           if (!r.alive && r.fallAnim >= 1) continue;
           ctx.save();
-          const scale = r.alive ? 1 + r.z * 0.003 : Math.max(0.15, 1 - r.fallAnim * 0.85);
+          const scale = (r.alive ? 1 + r.z * 0.003 : Math.max(0.15, 1 - r.fallAnim * 0.85)) * 1.42;
           const drawY = r.y - r.z + (r.alive ? 0 : r.fallAnim * 90);
           ctx.globalAlpha = r.alive ? 1 : 1 - r.fallAnim;
 
@@ -915,6 +922,7 @@ export const OopsGame: React.FC<ActiveGameProps> = ({
         }
 
         ctx.restore();
+        endFullStage(ctx);
       }
 
       rafId = window.requestAnimationFrame(step);
@@ -936,13 +944,13 @@ export const OopsGame: React.FC<ActiveGameProps> = ({
     if (!start || start.pointerId !== e.pointerId) return;
     const dx = e.clientX - start.x;
     const dy = e.clientY - start.y;
-    const maxR = 24;
+    const maxR = 40;
     const dist = Math.hypot(dx, dy);
     const scale = dist > maxR ? maxR / dist : 1;
     const vx = (dx * scale) / maxR;
     const vy = (dy * scale) / maxR;
     stickVecRef.current[slotId] = { dx: vx, dy: vy };
-    setStickVisuals((prev) => ({ ...prev, [slotId]: { x: vx * 14, y: vy * 14 } }));
+    setStickVisuals((prev) => ({ ...prev, [slotId]: { x: vx * 26, y: vy * 26 } }));
   };
 
   const handleStickUp = (slotId: 1 | 2 | 3 | 4) => {
@@ -958,46 +966,73 @@ export const OopsGame: React.FC<ActiveGameProps> = ({
     const status = hudRunners.find((r) => r.id === slotId);
     const alive = status?.alive ?? true;
     const offset = stickVisuals[slotId] ?? { x: 0, y: 0 };
+    const isRight = slotId === 2 || slotId === 4;
 
     return (
       <div
         key={slotId}
-        className={`${posClass} z-20 flex items-center gap-2 rounded-2xl border bg-[#0D0D14]/88 p-2 backdrop-blur-md transition-opacity ${
+        className={`${posClass} z-20 flex items-center gap-2 transition-opacity ${
           alive ? 'opacity-100' : 'opacity-30 grayscale pointer-events-none'
         }`}
-        style={{ borderColor: `${slot.hex}99`, touchAction: 'none' }}
+        style={{ touchAction: 'none' }}
       >
+        {isRight && (
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              soundEngine.unlockNow();
+              triggerHop(slotId);
+            }}
+            style={{
+              color: slotId === 4 ? '#422006' : '#FFFFFF',
+              touchAction: 'none',
+            }}
+            className={`corner-pad-round p${slotId} flex h-14 w-14 sm:h-16 sm:w-16 flex-col items-center justify-center font-display text-[10px] sm:text-xs font-extrabold active:scale-95 cursor-pointer`}
+          >
+            <ShieldAlert className="h-4 w-4" aria-hidden="true" />
+            <span>HOP!</span>
+          </button>
+        )}
+
         <div
           onPointerDown={(e) => handleStickDown(slotId, e)}
           onPointerMove={(e) => handleStickMove(slotId, e)}
           onPointerUp={() => handleStickUp(slotId)}
           onPointerCancel={() => handleStickUp(slotId)}
           aria-label={`${slot.label} movement pad`}
-          className="relative flex h-14 w-14 items-center justify-center rounded-full border-2 bg-white/10 cursor-grab active:cursor-grabbing"
+          className="relative flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] items-center justify-center rounded-full border-3 bg-[#090D16]/75 shadow-[0_10px_24px_rgba(0,0,0,0.65)] backdrop-blur-md cursor-grab active:cursor-grabbing"
           style={{ borderColor: slot.metallicRim, touchAction: 'none' }}
         >
           <span
-            className={`corner-pad-round p${slotId} h-6 w-6 transition-transform duration-75`}
-            style={{ transform: `translate3d(${offset.x}px, ${offset.y}px, 0)` }}
-          />
+            className={`corner-pad-round p${slotId} flex h-12 w-12 sm:h-14 sm:w-14 items-center justify-center font-display text-xs sm:text-sm font-extrabold transition-transform duration-75`}
+            style={{
+              color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
+              transform: `translate3d(${offset.x}px, ${offset.y}px, 0)`,
+            }}
+          >
+            {slot.label}
+          </span>
         </div>
 
-        <button
-          type="button"
-          onPointerDown={(e) => {
-            e.preventDefault();
-            soundEngine.unlockNow();
-            triggerHop(slotId);
-          }}
-          style={{
-            color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
-            touchAction: 'none',
-          }}
-          className={`corner-pad-round p${slotId} flex h-14 w-14 flex-col items-center justify-center font-display text-[10px] font-extrabold active:scale-95 cursor-pointer`}
-        >
-          <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>HOP!</span>
-        </button>
+        {!isRight && (
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              soundEngine.unlockNow();
+              triggerHop(slotId);
+            }}
+            style={{
+              color: slotId === 3 ? '#052E16' : '#FFFFFF',
+              touchAction: 'none',
+            }}
+            className={`corner-pad-round p${slotId} flex h-14 w-14 sm:h-16 sm:w-16 flex-col items-center justify-center font-display text-[10px] sm:text-xs font-extrabold active:scale-95 cursor-pointer`}
+          >
+            <ShieldAlert className="h-4 w-4" aria-hidden="true" />
+            <span>HOP!</span>
+          </button>
+        )}
       </div>
     );
   };
@@ -1047,12 +1082,10 @@ export const OopsGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1.5 sm:p-2">
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
-          width={ARENA_W}
-          height={ARENA_H}
-          className="h-full w-full object-contain rounded-3xl border-2 border-stone-900/15 shadow-[0_18px_46px_rgba(20,24,36,0.22)]"
+          className="block h-full w-full"
         />
 
         {countdownText && (

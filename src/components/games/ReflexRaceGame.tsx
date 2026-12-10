@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Flame, Hand, Timer, Zap } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
+import { beginFullStage, endFullStage } from '../../utils/canvasStage';
 import { soundEngine } from '../../utils/sound';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
@@ -28,11 +29,11 @@ interface RacerState {
   aiTapAccum: number;
 }
 
-const ARENA_W = 1040;
-const ARENA_H = 600;
+const ARENA_W = 880;
+const ARENA_H = 720;
 const TOTAL_HEATS = 4;
 const START_X = 128;
-const FINISH_X = 932;
+const FINISH_X = 772;
 const TRACK_SPAN = FINISH_X - START_X;
 
 export const ReflexRaceGame: React.FC<ActiveGameProps> = ({
@@ -196,8 +197,8 @@ export const ReflexRaceGame: React.FC<ActiveGameProps> = ({
     };
 
     const getLaneY = (idx: number, total: number) => {
-      const top = 216;
-      const bottom = 532;
+      const top = 210;
+      const bottom = 610;
       const spacing = (bottom - top) / total;
       return top + spacing * (idx + 0.5);
     };
@@ -208,7 +209,7 @@ export const ReflexRaceGame: React.FC<ActiveGameProps> = ({
       r: RacerState,
       laneHeight: number
     ) => {
-      const scale = Math.min(1.1, laneHeight / 78);
+      const scale = Math.min(1.68, laneHeight / 58);
       ctx.save();
       ctx.translate(x, y);
       ctx.scale(scale, scale);
@@ -498,102 +499,117 @@ export const ReflexRaceGame: React.FC<ActiveGameProps> = ({
         if (pt.life <= 0) particles.splice(i, 1);
       }
 
-      // === RENDER NEON GRAND PRIX REFLEX TRACK ===
-      const sky = ctx.createLinearGradient(0, 0, 0, 200);
+      // === RENDER NEON GRAND PRIX REFLEX TRACK FULL-BLEED ===
+      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, {
+        top: '#090418',
+        mid: '#1E103C',
+        bottom: '#060A17',
+      });
+      const vLeft = stage.visibleLeft - 20;
+      const vTop = stage.visibleTop - 20;
+      const vRight = stage.visibleRight + 20;
+      const vBottom = stage.visibleBottom + 20;
+
+      const sky = ctx.createLinearGradient(0, vTop, 0, 206);
       sky.addColorStop(0, '#090418');
       sky.addColorStop(0.55, '#1E103C');
       sky.addColorStop(1, '#3B1D5E');
       ctx.fillStyle = sky;
-      ctx.fillRect(0, 0, ARENA_W, 205);
+      ctx.fillRect(vLeft, vTop, vRight - vLeft, 206 - vTop);
 
-      // Glowing Sunset Disc & Perspective Grid Horizon
-      const sunGrad = ctx.createLinearGradient(0, 50, 0, 178);
+      // Glowing Sunset Disc & Horizon
+      const sunGrad = ctx.createLinearGradient(0, 56, 0, 194);
       sunGrad.addColorStop(0, '#FDE047');
       sunGrad.addColorStop(0.55, '#FB7185');
       sunGrad.addColorStop(1, '#C026D3');
       ctx.fillStyle = sunGrad;
       ctx.beginPath();
-      ctx.arc(ARENA_W / 2, 164, 72, Math.PI, Math.PI * 2);
+      ctx.arc(ARENA_W / 2, 180, 84, Math.PI, Math.PI * 2);
       ctx.fill();
 
       // Overhead Starting Light Gantry
       ctx.fillStyle = '#0F172A';
       ctx.strokeStyle = '#38BDF8';
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.roundRect(ARENA_W / 2 - 150, 18, 300, 68, 14);
+      ctx.roundRect(ARENA_W / 2 - 165, 18, 330, 74, 16);
       ctx.fill();
       ctx.stroke();
 
       const lamps = [
-        { x: ARENA_W / 2 - 84, color: '#EF4444', lit: phase === 'WAIT' || phase === 'STEADY' },
+        { x: ARENA_W / 2 - 92, color: '#EF4444', lit: phase === 'WAIT' || phase === 'STEADY' },
         { x: ARENA_W / 2, color: '#FACC15', lit: phase === 'STEADY' },
-        { x: ARENA_W / 2 + 84, color: '#22C55E', lit: phase === 'GO' },
+        { x: ARENA_W / 2 + 92, color: '#22C55E', lit: phase === 'GO' },
       ];
       for (const lamp of lamps) {
         ctx.save();
         if (lamp.lit) {
           ctx.shadowColor = lamp.color;
-          ctx.shadowBlur = 24;
+          ctx.shadowBlur = 26;
         }
         ctx.fillStyle = lamp.lit ? lamp.color : '#1E293B';
         ctx.strokeStyle = '#94A3B8';
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 2.5;
         ctx.beginPath();
-        ctx.arc(lamp.x, 52, 18, 0, Math.PI * 2);
+        ctx.arc(lamp.x, 55, 20, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
         ctx.restore();
       }
 
       // Banner Callout under Gantry
-      ctx.font = '900 22px "Outfit", sans-serif';
+      ctx.font = '900 24px "Outfit", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.strokeStyle = '#070312';
       ctx.lineWidth = 5;
-      ctx.strokeText(bannerText, ARENA_W / 2, 114);
+      ctx.strokeText(bannerText, ARENA_W / 2, 122);
       ctx.fillStyle = bannerColor;
-      ctx.fillText(bannerText, ARENA_W / 2, 114);
+      ctx.fillText(bannerText, ARENA_W / 2, 122);
 
-      // Synthetic Track Surface
-      const trackGrad = ctx.createLinearGradient(0, 200, 0, ARENA_H);
+      // Synthetic Track Surface extending full viewport
+      const trackGrad = ctx.createLinearGradient(0, 200, 0, vBottom);
       trackGrad.addColorStop(0, '#0F172A');
       trackGrad.addColorStop(1, '#060A17');
       ctx.fillStyle = trackGrad;
-      ctx.fillRect(0, 200, ARENA_W, ARENA_H - 200);
+      ctx.fillRect(vLeft, 200, vRight - vLeft, vBottom - 200);
 
       // Starting Line & Checkered Finish Line
-      ctx.strokeStyle = 'rgba(255,255,255,0.65)';
-      ctx.lineWidth = 4;
+      ctx.strokeStyle = 'rgba(255,255,255,0.72)';
+      ctx.lineWidth = 4.5;
       ctx.beginPath();
-      ctx.moveTo(START_X + 18, 206);
-      ctx.lineTo(START_X + 18, 548);
+      ctx.moveTo(START_X + 20, 206);
+      ctx.lineTo(START_X + 20, 618);
       ctx.stroke();
 
-      for (let row = 0; row < 22; row++) {
+      for (let row = 0; row < 26; row++) {
         for (let col = 0; col < 2; col++) {
           ctx.fillStyle = (row + col) % 2 === 0 ? '#FFFFFF' : '#0F172A';
-          ctx.fillRect(FINISH_X + col * 10, 206 + row * 15.5, 10, 15.5);
+          ctx.fillRect(FINISH_X + col * 11, 206 + row * 15.8, 11, 15.8);
         }
       }
 
       // Lanes & Aero-Sprinters
-      const laneH = (532 - 216) / racers.length;
+      const laneH = (610 - 210) / racers.length;
       racers.forEach((r, idx) => {
         const ly = getLaneY(idx, racers.length);
-        ctx.fillStyle = idx % 2 === 0 ? 'rgba(30, 41, 59, 0.45)' : 'rgba(15, 23, 42, 0.55)';
-        ctx.fillRect(48, ly - laneH * 0.44, ARENA_W - 96, laneH * 0.88);
+        ctx.fillStyle = idx % 2 === 0 ? 'rgba(30, 41, 59, 0.52)' : 'rgba(15, 23, 42, 0.62)';
+        ctx.fillRect(vLeft, ly - laneH * 0.44, vRight - vLeft, laneH * 0.88);
 
         ctx.strokeStyle = `${r.color}44`;
         ctx.lineWidth = 2;
-        ctx.strokeRect(48, ly - laneH * 0.44, ARENA_W - 96, laneH * 0.88);
+        ctx.beginPath();
+        ctx.moveTo(vLeft, ly - laneH * 0.44);
+        ctx.lineTo(vRight, ly - laneH * 0.44);
+        ctx.moveTo(vLeft, ly + laneH * 0.44);
+        ctx.lineTo(vRight, ly + laneH * 0.44);
+        ctx.stroke();
 
         // Distance Markers
-        ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+        ctx.strokeStyle = 'rgba(255,255,255,0.1)';
         ctx.setLineDash([6, 8]);
         ctx.beginPath();
-        ctx.moveTo(START_X + 20, ly);
+        ctx.moveTo(START_X + 22, ly);
         ctx.lineTo(FINISH_X, ly);
         ctx.stroke();
         ctx.setLineDash([]);
@@ -604,16 +620,16 @@ export const ReflexRaceGame: React.FC<ActiveGameProps> = ({
         // Reaction / False Start badge
         if (r.falseStartPenalty > 0) {
           ctx.fillStyle = '#EF4444';
-          ctx.font = '900 13px "Outfit", sans-serif';
+          ctx.font = '900 15px "Outfit", sans-serif';
           ctx.textAlign = 'left';
-          ctx.fillText('FALSE START!', rx + 42, ly);
+          ctx.fillText('FALSE START!', rx + 52, ly);
         } else if (r.reactionMs !== null) {
           ctx.fillStyle = '#E2E8F0';
-          ctx.font = '800 12px monospace';
+          ctx.font = '800 14px monospace';
           ctx.textAlign = 'right';
           ctx.fillText(
             r.heatRank > 0 ? `#${r.heatRank} · ${r.reactionMs}ms` : `${r.reactionMs}ms`,
-            FINISH_X - 14,
+            FINISH_X - 18,
             ly - laneH * 0.25
           );
         }
@@ -629,6 +645,7 @@ export const ReflexRaceGame: React.FC<ActiveGameProps> = ({
         ctx.restore();
       }
 
+      endFullStage(ctx);
       rafId = requestAnimationFrame(tick);
     };
 
@@ -714,14 +731,14 @@ export const ReflexRaceGame: React.FC<ActiveGameProps> = ({
           color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
           touchAction: 'none',
         }}
-        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-20 w-20 sm:h-24 sm:w-24 flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
+        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
       >
-        <div className="flex items-center gap-1 text-xs sm:text-sm">
-          <Zap className="h-3.5 w-3.5" aria-hidden="true" />
+        <div className="flex items-center gap-1 text-sm sm:text-base">
+          <Zap className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 text-[9px] sm:text-[10px] font-bold opacity-95 inline-flex items-center gap-0.5">
-          <Hand className="h-2.5 w-2.5" aria-hidden="true" />
+        <span className="mt-1 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-1">
+          <Hand className="h-3.5 w-3.5" aria-hidden="true" />
           {signalState === 'GO' ? 'BOOST!' : 'WAIT'}
         </span>
       </button>
@@ -767,12 +784,10 @@ export const ReflexRaceGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1 sm:p-1.5">
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
-          width={ARENA_W}
-          height={ARENA_H}
-          className="h-full w-full object-contain rounded-2xl border-2 border-sky-400/40 shadow-[0_0_55px_rgba(56,189,248,0.28)]"
+          className="block h-full w-full"
         />
 
         {countdownText && (

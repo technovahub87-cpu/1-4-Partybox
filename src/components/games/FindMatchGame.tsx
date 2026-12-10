@@ -574,14 +574,14 @@ export const FindMatchGame: React.FC<ActiveGameProps> = ({
           color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
           touchAction: 'none',
         }}
-        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-20 w-20 sm:h-24 sm:w-24 flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
+        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
       >
-        <div className="flex items-center gap-1 text-xs sm:text-sm">
-          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+        <div className="flex items-center gap-1 text-sm sm:text-base">
+          <Eye className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 text-[9px] sm:text-[10px] font-bold opacity-95 inline-flex items-center gap-0.5">
-          <Hand className="h-2.5 w-2.5" aria-hidden="true" />
+        <span className="mt-1 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5">
+          <Hand className="h-3 w-3" aria-hidden="true" />
           {isBuzzed ? 'PICK!' : 'BUZZ!'}
         </span>
       </button>
@@ -595,7 +595,7 @@ export const FindMatchGame: React.FC<ActiveGameProps> = ({
   ) => (
     <div className="relative flex flex-col items-center">
       <div
-        className="relative h-[225px] w-[225px] sm:h-[290px] sm:w-[290px] md:h-[320px] md:w-[320px] rounded-full border-[6px] border-amber-300/70 shadow-[0_18px_46px_rgba(4,20,24,0.6),inset_0_4px_18px_rgba(255,255,255,0.25)]"
+        className="relative h-[235px] w-[235px] sm:h-[305px] sm:w-[305px] md:h-[340px] md:w-[340px] rounded-full border-[6px] border-amber-300/70 shadow-[0_18px_46px_rgba(4,20,24,0.6),inset_0_4px_18px_rgba(255,255,255,0.25)]"
         style={{
           background:
             'radial-gradient(circle at 35% 30%, #FDFBF7 0%, #EFE8D8 65%, #D9CEB8 100%)',
@@ -626,7 +626,7 @@ export const FindMatchGame: React.FC<ActiveGameProps> = ({
                   ? `0 0 0 4px #FACC15, 0 0 26px ${item.charm.accent}`
                   : '0 6px 14px rgba(15,23,42,0.22)',
               }}
-              className={`group absolute flex h-14 w-14 sm:h-16 sm:w-16 items-center justify-center rounded-2xl border-2 bg-[#141824] p-2 transition-all duration-150 ${
+              className={`group absolute flex h-16 w-16 sm:h-20 sm:w-20 items-center justify-center rounded-2xl border-2 bg-[#141824] p-2 transition-all duration-150 ${
                 isMatch
                   ? 'z-10 border-amber-300'
                   : canTap
@@ -690,10 +690,10 @@ export const FindMatchGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      {/* Emerald Bazaar Tabletop Stage framed on Pearl Backdrop */}
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1.5 sm:p-3">
+      {/* Full-Viewport Emerald Bazaar Tabletop Stage */}
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <div
-          className="relative flex h-full w-full max-w-5xl flex-col items-center justify-between rounded-3xl border-[5px] border-[#0F5257] p-3 sm:p-5 shadow-[0_20px_54px_rgba(20,24,36,0.22)]"
+          className="relative flex h-full w-full flex-col items-center justify-between px-4 sm:px-28 pt-3 pb-28 sm:py-5"
           style={{
             background:
               'radial-gradient(circle at 50% 40%, #134E4A 0%, #0B3332 62%, #061D1E 100%)',

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Disc, Flame, Hand, Timer } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
 import { soundEngine } from '../../utils/sound';
+import { beginFullStage, endFullStage } from '../../utils/canvasStage';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
 import { GameTopBar } from './GameTopBar';
@@ -268,39 +269,39 @@ export const ThrowGame: React.FC<ActiveGameProps> = ({
       soundEngine.playDiscThrow();
     };
 
-    const drawRangeBackground = () => {
-      // Sunset Canyon Sky
-      const sky = ctx.createLinearGradient(0, 0, 0, 260);
+    const drawRangeBackground = (stage: ReturnType<typeof beginFullStage>) => {
+      // Sunset Canyon Sky across full visible top
+      const sky = ctx.createLinearGradient(0, stage.visibleTop, 0, 260);
       sky.addColorStop(0, '#1E0B14');
       sky.addColorStop(0.55, '#591C1B');
       sky.addColorStop(1, '#B45309');
       ctx.fillStyle = sky;
-      ctx.fillRect(0, 0, ARENA_W, 260);
+      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, 260 - stage.visibleTop);
 
       // Setting Sun
-      const sun = ctx.createRadialGradient(ARENA_W / 2, 135, 10, ARENA_W / 2, 135, 92);
+      const sun = ctx.createRadialGradient(ARENA_W / 2, 135, 10, ARENA_W / 2, 135, 105);
       sun.addColorStop(0, '#FEF08A');
       sun.addColorStop(0.5, '#F97316');
       sun.addColorStop(1, 'rgba(249,115,22,0)');
       ctx.fillStyle = sun;
       ctx.beginPath();
-      ctx.arc(ARENA_W / 2, 135, 92, 0, Math.PI * 2);
+      ctx.arc(ARENA_W / 2, 135, 105, 0, Math.PI * 2);
       ctx.fill();
 
-      // Timber Target Range Deck
-      const deck = ctx.createLinearGradient(0, 250, 0, ARENA_H);
+      // Timber Target Range Deck across full visible bottom
+      const deck = ctx.createLinearGradient(0, 250, 0, stage.visibleBottom);
       deck.addColorStop(0, '#451A03');
       deck.addColorStop(0.5, '#2C1206');
       deck.addColorStop(1, '#140804');
       ctx.fillStyle = deck;
-      ctx.fillRect(0, 250, ARENA_W, ARENA_H - 250);
+      ctx.fillRect(stage.visibleLeft, 250, stage.visibleW, stage.visibleBottom - 250);
 
       // Brass Mechanical Target Rails
       for (const y of laneYs) {
         ctx.fillStyle = '#0F172A';
-        ctx.fillRect(70, y + 36, ARENA_W - 140, 8);
+        ctx.fillRect(stage.visibleLeft + 20, y + 36, stage.visibleW - 40, 8);
         ctx.fillStyle = '#F59E0B';
-        ctx.fillRect(70, y + 38, ARENA_W - 140, 2.5);
+        ctx.fillRect(stage.visibleLeft + 20, y + 38, stage.visibleW - 40, 2.5);
       }
     };
 
@@ -308,6 +309,7 @@ export const ThrowGame: React.FC<ActiveGameProps> = ({
       ctx.save();
       ctx.translate(t.x, t.y);
       ctx.rotate(t.tilt);
+      ctx.scale(1.24, 1.24);
 
       // Stand Bracket
       ctx.fillStyle = '#64748B';
@@ -635,7 +637,13 @@ export const ThrowGame: React.FC<ActiveGameProps> = ({
         if (c.life <= 0) callouts.splice(i, 1);
       }
 
-      drawRangeBackground();
+      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, {
+        top: '#1E0B14',
+        mid: '#451A03',
+        bottom: '#140804',
+        glow: 'rgba(249, 115, 22, 0.14)',
+      });
+      drawRangeBackground(stage);
 
       for (const t of targets) {
         drawTarget(t);
@@ -660,7 +668,7 @@ export const ThrowGame: React.FC<ActiveGameProps> = ({
           ctx.setLineDash([]);
           ctx.strokeStyle = p.charging ? '#FACC15' : p.color;
           ctx.beginPath();
-          ctx.arc(tx, ty, 15, 0, Math.PI * 2);
+          ctx.arc(tx, ty, 17, 0, Math.PI * 2);
           ctx.stroke();
           ctx.restore();
         }
@@ -670,11 +678,11 @@ export const ThrowGame: React.FC<ActiveGameProps> = ({
         ctx.strokeStyle = p.color;
         ctx.lineWidth = 3;
         ctx.beginPath();
-        ctx.roundRect(p.baseX - 24, p.baseY - 12, 48, 28, 12);
+        ctx.roundRect(p.baseX - 30, p.baseY - 15, 60, 34, 14);
         ctx.fill();
         ctx.stroke();
 
-        drawDisc(p.baseX, p.baseY - 4, 15, elapsed * 3, p.color);
+        drawDisc(p.baseX, p.baseY - 4, 19, elapsed * 3, p.color);
       }
 
       // Flying Discs & Ribbons
@@ -684,14 +692,14 @@ export const ThrowGame: React.FC<ActiveGameProps> = ({
           ctx.globalAlpha = ((i + 1) / d.trail.length) * 0.42;
           ctx.fillStyle = d.color;
           ctx.beginPath();
-          ctx.arc(d.trail[i].x, d.trail[i].y, 7 * (1 - d.progress * 0.3), 0, Math.PI * 2);
+          ctx.arc(d.trail[i].x, d.trail[i].y, 8.5 * (1 - d.progress * 0.3), 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
         }
         const curX = d.startX + (d.targetX - d.startX) * d.progress;
         const curY =
           d.startY + (d.targetY - d.startY) * d.progress - Math.sin(d.progress * Math.PI) * 52;
-        const rad = 18 - d.progress * 6;
+        const rad = 22 - d.progress * 6;
         drawDisc(curX, curY, rad, d.spin, d.color);
       }
 
@@ -718,6 +726,7 @@ export const ThrowGame: React.FC<ActiveGameProps> = ({
         ctx.restore();
       }
 
+      endFullStage(ctx);
       rafId = requestAnimationFrame(tick);
     };
 
@@ -795,14 +804,14 @@ export const ThrowGame: React.FC<ActiveGameProps> = ({
           color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
           touchAction: 'none',
         }}
-        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-20 w-20 sm:h-24 sm:w-24 flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
+        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
       >
-        <div className="flex items-center gap-1 text-xs sm:text-sm">
-          <Disc className="h-3.5 w-3.5" aria-hidden="true" />
+        <div className="flex items-center gap-1 text-sm sm:text-base">
+          <Disc className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 text-[9px] sm:text-[10px] font-bold opacity-95 inline-flex items-center gap-0.5">
-          <Hand className="h-2.5 w-2.5" aria-hidden="true" />
+        <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5">
+          <Hand className="h-3 w-3" aria-hidden="true" />
           {pressed ? 'Release!' : 'Throw!'}
         </span>
       </button>
@@ -848,12 +857,10 @@ export const ThrowGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1 sm:p-1.5">
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
-          width={ARENA_W}
-          height={ARENA_H}
-          className="h-full w-full object-contain rounded-2xl border-2 border-orange-400/40 shadow-[0_0_55px_rgba(251,146,60,0.28)]"
+          className="block h-full w-full"
         />
 
         {countdownText && (

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CarFront, Flame, Hand, Timer } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
 import { soundEngine } from '../../utils/sound';
+import { beginFullStage, clientToArena, endFullStage } from '../../utils/canvasStage';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
 import { GameTopBar } from './GameTopBar';
@@ -594,9 +595,7 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
     };
 
     const getCanvasGridPoint = (clientX: number, clientY: number) => {
-      const rect = canvas.getBoundingClientRect();
-      const x = ((clientX - rect.left) / rect.width) * ARENA_W;
-      const y = ((clientY - rect.top) / rect.height) * ARENA_H;
+      const { x, y } = clientToArena(canvas, clientX, clientY, ARENA_W, ARENA_H);
       return {
         col: (x - bx0) / CELL,
         row: (y - by0) / CELL,
@@ -814,13 +813,14 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
     };
 
     const renderScene = () => {
+      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, '#0B1120');
       // Twilight metropolis backdrop
-      const sky = ctx.createLinearGradient(0, 0, 0, ARENA_H);
+      const sky = ctx.createLinearGradient(0, stage.visibleTop, 0, stage.visibleBottom);
       sky.addColorStop(0, '#0B1120');
       sky.addColorStop(0.6, '#172554');
       sky.addColorStop(1, '#1E1B4B');
       ctx.fillStyle = sky;
-      ctx.fillRect(0, 0, ARENA_W, ARENA_H);
+      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
 
       // Distant city skyline silhouettes with lit windows
       ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
@@ -833,9 +833,10 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
         [940, 80, 140],
       ];
       for (const [sx, sw, sh] of skyline) {
-        ctx.fillRect(sx, ARENA_H - sh, sw, sh);
+        const sy = stage.visibleBottom - sh;
+        ctx.fillRect(sx, sy, sw, sh);
         ctx.fillStyle = 'rgba(253, 224, 71, 0.25)';
-        for (let wy = ARENA_H - sh + 16; wy < ARENA_H - 35; wy += 22) {
+        for (let wy = sy + 16; wy < stage.visibleBottom - 35; wy += 22) {
           for (let wx = sx + 10; wx < sx + sw - 12; wx += 16) {
             if (((wx + wy) % 3) !== 0) ctx.fillRect(wx, wy, 7, 10);
           }
@@ -967,6 +968,7 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
         ctx.fillText(c.text, c.x, c.y);
         ctx.restore();
       }
+      endFullStage(ctx);
     };
 
     const finalizeMatch = () => {
@@ -1243,14 +1245,14 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
           color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
           touchAction: 'none',
         }}
-        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-20 w-20 sm:h-24 sm:w-24 flex-col items-center justify-center font-display font-extrabold transition-all select-none cursor-pointer active:scale-95`}
+        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] flex-col items-center justify-center font-display font-extrabold transition-all select-none cursor-pointer active:scale-95`}
       >
-        <div className="flex items-center gap-1 text-xs sm:text-sm">
-          <CarFront className="h-3.5 w-3.5" aria-hidden="true" />
+        <div className="flex items-center gap-1 text-sm sm:text-base">
+          <CarFront className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 text-[9px] sm:text-[10px] font-bold opacity-95 inline-flex items-center gap-0.5">
-          <Hand className="h-2.5 w-2.5" aria-hidden="true" />
+        <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5">
+          <Hand className="h-3 w-3" aria-hidden="true" />
           {hud.grabbed ? 'Slide!' : 'Grab'}
         </span>
       </button>
@@ -1304,12 +1306,10 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1 sm:p-1.5">
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
-          width={ARENA_W}
-          height={ARENA_H}
-          className="h-full w-full object-contain rounded-2xl border-2 border-indigo-400/40 shadow-[0_0_55px_rgba(79,70,229,0.28)] cursor-pointer"
+          className="block h-full w-full cursor-pointer"
         />
 
         {countdownText && (

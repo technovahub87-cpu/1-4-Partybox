@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Flag, Flame, Hand, Timer } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
 import { soundEngine } from '../../utils/sound';
+import { beginFullStage, clientToArena, endFullStage } from '../../utils/canvasStage';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
 import { GameTopBar } from './GameTopBar';
@@ -53,8 +54,8 @@ interface GolferBall {
 const ARENA_W = 1040;
 const ARENA_H = 600;
 const MATCH_DURATION = 55;
-const BALL_R = 13;
-const CUP_R = 20;
+const BALL_R = 16;
+const CUP_R = 23;
 
 const COURSES: CourseSpec[] = [
   {
@@ -318,13 +319,8 @@ export const MiniGolfGame: React.FC<ActiveGameProps> = ({
       }
     };
 
-    const getCanvasXY = (clientX: number, clientY: number) => {
-      const rect = canvas.getBoundingClientRect();
-      return {
-        x: ((clientX - rect.left) / rect.width) * ARENA_W,
-        y: ((clientY - rect.top) / rect.height) * ARENA_H,
-      };
-    };
+    const getCanvasXY = (clientX: number, clientY: number) =>
+      clientToArena(canvas, clientX, clientY, ARENA_W, ARENA_H);
 
     const onCanvasPointerDown = (e: PointerEvent) => {
       if (playerCount !== 1 || isPausedRef.current || finished || countdownTimer > 0) return;
@@ -387,15 +383,17 @@ export const MiniGolfGame: React.FC<ActiveGameProps> = ({
     };
 
     const renderScene = () => {
+      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, '#041410');
       const c = COURSES[holeIndex];
 
       // Lush tropical course surround
-      const bg = ctx.createRadialGradient(ARENA_W / 2, ARENA_H / 2, 120, ARENA_W / 2, ARENA_H / 2, 650);
+      const bgRadius = Math.max(stage.visibleW, stage.visibleH) * 0.68;
+      const bg = ctx.createRadialGradient(ARENA_W / 2, ARENA_H / 2, 120, ARENA_W / 2, ARENA_H / 2, bgRadius);
       bg.addColorStop(0, '#064E3B');
       bg.addColorStop(0.65, '#022C22');
       bg.addColorStop(1, '#041410');
       ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, ARENA_W, ARENA_H);
+      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
 
       // Mahogany wood course outer frame
       ctx.save();
@@ -618,9 +616,9 @@ export const MiniGolfGame: React.FC<ActiveGameProps> = ({
         ctx.stroke();
 
         ctx.fillStyle = '#FFFFFF';
-        ctx.font = '800 10px sans-serif';
+        ctx.font = '800 11px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(p.isAi ? 'AI' : `P${p.id}`, p.x, p.y - 18);
+        ctx.fillText(p.isAi ? 'AI' : `P${p.id}`, p.x, p.y - 22);
       }
 
       for (const pt of particles) {
@@ -643,6 +641,8 @@ export const MiniGolfGame: React.FC<ActiveGameProps> = ({
         ctx.fillText(co.text, co.x, co.y);
         ctx.restore();
       }
+
+      endFullStage(ctx);
     };
 
     const finalizeMatch = () => {
@@ -989,8 +989,8 @@ export const MiniGolfGame: React.FC<ActiveGameProps> = ({
     const origin = padOriginRef.current[slotId];
     if (!origin || origin.pointerId !== e.pointerId) return;
     padSteerRef.current[slotId] = {
-      x: Math.max(-1, Math.min(1, (e.clientX - origin.x) / 26)),
-      y: Math.max(-1, Math.min(1, (e.clientY - origin.y) / 26)),
+      x: Math.max(-1, Math.min(1, (e.clientX - origin.x) / 40)),
+      y: Math.max(-1, Math.min(1, (e.clientY - origin.y) / 40)),
     };
   };
 
@@ -1029,14 +1029,14 @@ export const MiniGolfGame: React.FC<ActiveGameProps> = ({
           color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
           touchAction: 'none',
         }}
-        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-20 w-20 sm:h-24 sm:w-24 flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
+        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
       >
-        <div className="flex items-center gap-1 text-xs sm:text-sm">
-          <Flag className="h-3.5 w-3.5" aria-hidden="true" />
+        <div className="flex items-center gap-1 text-sm sm:text-base">
+          <Flag className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 text-[9px] sm:text-[10px] font-bold opacity-95 inline-flex items-center gap-0.5">
-          <Hand className="h-2.5 w-2.5" aria-hidden="true" />
+        <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5">
+          <Hand className="h-3 w-3" aria-hidden="true" />
           Putt!
         </span>
       </button>
@@ -1088,12 +1088,10 @@ export const MiniGolfGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1 sm:p-1.5">
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
-          width={ARENA_W}
-          height={ARENA_H}
-          className="h-full w-full object-contain rounded-2xl border-2 border-emerald-400/45 shadow-[0_0_55px_rgba(52,211,153,0.28)]"
+          className="block h-full w-full"
         />
 
         {countdownText && (

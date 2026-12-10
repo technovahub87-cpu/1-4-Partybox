@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Flag, Flame, Hand } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
 import { soundEngine } from '../../utils/sound';
+import { beginFullStage, clientToArena, endFullStage } from '../../utils/canvasStage';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
 import { GameTopBar } from './GameTopBar';
@@ -65,8 +66,8 @@ interface HoleDef {
 
 const ARENA_W = 1040;
 const ARENA_H = 600;
-const CUP_RADIUS = 18;
-const BALL_RADIUS = 10;
+const CUP_RADIUS = 21;
+const BALL_RADIUS = 13;
 
 const HOLES: HoleDef[] = [
   {
@@ -412,13 +413,13 @@ export const GolfGame: React.FC<ActiveGameProps> = ({
       syncHud();
     };
 
-    const drawCourse = (h: HoleDef) => {
+    const drawCourse = (h: HoleDef, stage: ReturnType<typeof beginFullStage>) => {
       // Deep Pine Forest Border
-      const bg = ctx.createLinearGradient(0, 0, ARENA_W, ARENA_H);
+      const bg = ctx.createLinearGradient(stage.visibleLeft, stage.visibleTop, stage.visibleRight, stage.visibleBottom);
       bg.addColorStop(0, '#0B2415');
       bg.addColorStop(1, '#07190E');
       ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, ARENA_W, ARENA_H);
+      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
 
       // Mowed Fairway Deck
       const fw = ctx.createLinearGradient(0, 50, 0, ARENA_H - 50);
@@ -742,7 +743,8 @@ export const GolfGame: React.FC<ActiveGameProps> = ({
         if (pt.life <= 0) particles.splice(i, 1);
       }
 
-      drawCourse(h);
+      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, '#07190E');
+      drawCourse(h, stage);
 
       // Ball roll trail
       for (let i = 0; i < trail.length; i++) {
@@ -834,25 +836,24 @@ export const GolfGame: React.FC<ActiveGameProps> = ({
         ctx.restore();
       }
 
+      endFullStage(ctx);
       rafId = requestAnimationFrame(tick);
     };
 
     const handleCanvasDown = (e: PointerEvent) => {
       const active = golfers[curTurnIdx];
       if (!active || active.isAi || phase !== 'AIMING') return;
-      const rect = canvas.getBoundingClientRect();
-      const x = ((e.clientX - rect.left) / rect.width) * ARENA_W;
-      const y = ((e.clientY - rect.top) / rect.height) * ARENA_H;
-      if (Math.hypot(x - active.x, y - active.y) < 110) {
+      const { x, y } = clientToArena(canvas, e.clientX, e.clientY, ARENA_W, ARENA_H);
+      if (Math.hypot(x - active.x, y - active.y) < 120) {
         soundEngine.unlockNow();
         canvasDragRef.current = { active: true, x, y };
       }
     };
     const handleCanvasMove = (e: PointerEvent) => {
       if (!canvasDragRef.current.active) return;
-      const rect = canvas.getBoundingClientRect();
-      canvasDragRef.current.x = ((e.clientX - rect.left) / rect.width) * ARENA_W;
-      canvasDragRef.current.y = ((e.clientY - rect.top) / rect.height) * ARENA_H;
+      const pt = clientToArena(canvas, e.clientX, e.clientY, ARENA_W, ARENA_H);
+      canvasDragRef.current.x = pt.x;
+      canvasDragRef.current.y = pt.y;
     };
     const handleCanvasUp = () => {
       if (!canvasDragRef.current.active) return;
@@ -911,7 +912,7 @@ export const GolfGame: React.FC<ActiveGameProps> = ({
     const origin = padOriginXRef.current[slotId];
     if (!origin || origin.pointerId !== e.pointerId) return;
     const dx = e.clientX - origin.x;
-    padSteerRef.current[slotId] = Math.abs(dx) > 8 ? Math.max(-1, Math.min(1, dx / 24)) : 0;
+    padSteerRef.current[slotId] = Math.abs(dx) > 8 ? Math.max(-1, Math.min(1, dx / 40)) : 0;
   };
 
   const endRoundPad = (slotId: 1 | 2 | 3 | 4) => {
@@ -948,14 +949,14 @@ export const GolfGame: React.FC<ActiveGameProps> = ({
           color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
           touchAction: 'none',
         }}
-        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-20 w-20 sm:h-24 sm:w-24 flex-col items-center justify-center font-display font-extrabold transition-all select-none cursor-pointer active:scale-95`}
+        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] flex-col items-center justify-center font-display font-extrabold transition-all select-none cursor-pointer active:scale-95`}
       >
-        <div className="flex items-center gap-1 text-xs sm:text-sm">
-          <Flag className="h-3.5 w-3.5" aria-hidden="true" />
+        <div className="flex items-center gap-1 text-sm sm:text-base">
+          <Flag className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 text-[9px] sm:text-[10px] font-bold opacity-95 inline-flex items-center gap-0.5">
-          <Hand className="h-2.5 w-2.5" aria-hidden="true" />
+        <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5">
+          <Hand className="h-3 w-3" aria-hidden="true" />
           {isMyTurn ? 'Aim/Putt' : 'Wait'}
         </span>
       </button>
@@ -1002,12 +1003,10 @@ export const GolfGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1 sm:p-1.5">
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
-          width={ARENA_W}
-          height={ARENA_H}
-          className="h-full w-full object-contain rounded-2xl border-2 border-emerald-400/40 shadow-[0_0_55px_rgba(34,197,94,0.28)]"
+          className="block h-full w-full"
         />
 
         {countdownText && (

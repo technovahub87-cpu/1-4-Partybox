@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { PLAYER_SLOTS } from '../../data/games';
 import { soundEngine } from '../../utils/sound';
+import { beginFullStage, endFullStage } from '../../utils/canvasStage';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
 import { GameTopBar } from './GameTopBar';
@@ -224,6 +225,7 @@ export const HappyHipposGame: React.FC<ActiveGameProps> = ({
       ctx.save();
       ctx.translate(hx, hy);
       ctx.rotate(h.angleToCenter);
+      ctx.scale(1.18, 1.18);
 
       ctx.fillStyle = 'rgba(0,0,0,0.45)';
       ctx.beginPath();
@@ -288,17 +290,17 @@ export const HappyHipposGame: React.FC<ActiveGameProps> = ({
       ctx.restore();
 
       ctx.save();
-      ctx.font = '800 13px "Outfit", sans-serif';
+      ctx.font = '800 14px "Outfit", sans-serif';
       ctx.textAlign = 'center';
       ctx.fillStyle = '#FFFFFF';
       ctx.shadowColor = 'rgba(0,0,0,0.85)';
       ctx.shadowBlur = 4;
-      ctx.fillText(`${h.isAi ? 'AI' : `P${h.id}`}: ${h.score}`, h.baseX, h.baseY + 46);
+      ctx.fillText(`${h.isAi ? 'AI' : `P${h.id}`}: ${h.score}`, h.baseX, h.baseY + 52);
       ctx.restore();
     };
 
     const drawLagoonItem = (o: LagoonOrb) => {
-      const bobScale = 1 + Math.sin(o.bobPhase) * 0.08;
+      const bobScale = (1 + Math.sin(o.bobPhase) * 0.08) * 1.28;
       const r = o.radius * bobScale;
       ctx.save();
       ctx.translate(o.x, o.y);
@@ -592,18 +594,29 @@ export const HappyHipposGame: React.FC<ActiveGameProps> = ({
 
       shake *= Math.pow(0.02, dt);
 
-      ctx.clearRect(0, 0, LOGICAL_SIZE, LOGICAL_SIZE);
+      const stage = beginFullStage(ctx, canvas, LOGICAL_SIZE, LOGICAL_SIZE, {
+        top: '#0D9488',
+        mid: '#134E4A',
+        bottom: '#061F20',
+      });
       ctx.save();
       if (shake > 0.2) {
         ctx.translate((Math.random() - 0.5) * shake * 2, (Math.random() - 0.5) * shake * 2);
       }
 
-      const outerGrad = ctx.createRadialGradient(CENTER, CENTER, 100, CENTER, CENTER, LOGICAL_SIZE * 0.65);
+      const outerGrad = ctx.createRadialGradient(
+        CENTER,
+        CENTER,
+        100,
+        CENTER,
+        CENTER,
+        Math.max(stage.visibleW, stage.visibleH) * 0.65
+      );
       outerGrad.addColorStop(0, '#0D9488');
       outerGrad.addColorStop(0.6, '#134E4A');
       outerGrad.addColorStop(1, '#061F20');
       ctx.fillStyle = outerGrad;
-      ctx.fillRect(0, 0, LOGICAL_SIZE, LOGICAL_SIZE);
+      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
 
       const pondGrad = ctx.createRadialGradient(CENTER, CENTER - 20, 20, CENTER, CENTER, POND_RADIUS);
       pondGrad.addColorStop(0, '#22D3EE');
@@ -653,6 +666,7 @@ export const HappyHipposGame: React.FC<ActiveGameProps> = ({
       }
 
       ctx.restore();
+      endFullStage(ctx);
       rafId = requestAnimationFrame(tick);
     };
 
@@ -715,13 +729,13 @@ export const HappyHipposGame: React.FC<ActiveGameProps> = ({
           color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
           touchAction: 'none',
         }}
-        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-20 w-20 sm:h-24 sm:w-24 flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
+        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
       >
-        <div className="text-xs sm:text-sm font-extrabold">{slot.label}</div>
-        <div className="mt-0.5 font-mono text-[10px] sm:text-xs tabular-nums opacity-95">
+        <div className="text-sm sm:text-base font-extrabold">{slot.label}</div>
+        <div className="mt-0.5 font-mono text-xs sm:text-sm tabular-nums opacity-95">
           {scoreObj?.score ?? 0} pts
         </div>
-        <div className="text-[9px] font-bold opacity-85">CHOMP!</div>
+        <div className="text-[11px] sm:text-xs font-bold opacity-90">CHOMP!</div>
       </button>
     );
   };
@@ -750,12 +764,10 @@ export const HappyHipposGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1 sm:p-1.5">
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
-          width={LOGICAL_SIZE}
-          height={LOGICAL_SIZE}
-          className="h-full w-full object-contain"
+          className="block h-full w-full"
         />
 
         {countdownText && (

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Flame, Gauge, Hand, Timer } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
+import { beginFullStage, endFullStage } from '../../utils/canvasStage';
 import { soundEngine } from '../../utils/sound';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
@@ -42,8 +43,8 @@ interface TrackRamp {
   width: number;
 }
 
-const ARENA_W = 1040;
-const ARENA_H = 600;
+const ARENA_W = 880;
+const ARENA_H = 720;
 const MATCH_DURATION = 40;
 
 export const WheelieGame: React.FC<ActiveGameProps> = ({
@@ -190,42 +191,42 @@ export const WheelieGame: React.FC<ActiveGameProps> = ({
     };
 
     const getLaneLayout = (index: number) => {
-      const skyH = 128;
-      const roadArea = ARENA_H - skyH - 12;
+      const skyH = 170;
+      const roadArea = ARENA_H - skyH - 88;
       const laneH = roadArea / total;
       const roadY = skyH + index * laneH + laneH * 0.78;
       return { laneTop: skyH + index * laneH, laneH, roadY };
     };
 
-    const drawSkyAndHorizon = () => {
-      const sky = ctx.createLinearGradient(0, 0, 0, 140);
+    const drawSkyAndHorizon = (vLeft: number, vTop: number, vRight: number) => {
+      const sky = ctx.createLinearGradient(0, vTop, 0, 175);
       sky.addColorStop(0, '#071026');
       sky.addColorStop(0.55, '#1B2E59');
       sky.addColorStop(1, '#EA580C');
       ctx.fillStyle = sky;
-      ctx.fillRect(0, 0, ARENA_W, 140);
+      ctx.fillRect(vLeft, vTop, vRight - vLeft, 175 - vTop);
 
       // Sun disc with warm halo
-      const sunGrad = ctx.createRadialGradient(780, 102, 12, 780, 102, 86);
+      const sunGrad = ctx.createRadialGradient(640, 122, 14, 640, 122, 108);
       sunGrad.addColorStop(0, '#FEF08A');
       sunGrad.addColorStop(0.42, '#FB923C');
       sunGrad.addColorStop(1, 'rgba(251, 146, 60, 0)');
       ctx.fillStyle = sunGrad;
       ctx.beginPath();
-      ctx.arc(780, 102, 86, 0, Math.PI * 2);
+      ctx.arc(640, 122, 108, 0, Math.PI * 2);
       ctx.fill();
 
-      // Parallax coastal canyon ridge silhouettes
+      // Parallax coastal canyon ridge silhouettes spanning full screen width
       const offsetSlow = (elapsed * 32) % 340;
       ctx.fillStyle = '#0B1730';
       ctx.beginPath();
-      ctx.moveTo(0, 136);
-      for (let x = -340; x <= ARENA_W + 340; x += 170) {
+      ctx.moveTo(vLeft - 170, 172);
+      for (let x = Math.floor(vLeft / 170) * 170 - 340; x <= vRight + 340; x += 170) {
         const px = x - offsetSlow;
-        ctx.lineTo(px + 60, 88 + ((x / 170) % 2 === 0 ? -12 : 8));
-        ctx.lineTo(px + 135, 114);
+        ctx.lineTo(px + 60, 112 + ((Math.round(x / 170)) % 2 === 0 ? -16 : 10));
+        ctx.lineTo(px + 135, 142);
       }
-      ctx.lineTo(ARENA_W, 136);
+      ctx.lineTo(vRight + 170, 172);
       ctx.closePath();
       ctx.fill();
     };
@@ -680,64 +681,78 @@ export const WheelieGame: React.FC<ActiveGameProps> = ({
         if (c.life <= 0) callouts.splice(i, 1);
       }
 
-      drawSkyAndHorizon();
+      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, {
+        top: '#071026',
+        mid: '#111827',
+        bottom: '#090D16',
+      });
+      const vLeft = stage.visibleLeft - 20;
+      const vTop = stage.visibleTop - 20;
+      const vRight = stage.visibleRight + 20;
+      const vBottom = stage.visibleBottom + 20;
 
-      const scale = total <= 2 ? 1.0 : total === 3 ? 0.8 : 0.68;
+      drawSkyAndHorizon(vLeft, vTop, vRight);
 
-      // Render each stunt lane
+      const scale = total <= 2 ? 1.58 : total === 3 ? 1.24 : 1.02;
+
+      // Bottom road apron extending down to bottom screen edge
+      ctx.fillStyle = '#0B1120';
+      ctx.fillRect(vLeft, ARENA_H - 90, vRight - vLeft, vBottom - (ARENA_H - 90));
+
+      // Render each stunt lane full-bleed horizontally
       riders.forEach((r, idx) => {
         const { laneTop, laneH, roadY } = getLaneLayout(idx);
-        const bikeScreenX = 270;
+        const bikeScreenX = 275;
 
         // Lane backdrop & asphalt surface
         ctx.fillStyle = idx % 2 === 0 ? '#111827' : '#0F172A';
-        ctx.fillRect(0, laneTop, ARENA_W, laneH);
+        ctx.fillRect(vLeft, laneTop, vRight - vLeft, laneH + 4);
 
         // Guardrail ribbon
         ctx.fillStyle = '#334155';
-        ctx.fillRect(0, laneTop + 3, ARENA_W, 6);
+        ctx.fillRect(vLeft, laneTop + 3, vRight - vLeft, 7);
         ctx.fillStyle = r.color;
-        ctx.fillRect(0, laneTop + 3, ARENA_W, 2.2);
+        ctx.fillRect(vLeft, laneTop + 3, vRight - vLeft, 2.5);
 
         // Asphalt surface strip
         ctx.fillStyle = '#1E293B';
-        ctx.fillRect(0, roadY - 2, ARENA_W, laneH - (roadY - laneTop) + 2);
+        ctx.fillRect(vLeft, roadY - 2, vRight - vLeft, laneH - (roadY - laneTop) + 4);
 
         // Scrolling dashed road markings
-        const dashSpacing = 96;
+        const dashSpacing = 110;
         const offset = r.distance % dashSpacing;
-        ctx.fillStyle = 'rgba(250, 204, 21, 0.55)';
-        for (let x = -dashSpacing; x < ARENA_W + dashSpacing; x += dashSpacing) {
-          ctx.fillRect(x - offset, roadY + 10, 44, 3.5);
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.58)';
+        for (let x = Math.floor(vLeft / dashSpacing) * dashSpacing - dashSpacing; x < vRight + dashSpacing; x += dashSpacing) {
+          ctx.fillRect(x - offset, roadY + 12, 48, 4);
         }
 
         // Ramps on this lane
         for (const ramp of ramps) {
           const sx = bikeScreenX + (ramp.worldX - r.distance);
-          if (sx < -140 || sx > ARENA_W + 140) continue;
+          if (sx < vLeft - 140 || sx > vRight + 140) continue;
           ctx.fillStyle = '#F59E0B';
           ctx.strokeStyle = '#FEF08A';
-          ctx.lineWidth = 2;
+          ctx.lineWidth = 2.5;
           ctx.beginPath();
-          ctx.moveTo(sx - 44, roadY);
-          ctx.lineTo(sx + 44, roadY - 22 * scale);
-          ctx.lineTo(sx + 44, roadY);
+          ctx.moveTo(sx - 56, roadY);
+          ctx.lineTo(sx + 56, roadY - 30 * scale);
+          ctx.lineTo(sx + 56, roadY);
           ctx.closePath();
           ctx.fill();
           ctx.stroke();
         }
 
         drawStuntBike(r, bikeScreenX, roadY, scale);
-        drawTiltArcMeter(r, 94, roadY - 22 * scale);
+        drawTiltArcMeter(r, 94, roadY - 24 * scale);
 
         // Lane Player Tag & Combo Multiplier
         ctx.save();
-        ctx.font = '800 13px "Outfit", sans-serif';
+        ctx.font = '800 16px "Outfit", sans-serif';
         ctx.fillStyle = r.color;
         ctx.fillText(
           `${r.isAi ? 'AI' : `P${r.id}`} · ${r.score} PTS${r.combo > 1 ? ` · x${r.combo} WHEELIE!` : ''}`,
-          144,
-          laneTop + 26
+          154,
+          laneTop + 32
         );
         ctx.restore();
       });
@@ -755,16 +770,17 @@ export const WheelieGame: React.FC<ActiveGameProps> = ({
       for (const c of callouts) {
         ctx.save();
         ctx.globalAlpha = Math.min(1, c.life * 1.4);
-        ctx.font = '900 18px "Outfit", sans-serif';
+        ctx.font = '900 22px "Outfit", sans-serif';
         ctx.textAlign = 'center';
         ctx.strokeStyle = '#090D16';
-        ctx.lineWidth = 4;
+        ctx.lineWidth = 5;
         ctx.strokeText(c.text, c.x, c.y);
         ctx.fillStyle = c.color;
         ctx.fillText(c.text, c.x, c.y);
         ctx.restore();
       }
 
+      endFullStage(ctx);
       rafId = requestAnimationFrame(tick);
     };
 
@@ -842,14 +858,14 @@ export const WheelieGame: React.FC<ActiveGameProps> = ({
           color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
           touchAction: 'none',
         }}
-        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-20 w-20 sm:h-24 sm:w-24 flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
+        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
       >
-        <div className="flex items-center gap-1 text-xs sm:text-sm">
-          <Gauge className="h-3.5 w-3.5" aria-hidden="true" />
+        <div className="flex items-center gap-1 text-sm sm:text-base">
+          <Gauge className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 text-[9px] sm:text-[10px] font-bold opacity-95 inline-flex items-center gap-0.5">
-          <Hand className="h-2.5 w-2.5" aria-hidden="true" />
+        <span className="mt-1 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-1">
+          <Hand className="h-3.5 w-3.5" aria-hidden="true" />
           {pressed ? 'Revving!' : 'Wheelie!'}
         </span>
       </button>
@@ -895,12 +911,10 @@ export const WheelieGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1 sm:p-1.5">
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
-          width={ARENA_W}
-          height={ARENA_H}
-          className="h-full w-full object-contain rounded-2xl border-2 border-sky-400/40 shadow-[0_0_55px_rgba(56,189,248,0.28)]"
+          className="block h-full w-full"
         />
 
         {countdownText && (

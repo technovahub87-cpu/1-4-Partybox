@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Flame, Hammer, Hand, Timer } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
 import { soundEngine } from '../../utils/sound';
+import { beginFullStage, clientToArena, endFullStage } from '../../utils/canvasStage';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
 import { GameTopBar } from './GameTopBar';
@@ -318,9 +319,7 @@ export const WhackAMoleGame: React.FC<ActiveGameProps> = ({
 
     const onCanvasPointerDown = (e: PointerEvent) => {
       if (playerCount !== 1 || isPausedRef.current || finished || countdownTimer > 0) return;
-      const rect = canvas.getBoundingClientRect();
-      const x = ((e.clientX - rect.left) / rect.width) * ARENA_W;
-      const y = ((e.clientY - rect.top) / rect.height) * ARENA_H;
+      const { x, y } = clientToArena(canvas, e.clientX, e.clientY, ARENA_W, ARENA_H);
       canvasTapTargetRef.current = { active: true, x, y, whack: true };
     };
 
@@ -329,6 +328,10 @@ export const WhackAMoleGame: React.FC<ActiveGameProps> = ({
     canvas.addEventListener('pointerdown', onCanvasPointerDown);
 
     const drawBurrow = (b: Burrow) => {
+      ctx.save();
+      ctx.translate(b.cx, b.cy);
+      ctx.scale(1.16, 1.16);
+      ctx.translate(-b.cx, -b.cy);
       // Back earthen rim
       ctx.fillStyle = '#451A03';
       ctx.beginPath();
@@ -456,11 +459,13 @@ export const WhackAMoleGame: React.FC<ActiveGameProps> = ({
       ctx.beginPath();
       ctx.ellipse(b.cx, b.cy + 2, 58, 21, 0, 0.1, Math.PI - 0.1);
       ctx.stroke();
+      ctx.restore();
     };
 
     const drawMallet = (p: MalletPlayer) => {
       ctx.save();
       ctx.translate(p.x, p.y);
+      ctx.scale(1.26, 1.26);
 
       // Soft ground target ring
       ctx.strokeStyle = p.color;
@@ -507,29 +512,33 @@ export const WhackAMoleGame: React.FC<ActiveGameProps> = ({
     };
 
     const renderScene = () => {
+      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, '#064E3B');
+
       // Sunlit sky & distant rolling hills
-      const sky = ctx.createLinearGradient(0, 0, 0, ARENA_H);
+      const sky = ctx.createLinearGradient(0, stage.visibleTop, 0, stage.visibleBottom);
       sky.addColorStop(0, '#38BDF8');
       sky.addColorStop(0.24, '#BAE6FD');
       sky.addColorStop(0.26, '#15803D');
       sky.addColorStop(1, '#064E3B');
       ctx.fillStyle = sky;
-      ctx.fillRect(0, 0, ARENA_W, ARENA_H);
+      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
 
       // Rolling emerald meadow turf
-      const lawn = ctx.createRadialGradient(ARENA_W / 2, ARENA_H * 0.6, 80, ARENA_W / 2, ARENA_H * 0.6, 620);
+      const lawnRx = Math.max(620, stage.visibleW * 0.68);
+      const lawn = ctx.createRadialGradient(ARENA_W / 2, ARENA_H * 0.6, 80, ARENA_W / 2, ARENA_H * 0.6, lawnRx);
       lawn.addColorStop(0, '#22C55E');
       lawn.addColorStop(0.65, '#15803D');
       lawn.addColorStop(1, '#052E16');
       ctx.fillStyle = lawn;
       ctx.beginPath();
-      ctx.ellipse(ARENA_W / 2, ARENA_H * 0.62, 620, 310, 0, 0, Math.PI * 2);
+      ctx.ellipse(ARENA_W / 2, ARENA_H * 0.62, lawnRx, Math.max(310, stage.visibleH * 0.56), 0, 0, Math.PI * 2);
       ctx.fill();
 
       // Wooden Garden Fence along horizon
       ctx.fillStyle = '#FEF3C7';
-      ctx.fillRect(0, 86, ARENA_W, 12);
-      for (let fx = 18; fx < ARENA_W; fx += 44) {
+      ctx.fillRect(stage.visibleLeft, 86, stage.visibleW, 12);
+      const startFenceX = Math.floor(stage.visibleLeft / 44) * 44 + 18;
+      for (let fx = startFenceX; fx < stage.visibleRight; fx += 44) {
         ctx.beginPath();
         ctx.moveTo(fx, 104);
         ctx.lineTo(fx, 68);
@@ -596,6 +605,8 @@ export const WhackAMoleGame: React.FC<ActiveGameProps> = ({
         ctx.fillText(c.text, c.x, c.y);
         ctx.restore();
       }
+
+      endFullStage(ctx);
     };
 
     const finalizeMatch = () => {
@@ -864,8 +875,8 @@ export const WhackAMoleGame: React.FC<ActiveGameProps> = ({
     const origin = padOriginRef.current[slotId];
     if (!origin || origin.pointerId !== e.pointerId) return;
     padSteerRef.current[slotId] = {
-      x: Math.max(-1, Math.min(1, (e.clientX - origin.x) / 26)),
-      y: Math.max(-1, Math.min(1, (e.clientY - origin.y) / 26)),
+      x: Math.max(-1, Math.min(1, (e.clientX - origin.x) / 40)),
+      y: Math.max(-1, Math.min(1, (e.clientY - origin.y) / 40)),
     };
   };
 
@@ -900,14 +911,14 @@ export const WhackAMoleGame: React.FC<ActiveGameProps> = ({
           color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
           touchAction: 'none',
         }}
-        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-20 w-20 sm:h-24 sm:w-24 flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
+        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
       >
-        <div className="flex items-center gap-1 text-xs sm:text-sm">
-          <Hammer className="h-3.5 w-3.5" aria-hidden="true" />
+        <div className="flex items-center gap-1 text-sm sm:text-base">
+          <Hammer className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 text-[9px] sm:text-[10px] font-bold opacity-95 inline-flex items-center gap-0.5">
-          <Hand className="h-2.5 w-2.5" aria-hidden="true" />
+        <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5">
+          <Hand className="h-3 w-3" aria-hidden="true" />
           Whack!
         </span>
       </button>
@@ -959,12 +970,10 @@ export const WhackAMoleGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1 sm:p-1.5">
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
-          width={ARENA_W}
-          height={ARENA_H}
-          className="h-full w-full object-contain rounded-2xl border-2 border-amber-500/45 shadow-[0_0_55px_rgba(245,158,11,0.28)]"
+          className="block h-full w-full"
         />
 
         {countdownText && (

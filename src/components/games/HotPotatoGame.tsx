@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Flame, Hand, Timer } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
+import { beginFullStage, endFullStage } from '../../utils/canvasStage';
 import { soundEngine } from '../../utils/sound';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
@@ -280,6 +281,7 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
       }
 
       ctx.translate(p.x, p.y);
+      ctx.scale(1.32, 1.32);
       if (p.stunTimer > 0) {
         ctx.globalAlpha = 0.65;
         ctx.rotate(Math.sin(elapsed * 28) * 0.2);
@@ -325,17 +327,20 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
 
       // Floating tag label
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = '800 11px sans-serif';
+      ctx.font = '800 12px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(p.isAi ? 'AI' : `P${p.id}`, p.x, p.y + 30);
+      ctx.fillText(p.isAi ? 'AI' : `P${p.id}`, p.x, p.y + 37);
 
       // Draw Molten Hot Potato right overhead if holder!
       if (hasPotato) {
         const urgency = Math.max(0, Math.min(1, 1 - fuseLeft / fuseMax));
         const px = p.x;
-        const py = p.y - 34 + Math.sin(elapsed * 14) * 3;
+        const py = p.y - 42 + Math.sin(elapsed * 14) * 3;
 
         ctx.save();
+        ctx.translate(px, py);
+        ctx.scale(1.22, 1.22);
+        ctx.translate(-px, -py);
         // Radial heat glow
         const glow = ctx.createRadialGradient(px, py, 4, px, py, 34);
         glow.addColorStop(0, urgency > 0.65 ? 'rgba(239,68,68,0.85)' : 'rgba(249,115,22,0.7)');
@@ -393,6 +398,16 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
     };
 
     const renderScene = () => {
+      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, {
+        top: '#431407',
+        mid: '#7C2D12',
+        bottom: '#1C0A05',
+      });
+      const vl = stage.visibleLeft;
+      const vt = stage.visibleTop;
+      const vw = stage.visibleW;
+      const vh = stage.visibleH;
+
       ctx.save();
       if (screenShake > 0) {
         const mag = screenShake * 11;
@@ -406,21 +421,21 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
         120,
         ARENA_W / 2,
         ARENA_H / 2,
-        660
+        Math.max(vw, vh) * 0.68
       );
       magma.addColorStop(0, '#431407');
       magma.addColorStop(0.55, '#7C2D12');
       magma.addColorStop(1, '#1C0A05');
       ctx.fillStyle = magma;
-      ctx.fillRect(0, 0, ARENA_W, ARENA_H);
+      ctx.fillRect(vl, vt, vw, vh);
 
       // Rising volcanic embers in outer moat
       for (const em of embers) {
         ctx.fillStyle = 'rgba(251, 146, 60, 0.45)';
         ctx.beginPath();
         ctx.arc(
-          em.x + Math.sin(elapsed * 2 + em.phase) * 14,
-          ((em.y - elapsed * em.vy) % ARENA_H + ARENA_H) % ARENA_H,
+          vl + (((em.x + Math.sin(elapsed * 2 + em.phase) * 14) % vw + vw) % vw),
+          vt + (((em.y - elapsed * em.vy) % vh + vh) % vh),
           em.r,
           0,
           Math.PI * 2
@@ -534,6 +549,7 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
       }
 
       ctx.restore();
+      endFullStage(ctx);
     };
 
     const finalizeMatch = () => {
@@ -946,14 +962,14 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
           color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
           touchAction: 'none',
         }}
-        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-20 w-20 sm:h-24 sm:w-24 flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
+        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
       >
-        <div className="flex items-center gap-1 text-xs sm:text-sm">
-          <Flame className="h-3.5 w-3.5" aria-hidden="true" />
+        <div className="flex items-center gap-1 text-sm sm:text-base">
+          <Flame className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 text-[9px] sm:text-[10px] font-bold opacity-95 inline-flex items-center gap-0.5">
-          <Hand className="h-2.5 w-2.5" aria-hidden="true" />
+        <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-1">
+          <Hand className="h-3 w-3" aria-hidden="true" />
           {isHot ? 'Pass!' : 'Dash'}
         </span>
       </button>
@@ -1007,12 +1023,10 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1 sm:p-1.5">
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
-          width={ARENA_W}
-          height={ARENA_H}
-          className="h-full w-full object-contain rounded-2xl border-2 border-orange-500/45 shadow-[0_0_55px_rgba(249,115,22,0.3)]"
+          className="block h-full w-full"
         />
 
         {countdownText && (

@@ -552,14 +552,14 @@ export const TripleGame: React.FC<ActiveGameProps> = ({
           color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
           touchAction: 'none',
         }}
-        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-20 w-20 sm:h-24 sm:w-24 flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
+        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
       >
-        <div className="flex items-center gap-1 text-xs sm:text-sm">
-          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+        <div className="flex items-center gap-1 text-sm sm:text-base">
+          <Sparkles className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 text-[9px] sm:text-[10px] font-bold opacity-95 inline-flex items-center gap-0.5">
-          <Hand className="h-2.5 w-2.5" aria-hidden="true" />
+        <span className="mt-1 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5">
+          <Hand className="h-3 w-3" aria-hidden="true" />
           Pick ({p.pickedIndices.length}/3)
         </span>
       </button>
@@ -604,10 +604,10 @@ export const TripleGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      {/* Faceted Obsidian & Gold Relic Vault */}
-      <div className="relative flex flex-1 flex-col items-center justify-center overflow-hidden p-2 sm:p-4">
+      {/* Full-Viewport Faceted Obsidian & Gold Relic Vault */}
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <div
-          className="flex w-full max-w-2xl flex-col items-center rounded-3xl border-2 border-purple-400/40 p-3 sm:p-5 shadow-[0_0_65px_rgba(192,132,252,0.24)]"
+          className="flex h-full w-full flex-col items-center justify-center px-4 sm:px-28 pt-3 pb-28 sm:py-5"
           style={{
             background:
               'radial-gradient(circle at 50% 35%, #2B124C 0%, #17092B 68%, #0C0518 100%)',
@@ -617,7 +617,7 @@ export const TripleGame: React.FC<ActiveGameProps> = ({
             {callout}
           </div>
 
-          <div className="grid w-full max-w-lg grid-cols-4 gap-2.5 sm:gap-3.5">
+          <div className="grid w-full max-w-[520px] sm:max-w-[560px] grid-cols-4 gap-2.5 sm:gap-3.5">
             {board.map((tile) => {
               const relic = relicByKey[tile.relicKey] ?? RELICS[0];
               const Icon = relic.Icon;
@@ -652,7 +652,7 @@ export const TripleGame: React.FC<ActiveGameProps> = ({
                     }}
                   >
                     <Icon
-                      className="h-7 w-7 sm:h-9 sm:w-9 drop-shadow-[0_2px_10px_rgba(255,255,255,0.35)]"
+                      className="h-8 w-8 sm:h-10 sm:w-10 drop-shadow-[0_2px_10px_rgba(255,255,255,0.35)]"
                       style={{ color: relic.color }}
                     />
                   </div>

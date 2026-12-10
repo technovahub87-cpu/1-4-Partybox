@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Flame, Hand, Sparkles, Timer } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
+import { beginFullStage, endFullStage } from '../../utils/canvasStage';
 import { soundEngine } from '../../utils/sound';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
@@ -370,14 +371,29 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
 
     const renderScene = () => {
       const finale = remaining <= 10;
+      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, {
+        top: '#1B0C29',
+        bottom: '#0B0615',
+      });
+      const vl = stage.visibleLeft;
+      const vt = stage.visibleTop;
+      const vw = stage.visibleW;
+      const vh = stage.visibleH;
 
       // Moonlit Lantern Festival Plaza Sky & Cobblestone Courtyard
-      const bg = ctx.createRadialGradient(ARENA_W / 2, ARENA_H / 2, 40, ARENA_W / 2, ARENA_H / 2, 620);
+      const bg = ctx.createRadialGradient(
+        ARENA_W / 2,
+        ARENA_H / 2,
+        40,
+        ARENA_W / 2,
+        ARENA_H / 2,
+        Math.max(vw, vh) * 0.68,
+      );
       bg.addColorStop(0, '#2E1338');
       bg.addColorStop(0.55, '#1B0C29');
       bg.addColorStop(1, '#0B0615');
       ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, ARENA_W, ARENA_H);
+      ctx.fillRect(vl, vt, vw, vh);
 
       // Plaza Concentric Paver Rings
       ctx.strokeStyle = 'rgba(251, 113, 133, 0.14)';
@@ -419,6 +435,7 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
         const by = l.y + Math.sin(l.bobPhase) * 4;
         ctx.save();
         ctx.translate(l.x, by);
+        ctx.scale(1.22, 1.22);
         const lg = ctx.createRadialGradient(0, 0, 2, 0, 0, 34);
         lg.addColorStop(0, l.color);
         lg.addColorStop(1, 'rgba(0,0,0,0)');
@@ -469,6 +486,7 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
         ctx.save();
         ctx.translate(r.x, r.y);
         ctx.rotate(Math.atan2(r.vy, r.vx));
+        ctx.scale(1.24, 1.24);
         // Flame tail
         ctx.fillStyle = '#FACC15';
         ctx.beginPath();
@@ -500,6 +518,7 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
       for (const p of players) {
         ctx.save();
         ctx.translate(p.x, p.y);
+        ctx.scale(1.28, 1.28);
 
         // Shadow
         ctx.fillStyle = 'rgba(0,0,0,0.42)';
@@ -554,13 +573,13 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
         // Score Pill
         ctx.save();
         ctx.fillStyle = '#FFFFFF';
-        ctx.font = '900 12px Outfit, sans-serif';
+        ctx.font = '900 13px Outfit, sans-serif';
         ctx.textAlign = 'center';
         ctx.strokeStyle = '#090514';
         ctx.lineWidth = 3.5;
         const label = `${p.isAi ? 'AI' : `P${p.id}`} · ${p.score}`;
-        ctx.strokeText(label, p.x, p.y - 31);
-        ctx.fillText(label, p.x, p.y - 31);
+        ctx.strokeText(label, p.x, p.y - 38);
+        ctx.fillText(label, p.x, p.y - 38);
         ctx.restore();
       }
 
@@ -587,6 +606,7 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
         ctx.fillText(fl.text, fl.x, fl.y);
         ctx.restore();
       }
+      endFullStage(ctx);
     };
 
     let lastTime = performance.now();
@@ -910,14 +930,14 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
           color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
           touchAction: 'none',
         }}
-        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-20 w-20 sm:h-24 sm:w-24 flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
+        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
       >
-        <div className="flex items-center gap-1 text-xs sm:text-sm">
-          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+        <div className="flex items-center gap-1 text-sm sm:text-base">
+          <Sparkles className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 text-[9px] sm:text-[10px] font-bold opacity-95 inline-flex items-center gap-0.5">
-          <Hand className="h-2.5 w-2.5" aria-hidden="true" />
+        <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-1">
+          <Hand className="h-3 w-3" aria-hidden="true" />
           Fire!
         </span>
       </button>
@@ -969,12 +989,10 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1 sm:p-1.5">
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
-          width={ARENA_W}
-          height={ARENA_H}
-          className="h-full w-full object-contain rounded-2xl border-2 border-rose-400/45 shadow-[0_0_55px_rgba(251,113,133,0.28)]"
+          className="block h-full w-full"
         />
 
         {countdownText && (

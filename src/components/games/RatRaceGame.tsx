@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Award, Flame, Hand, Timer } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
 import { soundEngine } from '../../utils/sound';
+import { beginFullStage, endFullStage } from '../../utils/canvasStage';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
 import { GameTopBar } from './GameTopBar';
@@ -311,7 +312,7 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
     const drawGiantCheeseWheel = (nowSec: number) => {
       const cx = FINISH_X + 46;
       const cy = ARENA_H / 2 + 10;
-      const pulse = 1 + Math.sin(nowSec * 3.5) * 0.04;
+      const pulse = 1.16 + Math.sin(nowSec * 3.5) * 0.04;
 
       ctx.save();
       ctx.translate(cx, cy);
@@ -370,6 +371,7 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
       const py = p.laneY + p.yOffset;
       ctx.save();
       ctx.translate(p.x, py);
+      ctx.scale(1.25, 1.25);
 
       // Shadow
       ctx.fillStyle = 'rgba(0,0,0,0.4)';
@@ -471,32 +473,35 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
     };
 
     const renderScene = (nowSec: number) => {
+      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, '#2D170B');
+
       // Cellar Wood Background
-      const bg = ctx.createLinearGradient(0, 0, 0, ARENA_H);
+      const bg = ctx.createLinearGradient(0, stage.visibleTop, 0, stage.visibleBottom);
       bg.addColorStop(0, '#3D2212');
       bg.addColorStop(0.5, '#59331B');
       bg.addColorStop(1, '#2D170B');
       ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, ARENA_W, ARENA_H);
+      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
 
       // Wood Planks
       ctx.strokeStyle = 'rgba(28, 14, 6, 0.45)';
       ctx.lineWidth = 2;
-      for (let y = 55; y < ARENA_H; y += 54) {
+      const startPlankY = Math.floor(stage.visibleTop / 54) * 54 + 55;
+      for (let y = startPlankY; y < stage.visibleBottom; y += 54) {
         ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(ARENA_W, y);
+        ctx.moveTo(stage.visibleLeft, y);
+        ctx.lineTo(stage.visibleRight, y);
         ctx.stroke();
       }
 
       // Cozy Cellar Brick Header Trim
       ctx.fillStyle = '#451A03';
-      ctx.fillRect(0, 0, ARENA_W, 44);
+      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, 44 - stage.visibleTop);
       ctx.strokeStyle = '#F59E0B';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(0, 44);
-      ctx.lineTo(ARENA_W, 44);
+      ctx.moveTo(stage.visibleLeft, 44);
+      ctx.lineTo(stage.visibleRight, 44);
       ctx.stroke();
 
       // Track Lanes & Finish Checkered Ribbon
@@ -585,6 +590,8 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
         ctx.fillText(c.text, c.x, c.y);
         ctx.restore();
       });
+
+      endFullStage(ctx);
     };
 
     const tick = (now: number) => {
@@ -803,7 +810,7 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
   const moveRoundPad = (slotId: 1 | 2 | 3 | 4, e: React.PointerEvent<HTMLButtonElement>) => {
     const origin = padOriginRef.current[slotId];
     if (!origin || origin.pointerId !== e.pointerId) return;
-    padSteerYRef.current[slotId] = Math.max(-1, Math.min(1, (e.clientY - origin.y) / 24));
+    padSteerYRef.current[slotId] = Math.max(-1, Math.min(1, (e.clientY - origin.y) / 40));
   };
 
   const endRoundPad = (slotId: 1 | 2 | 3 | 4) => {
@@ -837,14 +844,14 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
           color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
           touchAction: 'none',
         }}
-        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-20 w-20 sm:h-24 sm:w-24 flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
+        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
       >
-        <div className="flex items-center gap-1 text-xs sm:text-sm">
-          <Award className="h-3.5 w-3.5" aria-hidden="true" />
+        <div className="flex items-center gap-1 text-sm sm:text-base">
+          <Award className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 inline-flex items-center gap-0.5 text-[9px] sm:text-[10px] font-bold opacity-95">
-          <Hand className="h-2.5 w-2.5" aria-hidden="true" />
+        <span className="mt-0.5 inline-flex items-center gap-0.5 text-[11px] sm:text-xs font-bold opacity-95">
+          <Hand className="h-3 w-3" aria-hidden="true" />
           Scurry!
         </span>
       </button>
@@ -896,12 +903,10 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1 sm:p-1.5">
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
-          width={ARENA_W}
-          height={ARENA_H}
-          className="h-full w-full rounded-2xl border-2 border-amber-400/45 object-contain shadow-[0_0_55px_rgba(245,158,11,0.28)]"
+          className="block h-full w-full"
         />
 
         {countdownText && (

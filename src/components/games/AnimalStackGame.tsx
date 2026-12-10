@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Flame, Hand, Layers, Timer } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
+import { beginFullStage, endFullStage } from '../../utils/canvasStage';
 import { soundEngine } from '../../utils/sound';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
@@ -72,10 +73,10 @@ interface SparkleFX {
   size: number;
 }
 
-const ARENA_W = 1040;
-const ARENA_H = 600;
+const ARENA_W = 840;
+const ARENA_H = 720;
 const MATCH_DURATION = 45;
-const BASE_GROUND_Y = 516;
+const BASE_GROUND_Y = 588;
 const CRITTER_KINDS: CritterKind[] = ['lion', 'frog', 'panda', 'fox', 'elephant', 'koala'];
 
 export const AnimalStackGame: React.FC<ActiveGameProps> = ({
@@ -143,11 +144,11 @@ export const AnimalStackGame: React.FC<ActiveGameProps> = ({
       const laneX =
         total === 2
           ? idx === 0
-            ? 300
-            : 740
+            ? 245
+            : 595
           : total === 3
-            ? 200 + idx * 320
-            : 145 + idx * 250;
+            ? 165 + idx * 245
+            : 120 + idx * 200;
       void laneSpacing;
       return {
         id: slot.id,
@@ -159,8 +160,8 @@ export const AnimalStackGame: React.FC<ActiveGameProps> = ({
           {
             kind: 'lion',
             offsetX: 0,
-            width: total >= 4 ? 76 : 88,
-            height: 40,
+            width: total >= 4 ? 104 : 132,
+            height: 58,
             squash: 0,
             happyTimer: 0,
           },
@@ -443,73 +444,72 @@ export const AnimalStackGame: React.FC<ActiveGameProps> = ({
       ctx.restore();
     };
 
-    const drawCanopyBackground = () => {
+    const drawCanopyBackground = (vLeft: number, vTop: number, vRight: number, vBottom: number) => {
       const avgCam = players.reduce((s, p) => s + p.cameraY, 0) / players.length;
-      // Rich forest canopy transitioning to sunlit sky at higher altitudes
       const skyShift = Math.min(1, avgCam / 420);
-      const bg = ctx.createLinearGradient(0, 0, 0, ARENA_H);
+      const bg = ctx.createLinearGradient(0, vTop, 0, vBottom);
       bg.addColorStop(0, skyShift > 0.5 ? '#0C4A6E' : '#0B2E1E');
       bg.addColorStop(0.6, '#14532D');
       bg.addColorStop(1, '#052E16');
       ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, ARENA_W, ARENA_H);
+      ctx.fillRect(vLeft, vTop, vRight - vLeft, vBottom - vTop);
 
       // Warm diagonal sunbeams
       ctx.save();
-      const beam = ctx.createLinearGradient(160, 0, 560, ARENA_H);
-      beam.addColorStop(0, 'rgba(254, 240, 138, 0.14)');
+      const beam = ctx.createLinearGradient(120, vTop, 560, vBottom);
+      beam.addColorStop(0, 'rgba(254, 240, 138, 0.16)');
       beam.addColorStop(1, 'rgba(254, 240, 138, 0)');
       ctx.fillStyle = beam;
       ctx.beginPath();
-      ctx.moveTo(80, 0);
-      ctx.lineTo(310, 0);
-      ctx.lineTo(680, ARENA_H);
-      ctx.lineTo(380, ARENA_H);
+      ctx.moveTo(60, vTop);
+      ctx.lineTo(290, vTop);
+      ctx.lineTo(680, vBottom);
+      ctx.lineTo(360, vBottom);
       ctx.closePath();
       ctx.fill();
       ctx.restore();
 
       // Bamboo stalks behind lanes
-      ctx.strokeStyle = 'rgba(74, 222, 128, 0.14)';
-      ctx.lineWidth = 10;
-      for (const bx of [80, 240, 520, 800, 960]) {
+      ctx.strokeStyle = 'rgba(74, 222, 128, 0.16)';
+      ctx.lineWidth = 12;
+      for (const bx of [60, 210, 420, 630, 780]) {
         ctx.beginPath();
-        ctx.moveTo(bx, 0);
-        ctx.lineTo(bx + Math.sin(elapsed * 0.7 + bx) * 6, ARENA_H);
+        ctx.moveTo(bx, vTop);
+        ctx.lineTo(bx + Math.sin(elapsed * 0.7 + bx) * 6, vBottom);
         ctx.stroke();
       }
 
       // Soft drifting clouds in upper sky
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
       for (let i = 0; i < 4; i++) {
-        const cx = ((i * 290 + elapsed * 14) % (ARENA_W + 160)) - 80;
-        const cy = 92 + (i % 2) * 58;
+        const cx = ((i * 250 + elapsed * 14) % (ARENA_W + 180)) - 90;
+        const cy = Math.max(vTop + 70, 96) + (i % 2) * 58;
         ctx.beginPath();
-        ctx.ellipse(cx, cy, 46, 16, 0, 0, Math.PI * 2);
-        ctx.ellipse(cx + 22, cy - 8, 28, 14, 0, 0, Math.PI * 2);
+        ctx.ellipse(cx, cy, 52, 18, 0, 0, Math.PI * 2);
+        ctx.ellipse(cx + 24, cy - 9, 32, 16, 0, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Lush Meadow Floor
+      // Lush Meadow Floor extending to bottom viewport edge
       ctx.fillStyle = '#15803D';
-      ctx.fillRect(0, BASE_GROUND_Y + 12, ARENA_W, ARENA_H - BASE_GROUND_Y);
+      ctx.fillRect(vLeft, BASE_GROUND_Y + 14, vRight - vLeft, vBottom - BASE_GROUND_Y);
       ctx.fillStyle = '#4ADE80';
-      ctx.fillRect(0, BASE_GROUND_Y + 12, ARENA_W, 5);
+      ctx.fillRect(vLeft, BASE_GROUND_Y + 14, vRight - vLeft, 6);
     };
 
     const triggerDrop = (p: StackPlayer) => {
       if (p.falling || p.cooldown > 0) return;
       const swingX = getCritterSwingX(p);
       const topY = getTowerTopY(p);
-      const w = Math.max(46, (total >= 4 ? 76 : 88) - Math.min(20, p.tower.length * 1.2));
-      const craneScreenY = Math.max(66, topY + p.cameraY - 175);
+      const w = Math.max(68, (total >= 4 ? 104 : 132) - Math.min(24, p.tower.length * 1.4));
+      const craneScreenY = Math.max(72, topY + p.cameraY - 190);
       p.falling = {
         kind: p.nextKind,
         x: swingX,
-        y: craneScreenY - p.cameraY + 34,
-        vy: 140,
+        y: craneScreenY - p.cameraY + 38,
+        vy: 150,
         width: w,
-        height: 40,
+        height: 58,
       };
       p.nextKind = CRITTER_KINDS[Math.floor(Math.random() * CRITTER_KINDS.length)];
       p.cooldown = 0.28;
@@ -776,7 +776,18 @@ export const AnimalStackGame: React.FC<ActiveGameProps> = ({
         if (c.life <= 0) callouts.splice(i, 1);
       }
 
-      drawCanopyBackground();
+      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, {
+        top: '#0B2E1E',
+        mid: '#14532D',
+        bottom: '#052E16',
+      });
+
+      drawCanopyBackground(
+        stage.visibleLeft - 20,
+        stage.visibleTop - 20,
+        stage.visibleRight + 20,
+        stage.visibleBottom + 20
+      );
 
       // Render each player's bamboo pedestal, stacked critter tower, and swinging crane
       for (const p of players) {
@@ -784,16 +795,16 @@ export const AnimalStackGame: React.FC<ActiveGameProps> = ({
         const groundScreenY = BASE_GROUND_Y + cam;
 
         // Carved wooden pedestal base (scrolls down as tower climbs)
-        if (groundScreenY < ARENA_H + 40) {
-          const pedGrad = ctx.createLinearGradient(p.laneX - 58, 0, p.laneX + 58, 0);
+        if (groundScreenY < stage.visibleBottom + 40) {
+          const pedGrad = ctx.createLinearGradient(p.laneX - 78, 0, p.laneX + 78, 0);
           pedGrad.addColorStop(0, '#78350F');
           pedGrad.addColorStop(0.5, '#B45309');
           pedGrad.addColorStop(1, '#451A03');
           ctx.fillStyle = pedGrad;
           ctx.strokeStyle = p.color;
-          ctx.lineWidth = 3;
+          ctx.lineWidth = 3.5;
           ctx.beginPath();
-          ctx.roundRect(p.laneX - 58, groundScreenY + 2, 116, 18, 6);
+          ctx.roundRect(p.laneX - 78, groundScreenY + 2, 156, 22, 7);
           ctx.fill();
           ctx.stroke();
         }
@@ -807,7 +818,7 @@ export const AnimalStackGame: React.FC<ActiveGameProps> = ({
           const swayX = Math.sin(p.swayPhase) * p.swayAmp * heightFrac;
           const cy = curY - c.height / 2 + cam;
           curY -= c.height - 4;
-          if (cy > -60 && cy < ARENA_H + 60) {
+          if (cy > stage.visibleTop - 80 && cy < stage.visibleBottom + 80) {
             drawCritter(
               c.kind,
               p.laneX + c.offsetX + swayX,
@@ -829,58 +840,57 @@ export const AnimalStackGame: React.FC<ActiveGameProps> = ({
 
         // Draw swinging crane + held critter
         const topWorldY = getTowerTopY(p);
-        const craneY = Math.max(66, topWorldY + cam - 175);
+        const craneY = Math.max(72, topWorldY + cam - 190);
         const swingX = getCritterSwingX(p);
-        const nextW = Math.max(46, (total >= 4 ? 76 : 88) - Math.min(20, p.tower.length * 1.2));
+        const nextW = Math.max(68, (total >= 4 ? 104 : 132) - Math.min(24, p.tower.length * 1.4));
 
         ctx.strokeStyle = '#FDE68A';
-        ctx.lineWidth = 3;
+        ctx.lineWidth = 4;
         ctx.beginPath();
-        ctx.moveTo(p.laneX, 0);
+        ctx.moveTo(p.laneX, stage.visibleTop - 20);
         ctx.lineTo(swingX, craneY);
         ctx.stroke();
 
         // Crane claw clamp
         ctx.fillStyle = p.color;
         ctx.strokeStyle = '#0F172A';
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 2.5;
         ctx.beginPath();
-        ctx.roundRect(swingX - 16, craneY - 6, 32, 12, 5);
+        ctx.roundRect(swingX - 22, craneY - 8, 44, 15, 6);
         ctx.fill();
         ctx.stroke();
 
         if (!p.falling) {
-          // Subtle drop alignment guide line
           ctx.save();
           ctx.strokeStyle = p.color;
-          ctx.globalAlpha = 0.25;
-          ctx.setLineDash([5, 6]);
-          ctx.lineWidth = 2;
+          ctx.globalAlpha = 0.28;
+          ctx.setLineDash([6, 7]);
+          ctx.lineWidth = 2.5;
           ctx.beginPath();
-          ctx.moveTo(swingX, craneY + 26);
-          ctx.lineTo(swingX, Math.min(ARENA_H, topWorldY + cam));
+          ctx.moveTo(swingX, craneY + 32);
+          ctx.lineTo(swingX, Math.min(stage.visibleBottom, topWorldY + cam));
           ctx.stroke();
           ctx.restore();
 
-          drawCritter(p.nextKind, swingX, craneY + 24, nextW, 40, 0, false, false);
+          drawCritter(p.nextKind, swingX, craneY + 32, nextW, 58, 0, false, false);
         }
 
         // Lane Header Badge
         ctx.save();
-        ctx.font = '800 13px "Outfit", sans-serif';
+        ctx.font = '800 15px "Outfit", sans-serif';
         ctx.textAlign = 'center';
         ctx.fillStyle = '#052E16';
         ctx.beginPath();
-        ctx.roundRect(p.laneX - 58, 12, 116, 26, 9);
+        ctx.roundRect(p.laneX - 72, 12, 144, 30, 10);
         ctx.fill();
         ctx.strokeStyle = p.color;
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 2.5;
         ctx.stroke();
         ctx.fillStyle = '#FEF9C3';
         ctx.fillText(
           `${p.isAi ? 'AI' : `P${p.id}`} · ${p.tower.length} HIGH`,
           p.laneX,
-          29
+          32
         );
         ctx.restore();
       }
@@ -907,7 +917,7 @@ export const AnimalStackGame: React.FC<ActiveGameProps> = ({
       for (const c of callouts) {
         ctx.save();
         ctx.globalAlpha = Math.min(1, c.life * 1.4);
-        ctx.font = '900 19px "Outfit", sans-serif';
+        ctx.font = '900 22px "Outfit", sans-serif';
         ctx.textAlign = 'center';
         ctx.strokeStyle = '#052E16';
         ctx.lineWidth = 5;
@@ -917,6 +927,7 @@ export const AnimalStackGame: React.FC<ActiveGameProps> = ({
         ctx.restore();
       }
 
+      endFullStage(ctx);
       rafId = requestAnimationFrame(tick);
     };
 
@@ -981,14 +992,14 @@ export const AnimalStackGame: React.FC<ActiveGameProps> = ({
           color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
           touchAction: 'none',
         }}
-        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-20 w-20 sm:h-24 sm:w-24 flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
+        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
       >
-        <div className="flex items-center gap-1 text-xs sm:text-sm">
-          <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+        <div className="flex items-center gap-1 text-sm sm:text-base">
+          <Layers className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 text-[9px] sm:text-[10px] font-bold opacity-95 inline-flex items-center gap-0.5">
-          <Hand className="h-2.5 w-2.5" aria-hidden="true" />
+        <span className="mt-1 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-1">
+          <Hand className="h-3.5 w-3.5" aria-hidden="true" />
           Drop!
         </span>
       </button>
@@ -1034,12 +1045,10 @@ export const AnimalStackGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1 sm:p-1.5">
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
-          width={ARENA_W}
-          height={ARENA_H}
-          className="h-full w-full object-contain rounded-2xl border-2 border-amber-400/40 shadow-[0_0_55px_rgba(251,191,36,0.28)]"
+          className="block h-full w-full"
         />
 
         {countdownText && (

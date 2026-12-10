@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CircleDot, Flame, Hand, Timer } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
+import { beginFullStage, endFullStage, StageFrame } from '../../utils/canvasStage';
 import { soundEngine } from '../../utils/sound';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
@@ -246,14 +247,20 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
       soundEngine.playDiscThrow();
     };
 
-    const drawCourtArena = () => {
+    const drawCourtArena = (stage: StageFrame) => {
+      const vl = stage.visibleLeft;
+      const vt = stage.visibleTop;
+      const vr = stage.visibleRight;
+      const vb = stage.visibleBottom;
+      const vw = stage.visibleW;
+
       // Arena Backdrop & Bleachers
-      const wall = ctx.createLinearGradient(0, 0, 0, 320);
+      const wall = ctx.createLinearGradient(0, vt, 0, 320);
       wall.addColorStop(0, '#0D0814');
       wall.addColorStop(0.6, '#2A120A');
       wall.addColorStop(1, '#431407');
       ctx.fillStyle = wall;
-      ctx.fillRect(0, 0, ARENA_W, 330);
+      ctx.fillRect(vl, vt, vw, 330 - vt);
 
       // Overhead Championship Spotlights
       for (const lx of [210, 520, 830]) {
@@ -261,14 +268,14 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
         beam.addColorStop(0, 'rgba(253, 224, 71, 0.16)');
         beam.addColorStop(1, 'rgba(253, 224, 71, 0)');
         ctx.fillStyle = beam;
-        ctx.fillRect(lx - 220, 0, 440, 380);
+        ctx.fillRect(lx - 220, vt, 440, 380 - vt);
       }
 
       // Bleacher Crowd Silhouettes
       ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
-      ctx.fillRect(0, 210, ARENA_W, 118);
+      ctx.fillRect(vl, 210, vw, 118);
       for (let i = 0; i < 64; i++) {
-        const cx = (i * 17 + 10) % ARENA_W;
+        const cx = vl + (((i * 23 + 10) % vw + vw) % vw);
         const cy = 228 + (i % 3) * 24 + Math.sin(elapsed * 4 + i) * 2;
         ctx.fillStyle =
           i % 8 === 0 ? '#FB923C' : i % 6 === 0 ? '#FACC15' : i % 7 === 0 ? '#38BDF8' : '#334155';
@@ -278,20 +285,20 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
       }
 
       // Warm Maple Hardwood Floor
-      const wood = ctx.createLinearGradient(0, 316, 0, ARENA_H);
+      const wood = ctx.createLinearGradient(0, 316, 0, vb);
       wood.addColorStop(0, '#B45309');
       wood.addColorStop(0.45, '#D97706');
       wood.addColorStop(1, '#78350F');
       ctx.fillStyle = wood;
-      ctx.fillRect(0, 316, ARENA_W, ARENA_H - 316);
+      ctx.fillRect(vl, 316, vw, vb - 316);
 
       // Plank seams
       ctx.strokeStyle = 'rgba(69, 26, 3, 0.25)';
       ctx.lineWidth = 1.5;
-      for (let py = 336; py < ARENA_H; py += 26) {
+      for (let py = 336; py < vb; py += 26) {
         ctx.beginPath();
-        ctx.moveTo(0, py);
-        ctx.lineTo(ARENA_W, py);
+        ctx.moveTo(vl, py);
+        ctx.lineTo(vr, py);
         ctx.stroke();
       }
 
@@ -317,6 +324,7 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
     const drawHoopAndBackboard = () => {
       ctx.save();
       ctx.translate(hoopX, hoopY);
+      ctx.scale(1.12, 1.12);
 
       // Heavy Steel Stanchion Post behind board
       ctx.fillStyle = '#1E293B';
@@ -682,7 +690,12 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
         if (c.life <= 0) callouts.splice(i, 1);
       }
 
-      drawCourtArena();
+      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, {
+        top: '#0D0814',
+        mid: '#431407',
+        bottom: '#78350F',
+      });
+      drawCourtArena(stage);
 
       // Draw Player Stations & Shot Arc Previews
       for (const p of players) {
@@ -730,7 +743,7 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
         ctx.stroke();
 
         const nextMoney = (p.shotsTaken + 1) % 4 === 0;
-        drawTexturedBasketball(p.baseX, p.baseY - 12, 15, elapsed * 1.5, nextMoney);
+        drawTexturedBasketball(p.baseX, p.baseY - 12, 19, elapsed * 1.5, nextMoney);
       }
 
       // Draw balls behind hoop if descending or before rim, then hoop, then front balls
@@ -740,11 +753,11 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
           ctx.globalAlpha = ((i + 1) / b.trail.length) * 0.38;
           ctx.fillStyle = b.isMoneyball ? '#FACC15' : b.color;
           ctx.beginPath();
-          ctx.arc(b.trail[i].x, b.trail[i].y, 9, 0, Math.PI * 2);
+          ctx.arc(b.trail[i].x, b.trail[i].y, 11, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
         }
-        drawTexturedBasketball(b.x, b.y, 17, b.spin, b.isMoneyball);
+        drawTexturedBasketball(b.x, b.y, 21, b.spin, b.isMoneyball);
       }
 
       drawHoopAndBackboard();
@@ -772,6 +785,7 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
         ctx.restore();
       }
 
+      endFullStage(ctx);
       rafId = requestAnimationFrame(tick);
     };
 
@@ -849,14 +863,14 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
           color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
           touchAction: 'none',
         }}
-        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-20 w-20 sm:h-24 sm:w-24 flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
+        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
       >
-        <div className="flex items-center gap-1 text-xs sm:text-sm">
-          <CircleDot className="h-3.5 w-3.5" aria-hidden="true" />
+        <div className="flex items-center gap-1 text-sm sm:text-base">
+          <CircleDot className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 text-[9px] sm:text-[10px] font-bold opacity-95 inline-flex items-center gap-0.5">
-          <Hand className="h-2.5 w-2.5" aria-hidden="true" />
+        <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-1">
+          <Hand className="h-3 w-3" aria-hidden="true" />
           {pressed ? 'Release!' : 'Shoot!'}
         </span>
       </button>
@@ -902,12 +916,10 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1 sm:p-1.5">
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
-          width={ARENA_W}
-          height={ARENA_H}
-          className="h-full w-full object-contain rounded-2xl border-2 border-orange-400/40 shadow-[0_0_55px_rgba(251,146,60,0.28)]"
+          className="block h-full w-full"
         />
 
         {countdownText && (

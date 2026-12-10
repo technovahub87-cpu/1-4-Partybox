@@ -654,14 +654,14 @@ export const GuessPersonGame: React.FC<ActiveGameProps> = ({
           color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
           touchAction: 'none',
         }}
-        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-20 w-20 sm:h-24 sm:w-24 flex-col items-center justify-center font-display font-extrabold transition-all select-none cursor-pointer active:scale-95`}
+        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] flex-col items-center justify-center font-display font-extrabold transition-all select-none cursor-pointer active:scale-95`}
       >
-        <div className="flex items-center gap-1 text-xs sm:text-sm">
-          <Search className="h-3.5 w-3.5" aria-hidden="true" />
+        <div className="flex items-center gap-1 text-sm sm:text-base">
+          <Search className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 text-[9px] sm:text-[10px] font-bold opacity-95 inline-flex items-center gap-0.5">
-          <Hand className="h-2.5 w-2.5" aria-hidden="true" />
+        <span className="mt-1 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5">
+          <Hand className="h-3 w-3" aria-hidden="true" />
           {p.lockedOut ? 'Locked' : isBuzzed ? 'Pick!' : 'Buzz!'}
         </span>
       </button>
@@ -713,10 +713,10 @@ export const GuessPersonGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      {/* Warm Velvet Noir Dossier Stage */}
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-2 sm:p-4">
+      {/* Full-Viewport Warm Velvet Noir Dossier Stage */}
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <div
-          className="flex h-full w-full max-w-4xl flex-col items-center justify-between rounded-3xl border-2 border-rose-400/35 p-3 sm:p-5 shadow-[0_0_65px_rgba(244,114,182,0.22)]"
+          className="flex h-full w-full flex-col items-center justify-between px-4 sm:px-28 pt-3 pb-28 sm:py-5"
           style={{
             background:
               'radial-gradient(circle at 50% 25%, #2D1424 0%, #190C16 64%, #0E070D 100%)',

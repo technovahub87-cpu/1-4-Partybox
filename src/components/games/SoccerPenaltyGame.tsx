@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Flame, Hand, Shield } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
 import { soundEngine } from '../../utils/sound';
+import { beginFullStage, endFullStage } from '../../utils/canvasStage';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
 import { GameTopBar } from './GameTopBar';
@@ -323,37 +324,37 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
       void kicker;
     };
 
-    const drawStadium = () => {
+    const drawStadium = (stage: ReturnType<typeof beginFullStage>) => {
       // Night Championship Sky
-      const sky = ctx.createLinearGradient(0, 0, 0, 230);
+      const sky = ctx.createLinearGradient(0, stage.visibleTop, 0, 230);
       sky.addColorStop(0, '#040B1A');
       sky.addColorStop(0.65, '#0D2342');
       sky.addColorStop(1, '#163A5F');
       ctx.fillStyle = sky;
-      ctx.fillRect(0, 0, ARENA_W, 250);
+      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, 250 - stage.visibleTop);
 
       // Dynamic Floodlight Beams (pulse brightly on goals)
       const beamAlpha = 0.22 + goalFlash * 0.35;
       ctx.save();
-      const beamL = ctx.createLinearGradient(110, 0, 460, 360);
+      const beamL = ctx.createLinearGradient(110, stage.visibleTop, 460, 360);
       beamL.addColorStop(0, `rgba(224, 242, 254, ${beamAlpha})`);
       beamL.addColorStop(1, 'rgba(224, 242, 254, 0)');
       ctx.fillStyle = beamL;
       ctx.beginPath();
-      ctx.moveTo(70, 0);
-      ctx.lineTo(150, 0);
+      ctx.moveTo(70, stage.visibleTop);
+      ctx.lineTo(150, stage.visibleTop);
       ctx.lineTo(600, 380);
       ctx.lineTo(260, 380);
       ctx.closePath();
       ctx.fill();
 
-      const beamR = ctx.createLinearGradient(ARENA_W - 110, 0, ARENA_W - 460, 360);
+      const beamR = ctx.createLinearGradient(ARENA_W - 110, stage.visibleTop, ARENA_W - 460, 360);
       beamR.addColorStop(0, `rgba(224, 242, 254, ${beamAlpha})`);
       beamR.addColorStop(1, 'rgba(224, 242, 254, 0)');
       ctx.fillStyle = beamR;
       ctx.beginPath();
-      ctx.moveTo(ARENA_W - 70, 0);
-      ctx.lineTo(ARENA_W - 150, 0);
+      ctx.moveTo(ARENA_W - 70, stage.visibleTop);
+      ctx.lineTo(ARENA_W - 150, stage.visibleTop);
       ctx.lineTo(ARENA_W - 260, 380);
       ctx.lineTo(ARENA_W - 600, 380);
       ctx.closePath();
@@ -362,11 +363,12 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
 
       // Stadium Stands & Animated Crowd (jumps higher during goalFlash)
       ctx.fillStyle = '#091529';
-      ctx.fillRect(0, 134, ARENA_W, 126);
+      ctx.fillRect(stage.visibleLeft, 134, stage.visibleW, 126);
       const waveSpeed = goalFlash > 0 ? 18 : 5;
       const waveAmp = goalFlash > 0 ? 7 : 2.5;
-      for (let i = 0; i < 76; i++) {
-        const cx = (i * 14 + 7) % ARENA_W;
+      const crowdCount = Math.ceil(stage.visibleW / 14);
+      for (let i = 0; i < crowdCount; i++) {
+        const cx = stage.visibleLeft + i * 14 + 7;
         const cy = 152 + (i % 4) * 20 + Math.sin(elapsed * waveSpeed + i) * waveAmp;
         ctx.fillStyle =
           i % 7 === 0 ? '#FF3B5C' : i % 5 === 0 ? '#38BDF8' : i % 6 === 0 ? '#FACC15' : '#334155';
@@ -377,29 +379,32 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
 
       // Perimeter LED Ad Boards
       ctx.fillStyle = '#0F172A';
-      ctx.fillRect(0, 248, ARENA_W, 24);
+      ctx.fillRect(stage.visibleLeft, 248, stage.visibleW, 24);
       ctx.strokeStyle = goalFlash > 0 ? '#FACC15' : '#22C55E';
       ctx.lineWidth = 2;
-      ctx.strokeRect(0, 248, ARENA_W, 24);
+      ctx.strokeRect(stage.visibleLeft, 248, stage.visibleW, 24);
 
       // Mowed Grass Pitch
-      const turf = ctx.createLinearGradient(0, 272, 0, ARENA_H);
+      const turf = ctx.createLinearGradient(0, 272, 0, stage.visibleBottom);
       turf.addColorStop(0, '#14532D');
       turf.addColorStop(0.5, '#15803D');
       turf.addColorStop(1, '#0F4D26');
       ctx.fillStyle = turf;
-      ctx.fillRect(0, 272, ARENA_W, ARENA_H - 272);
+      ctx.fillRect(stage.visibleLeft, 272, stage.visibleW, stage.visibleBottom - 272);
 
       // Perspective Alternating Grass Stripes
       ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
-      for (let s = 0; s < 8; s += 2) {
-        const x1 = s * (ARENA_W / 8);
-        const w1 = ARENA_W / 8;
+      const stripeW = ARENA_W / 8;
+      const startStripe = Math.floor(stage.visibleLeft / stripeW);
+      const endStripe = Math.ceil(stage.visibleRight / stripeW);
+      for (let s = startStripe; s <= endStripe; s++) {
+        if (((s % 2) + 2) % 2 !== 0) continue;
+        const x1 = s * stripeW;
         ctx.beginPath();
         ctx.moveTo(x1, 272);
-        ctx.lineTo(x1 + w1, 272);
-        ctx.lineTo(x1 + w1 * 1.08 - 36, ARENA_H);
-        ctx.lineTo(x1 * 1.08 - 36, ARENA_H);
+        ctx.lineTo(x1 + stripeW, 272);
+        ctx.lineTo(x1 + stripeW * 1.08 - 36, stage.visibleBottom);
+        ctx.lineTo(x1 * 1.08 - 36, stage.visibleBottom);
         ctx.closePath();
         ctx.fill();
       }
@@ -408,17 +413,17 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
       ctx.lineWidth = 3.5;
       ctx.beginPath();
-      ctx.moveTo(0, GOAL_B + 2);
-      ctx.lineTo(ARENA_W, GOAL_B + 2);
+      ctx.moveTo(stage.visibleLeft, GOAL_B + 2);
+      ctx.lineTo(stage.visibleRight, GOAL_B + 2);
       ctx.moveTo(140, GOAL_B + 2);
-      ctx.lineTo(64, ARENA_H);
+      ctx.lineTo(44, stage.visibleBottom);
       ctx.moveTo(ARENA_W - 140, GOAL_B + 2);
-      ctx.lineTo(ARENA_W - 64, ARENA_H);
+      ctx.lineTo(ARENA_W - 44, stage.visibleBottom);
       ctx.stroke();
 
       ctx.fillStyle = '#FFFFFF';
       ctx.beginPath();
-      ctx.ellipse(PENALTY_X, PENALTY_Y + 6, 11, 5, 0, 0, Math.PI * 2);
+      ctx.ellipse(PENALTY_X, PENALTY_Y + 6, 13, 6, 0, 0, Math.PI * 2);
       ctx.fill();
     };
 
@@ -614,6 +619,7 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
 
       ctx.save();
       ctx.translate(keeperX, keeperY - keeperAirY + bounceY);
+      ctx.scale(1.18, 1.18);
       ctx.rotate(keeperTilt + readyLean);
 
       const isSideDive = keeperDiveDir !== 0 && keeperReach > 0.12;
@@ -1143,7 +1149,8 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
         if (p.life <= 0) particles.splice(i, 1);
       }
 
-      drawStadium();
+      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, '#0F4D26');
+      drawStadium(stage);
       drawGoalAndNet();
 
       // Aiming Reticle & Curve Preview during AIMING
@@ -1206,7 +1213,7 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
 
       drawGoalkeeper(keeperCtrl.color);
 
-      const curRadius = phase === 'FLIGHT' ? 23 - ballProgress * 9 : phase === 'OUTCOME' ? 14 : 23;
+      const curRadius = phase === 'FLIGHT' ? 27 - ballProgress * 10 : phase === 'OUTCOME' ? 17 : 27;
       const shadowY =
         phase === 'FLIGHT'
           ? PENALTY_Y + (GOAL_B - 10 - PENALTY_Y) * ballProgress
@@ -1240,6 +1247,7 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
         ctx.restore();
       }
 
+      endFullStage(ctx);
       rafId = requestAnimationFrame(tick);
     };
 
@@ -1282,7 +1290,7 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
     const origin = padOriginXRef.current[slotId];
     if (!origin || origin.pointerId !== e.pointerId) return;
     const dx = e.clientX - origin.x;
-    padSteerRef.current[slotId] = Math.abs(dx) > 10 ? Math.max(-1, Math.min(1, dx / 26)) : 0;
+    padSteerRef.current[slotId] = Math.abs(dx) > 10 ? Math.max(-1, Math.min(1, dx / 40)) : 0;
   };
 
   const endRoundPad = (slotId: 1 | 2 | 3 | 4) => {
@@ -1319,18 +1327,18 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
           color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
           touchAction: 'none',
         }}
-        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-20 w-20 sm:h-24 sm:w-24 flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
+        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
       >
-        <div className="flex items-center gap-1 text-xs sm:text-sm">
+        <div className="flex items-center gap-1 text-sm sm:text-base">
           {isKeeper ? (
-            <Shield className="h-3.5 w-3.5" aria-hidden="true" />
+            <Shield className="h-4 w-4" aria-hidden="true" />
           ) : (
-            <Flame className="h-3.5 w-3.5" aria-hidden="true" />
+            <Flame className="h-4 w-4" aria-hidden="true" />
           )}
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 text-[9px] sm:text-[10px] font-bold opacity-95 inline-flex items-center gap-0.5">
-          <Hand className="h-2.5 w-2.5" aria-hidden="true" />
+        <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5">
+          <Hand className="h-3 w-3" aria-hidden="true" />
           {isKicker ? (pressed ? 'Shoot!' : 'Kick') : isKeeper ? 'Dive' : 'Wait'}
         </span>
       </button>
@@ -1387,12 +1395,10 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1 sm:p-1.5">
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
-          width={ARENA_W}
-          height={ARENA_H}
-          className="h-full w-full object-contain rounded-2xl border-2 border-emerald-400/40 shadow-[0_0_55px_rgba(34,197,94,0.28)]"
+          className="block h-full w-full"
         />
 
         {countdownText && (

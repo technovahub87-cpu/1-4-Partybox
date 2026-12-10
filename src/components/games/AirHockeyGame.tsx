@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Flame, Hand } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
+import { beginFullStage, clientToArena, endFullStage } from '../../utils/canvasStage';
 import { soundEngine } from '../../utils/sound';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
@@ -64,8 +65,12 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
   onMatchComplete,
 }) => {
   const isFourWay = playerCount >= 3;
-  const ARENA_W = isFourWay ? 760 : 1040;
-  const ARENA_H = isFourWay ? 740 : 600;
+  const [isPortrait] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerHeight > window.innerWidth * 1.05 : false
+  );
+  const portraitTwoSide = !isFourWay && isPortrait;
+  const ARENA_W = isFourWay ? 740 : portraitTwoSide ? 620 : 980;
+  const ARENA_H = isFourWay ? 740 : portraitTwoSide ? 900 : 620;
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [matchSeed, setMatchSeed] = useState(0);
@@ -124,7 +129,7 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const PAD = 34;
+    const PAD = 36;
     const RINK_L = PAD;
     const RINK_R = ARENA_W - PAD;
     const RINK_T = PAD;
@@ -133,19 +138,21 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
     const RINK_H = RINK_B - RINK_T;
     const CX = ARENA_W / 2;
     const CY = ARENA_H / 2;
-    const GOAL_HALF_V = isFourWay ? 102 : 98;
-    const GOAL_HALF_H = 102;
-    const CORNER_R = 46;
-    const MALLET_R = isFourWay ? 27 : 31;
+    const GOAL_HALF_V = isFourWay ? 114 : 118;
+    const GOAL_HALF_H = portraitTwoSide ? 118 : 114;
+    const CORNER_R = 48;
+    const MALLET_R = isFourWay ? 38 : 44;
 
     const totalParticipants = playerCount === 1 ? 2 : playerCount;
-    const sides: Array<'left' | 'right' | 'top' | 'bottom'> = ['left', 'right', 'top', 'bottom'];
+    const sides: Array<'left' | 'right' | 'top' | 'bottom'> = portraitTwoSide
+      ? ['bottom', 'top', 'left', 'right']
+      : ['left', 'right', 'top', 'bottom'];
 
     const getStartPos = (side: 'left' | 'right' | 'top' | 'bottom') => {
-      if (side === 'left') return { x: RINK_L + 88, y: CY };
-      if (side === 'right') return { x: RINK_R - 88, y: CY };
-      if (side === 'top') return { x: CX, y: RINK_T + 88 };
-      return { x: CX, y: RINK_B - 88 };
+      if (side === 'left') return { x: RINK_L + 104, y: CY };
+      if (side === 'right') return { x: RINK_R - 104, y: CY };
+      if (side === 'top') return { x: CX, y: RINK_T + 104 };
+      return { x: CX, y: RINK_B - 104 };
     };
 
     const mallets: MalletEntity[] = [];
@@ -181,14 +188,16 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
 
     const pucks: PuckEntity[] = [];
     const spawnPuck = (isBonus = false) => {
-      const ang = (Math.random() - 0.5) * 1.1 + (Math.random() < 0.5 ? 0 : Math.PI);
-      const spd = isBonus ? 300 : 240;
+      const baseAngle = portraitTwoSide
+        ? Math.PI * 0.5 + (Math.random() - 0.5) * 0.9 + (Math.random() < 0.5 ? 0 : Math.PI)
+        : (Math.random() - 0.5) * 1.1 + (Math.random() < 0.5 ? 0 : Math.PI);
+      const spd = isBonus ? 330 : 265;
       pucks.push({
         x: CX,
         y: CY,
-        vx: Math.cos(ang) * spd,
-        vy: Math.sin(ang) * spd,
-        radius: isBonus ? 15 : 18,
+        vx: Math.cos(baseAngle) * spd,
+        vy: Math.sin(baseAngle) * spd,
+        radius: isBonus ? 20 : 25,
         isBonus,
         lastTouchId: null,
         trail: [],
@@ -277,12 +286,18 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
       if (!isFourWay) {
         if (m.homeSide === 'left') {
           m.x = Math.max(RINK_L + r + 4, Math.min(CX - r - 4, m.x));
-        } else {
+          m.y = Math.max(RINK_T + r + 4, Math.min(RINK_B - r - 4, m.y));
+        } else if (m.homeSide === 'right') {
           m.x = Math.max(CX + r + 4, Math.min(RINK_R - r - 4, m.x));
+          m.y = Math.max(RINK_T + r + 4, Math.min(RINK_B - r - 4, m.y));
+        } else if (m.homeSide === 'top') {
+          m.x = Math.max(RINK_L + r + 4, Math.min(RINK_R - r - 4, m.x));
+          m.y = Math.max(RINK_T + r + 4, Math.min(CY - r - 4, m.y));
+        } else {
+          m.x = Math.max(RINK_L + r + 4, Math.min(RINK_R - r - 4, m.x));
+          m.y = Math.max(CY + r + 4, Math.min(RINK_B - r - 4, m.y));
         }
-        m.y = Math.max(RINK_T + r + 4, Math.min(RINK_B - r - 4, m.y));
       } else {
-        // Keep mallets inside rink and slightly anchored near their half/quadrant
         m.x = Math.max(RINK_L + r + 4, Math.min(RINK_R - r - 4, m.x));
         m.y = Math.max(RINK_T + r + 4, Math.min(RINK_B - r - 4, m.y));
         if (m.homeSide === 'left') m.x = Math.min(CX + 50, m.x);
@@ -318,10 +333,10 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
       onMatchComplete(matchResult);
     };
 
-    const drawRink = () => {
-      // Dark outer arena casing
+    const drawRink = (vLeft: number, vTop: number, vRight: number, vBottom: number) => {
+      // Dark outer stadium arena casing covering entire screen
       ctx.fillStyle = '#040B18';
-      ctx.fillRect(0, 0, ARENA_W, ARENA_H);
+      ctx.fillRect(vLeft, vTop, vRight - vLeft, vBottom - vTop);
 
       // Outer brushed aluminum / neon rail frame
       const frameGrad = ctx.createLinearGradient(0, 0, ARENA_W, ARENA_H);
@@ -332,7 +347,7 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
       ctx.beginPath();
       ctx.roundRect(RINK_L - 14, RINK_T - 14, RINK_W + 28, RINK_H + 28, CORNER_R + 10);
       ctx.fill();
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 3.5;
       ctx.strokeStyle = goalStrobeTimer > 0 ? goalStrobeColor : '#38BDF8';
       ctx.stroke();
 
@@ -342,7 +357,7 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
       ctx.roundRect(RINK_L, RINK_T, RINK_W, RINK_H, CORNER_R);
       ctx.clip();
 
-      const iceGrad = ctx.createRadialGradient(CX, CY - 40, 30, CX, CY, RINK_W * 0.68);
+      const iceGrad = ctx.createRadialGradient(CX, CY - 40, 30, CX, CY, Math.max(RINK_W, RINK_H) * 0.68);
       iceGrad.addColorStop(0, '#E8F7FF');
       iceGrad.addColorStop(0.55, '#CBEAFE');
       iceGrad.addColorStop(1, '#94CBEF');
@@ -378,8 +393,24 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
         ctx.stroke();
       }
 
-      // Rink Lines (Center red line + Blue lines + Faceoff Circle)
-      if (!isFourWay) {
+      // Rink Lines (Center red line + Blue lines)
+      if (!isFourWay && portraitTwoSide) {
+        ctx.strokeStyle = 'rgba(37, 99, 235, 0.42)';
+        ctx.lineWidth = 6;
+        [RINK_T + RINK_H * 0.31, RINK_B - RINK_H * 0.31].forEach((by) => {
+          ctx.beginPath();
+          ctx.moveTo(RINK_L, by);
+          ctx.lineTo(RINK_R, by);
+          ctx.stroke();
+        });
+
+        ctx.strokeStyle = 'rgba(225, 29, 72, 0.52)';
+        ctx.lineWidth = 7;
+        ctx.beginPath();
+        ctx.moveTo(RINK_L, CY);
+        ctx.lineTo(RINK_R, CY);
+        ctx.stroke();
+      } else if (!isFourWay) {
         ctx.strokeStyle = 'rgba(37, 99, 235, 0.42)';
         ctx.lineWidth = 6;
         [RINK_L + RINK_W * 0.31, RINK_R - RINK_W * 0.31].forEach((bx) => {
@@ -534,7 +565,7 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
 
       // Upright Player Tag
       ctx.save();
-      ctx.font = '800 10px "Outfit", sans-serif';
+      ctx.font = '900 14px "Outfit", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = '#FFFFFF';
@@ -639,21 +670,34 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
           const prevY = m.y;
 
           if (m.isAi) {
-            // Smart AI goalie/striker
+            // Smart AI goalie/striker supporting both horizontal and vertical portrait rinks
             const primaryPuck = pucks[0];
             if (primaryPuck) {
-              const targetX =
-                primaryPuck.x > CX - 20
-                  ? Math.min(RINK_R - 46, Math.max(CX + 38, primaryPuck.x + 26))
-                  : RINK_R - 86;
-              const targetY =
-                primaryPuck.x > CX - 40
-                  ? primaryPuck.y
-                  : CY + Math.max(-78, Math.min(78, primaryPuck.y - CY));
+              let targetX = m.x;
+              let targetY = m.y;
+              if (m.homeSide === 'top') {
+                targetX =
+                  primaryPuck.y < CY + 40
+                    ? primaryPuck.x
+                    : CX + Math.max(-96, Math.min(96, primaryPuck.x - CX));
+                targetY =
+                  primaryPuck.y < CY + 20
+                    ? Math.min(CY - 46, Math.max(RINK_T + 56, primaryPuck.y - 28))
+                    : RINK_T + 96;
+              } else {
+                targetX =
+                  primaryPuck.x > CX - 20
+                    ? Math.min(RINK_R - 54, Math.max(CX + 46, primaryPuck.x + 28))
+                    : RINK_R - 96;
+                targetY =
+                  primaryPuck.x > CX - 40
+                    ? primaryPuck.y
+                    : CY + Math.max(-96, Math.min(96, primaryPuck.y - CY));
+              }
               const dx = targetX - m.x;
               const dy = targetY - m.y;
               const dist = Math.hypot(dx, dy);
-              const maxSpeed = 420;
+              const maxSpeed = 440;
               if (dist > 2) {
                 const step = Math.min(dist, maxSpeed * dt);
                 m.x += (dx / dist) * step;
@@ -855,7 +899,12 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
         if (banners[i].life <= 0) banners.splice(i, 1);
       }
 
-      // Render Frame
+      // Render Full-Stage Frame
+      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, {
+        top: '#040B18',
+        mid: '#061224',
+        bottom: '#040914',
+      });
       ctx.save();
       if (shakePower > 0.3) {
         ctx.translate(
@@ -864,7 +913,12 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
         );
       }
 
-      drawRink();
+      drawRink(
+        stage.visibleLeft - 20,
+        stage.visibleTop - 20,
+        stage.visibleRight + 20,
+        stage.visibleBottom + 20
+      );
       for (const p of pucks) drawPuck(p);
       for (const m of mallets) drawMallet(m);
 
@@ -881,7 +935,7 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
       for (const b of banners) {
         ctx.save();
         ctx.globalAlpha = Math.min(1, b.life * 1.6);
-        ctx.font = '900 40px "Outfit", sans-serif';
+        ctx.font = '900 44px "Outfit", sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.strokeStyle = '#090514';
@@ -893,12 +947,13 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
       }
 
       ctx.restore();
+      endFullStage(ctx);
       rafId = requestAnimationFrame(tick);
     };
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [ARENA_H, ARENA_W, isFourWay, matchSeed, onMatchComplete, playerCount]);
+  }, [ARENA_H, ARENA_W, isFourWay, portraitTwoSide, matchSeed, onMatchComplete, playerCount]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -925,15 +980,10 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
     if (playerCount !== 1) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    const scale = Math.min(rect.width / ARENA_W, rect.height / ARENA_H);
-    const drawW = ARENA_W * scale;
-    const drawH = ARENA_H * scale;
-    const offsetX = (rect.width - drawW) / 2;
-    const offsetY = (rect.height - drawH) / 2;
+    const pt = clientToArena(canvas, e.clientX, e.clientY, ARENA_W, ARENA_H);
     mouseTargetRef.current = {
-      x: (e.clientX - rect.left - offsetX) / scale,
-      y: (e.clientY - rect.top - offsetY) / scale,
+      x: pt.x,
+      y: pt.y,
       active,
     };
   };
@@ -953,7 +1003,7 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
     if (!origin || origin.pointerId !== e.pointerId) return;
     const dx = e.clientX - origin.x;
     const dy = e.clientY - origin.y;
-    const maxR = 32;
+    const maxR = 44;
     stickVecRef.current[slotId] = {
       dx: Math.max(-1, Math.min(1, dx / maxR)),
       dy: Math.max(-1, Math.min(1, dy / maxR)),
@@ -992,14 +1042,14 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
           color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
           touchAction: 'none',
         }}
-        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-20 w-20 sm:h-24 sm:w-24 flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
+        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
       >
-        <div className="flex items-center gap-1 text-xs sm:text-sm">
-          <Flame className="h-3.5 w-3.5" aria-hidden="true" />
+        <div className="flex items-center gap-1 text-sm sm:text-base">
+          <Flame className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 text-[9px] sm:text-[10px] font-bold opacity-90 inline-flex items-center gap-0.5">
-          <Hand className="h-2.5 w-2.5" aria-hidden="true" />
+        <span className="mt-1 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-1">
+          <Hand className="h-3.5 w-3.5" aria-hidden="true" />
           Drag
         </span>
       </button>
@@ -1050,18 +1100,16 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1 sm:p-1.5">
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
-          width={ARENA_W}
-          height={ARENA_H}
           onPointerDown={(e) => handleCanvasPointer(e, true)}
           onPointerMove={(e) => {
             if (mouseTargetRef.current.active) handleCanvasPointer(e, true);
           }}
           onPointerUp={(e) => handleCanvasPointer(e, false)}
           onPointerLeave={(e) => handleCanvasPointer(e, false)}
-          className="h-full w-full object-contain rounded-3xl"
+          className="block h-full w-full"
         />
 
         {countdownText && (

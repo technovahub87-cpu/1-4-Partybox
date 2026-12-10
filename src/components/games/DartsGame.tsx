@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Crosshair, Flame, Hand, Timer } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
+import { beginFullStage, endFullStage, StageFrame } from '../../utils/canvasStage';
 import { soundEngine } from '../../utils/sound';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
@@ -258,42 +259,57 @@ export const DartsGame: React.FC<ActiveGameProps> = ({
       soundEngine.playDartThrow();
     };
 
-    const drawDartHallBackground = (clutch: boolean) => {
+    const drawDartHallBackground = (stage: StageFrame, clutch: boolean) => {
+      const vl = stage.visibleLeft;
+      const vt = stage.visibleTop;
+      const vb = stage.visibleBottom;
+      const vw = stage.visibleW;
+      const vh = stage.visibleH;
+      const vr = stage.visibleRight;
+
       // Rich mahogany wainscoting dart hall
-      const wallGrad = ctx.createRadialGradient(BOARD_X, BOARD_Y - 40, 40, BOARD_X, BOARD_Y, 640);
+      const wallGrad = ctx.createRadialGradient(
+        BOARD_X,
+        BOARD_Y - 40,
+        40,
+        BOARD_X,
+        BOARD_Y,
+        Math.max(vw, vh) * 0.72,
+      );
       wallGrad.addColorStop(0, clutch ? '#5B2818' : '#4A2515');
       wallGrad.addColorStop(0.55, '#29130C');
       wallGrad.addColorStop(1, '#120806');
       ctx.fillStyle = wallGrad;
-      ctx.fillRect(0, 0, ARENA_W, ARENA_H);
+      ctx.fillRect(vl, vt, vw, vh);
 
       // Vertical wood planks with bevel joints
-      for (let x = 40; x < ARENA_W; x += 92) {
+      const plankStart = Math.floor(vl / 92) * 92 + 40;
+      for (let x = plankStart; x < vr; x += 92) {
         ctx.strokeStyle = 'rgba(0,0,0,0.34)';
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, ARENA_H);
+        ctx.moveTo(x, vt);
+        ctx.lineTo(x, vb);
         ctx.stroke();
         ctx.strokeStyle = 'rgba(245,158,11,0.06)';
         ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.moveTo(x + 2, 0);
-        ctx.lineTo(x + 2, ARENA_H);
+        ctx.moveTo(x + 2, vt);
+        ctx.lineTo(x + 2, vb);
         ctx.stroke();
       }
 
       // Warm brass spotlight cone from overhead fixture
-      const cone = ctx.createLinearGradient(BOARD_X, 0, BOARD_X, ARENA_H);
+      const cone = ctx.createLinearGradient(BOARD_X, vt, BOARD_X, vb);
       cone.addColorStop(0, clutch ? 'rgba(250, 204, 21, 0.34)' : 'rgba(253, 224, 71, 0.22)');
       cone.addColorStop(0.65, 'rgba(251, 191, 36, 0.08)');
       cone.addColorStop(1, 'rgba(251, 191, 36, 0)');
       ctx.fillStyle = cone;
       ctx.beginPath();
-      ctx.moveTo(BOARD_X - 75, 0);
-      ctx.lineTo(BOARD_X + 75, 0);
-      ctx.lineTo(BOARD_X + 370, ARENA_H);
-      ctx.lineTo(BOARD_X - 370, ARENA_H);
+      ctx.moveTo(BOARD_X - 75, vt);
+      ctx.lineTo(BOARD_X + 75, vt);
+      ctx.lineTo(BOARD_X + 420, vb);
+      ctx.lineTo(BOARD_X - 420, vb);
       ctx.closePath();
       ctx.fill();
 
@@ -302,7 +318,7 @@ export const DartsGame: React.FC<ActiveGameProps> = ({
       ctx.strokeStyle = '#FDE68A';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.ellipse(BOARD_X, 16, 62, 14, 0, 0, Math.PI * 2);
+      ctx.ellipse(BOARD_X, vt + 16, 62, 14, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
@@ -507,6 +523,7 @@ export const DartsGame: React.FC<ActiveGameProps> = ({
     const drawReticle = (p: DartPlayer) => {
       ctx.save();
       ctx.translate(p.aimX, p.aimY);
+      ctx.scale(1.22, 1.22);
       const ready = p.cooldown <= 0;
       ctx.strokeStyle = ready ? p.color : 'rgba(255,255,255,0.4)';
       ctx.lineWidth = 2.5;
@@ -818,12 +835,16 @@ export const DartsGame: React.FC<ActiveGameProps> = ({
       }
 
       const clutch = remaining <= 10 && countdownTimer <= 0;
-      drawDartHallBackground(clutch);
+      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, {
+        top: '#29130C',
+        bottom: '#120806',
+      });
+      drawDartHallBackground(stage, clutch);
       drawDartboard(clutch);
 
       // Pinned darts
       for (const pin of pinned) {
-        drawFeatheredDart(pin.x, pin.y, 0.72, pin.angle, pin.color, pin.wobble, false);
+        drawFeatheredDart(pin.x, pin.y, 0.88, pin.angle, pin.color, pin.wobble, false);
       }
 
       // Active aiming reticles
@@ -874,6 +895,7 @@ export const DartsGame: React.FC<ActiveGameProps> = ({
         ctx.restore();
       }
 
+      endFullStage(ctx);
       rafId = requestAnimationFrame(tick);
     };
 
@@ -957,14 +979,14 @@ export const DartsGame: React.FC<ActiveGameProps> = ({
           color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
           touchAction: 'none',
         }}
-        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-20 w-20 sm:h-24 sm:w-24 flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
+        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
       >
-        <div className="flex items-center gap-1 text-xs sm:text-sm">
-          <Crosshair className="h-3.5 w-3.5" aria-hidden="true" />
+        <div className="flex items-center gap-1 text-sm sm:text-base">
+          <Crosshair className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 text-[9px] sm:text-[10px] font-bold opacity-95 inline-flex items-center gap-0.5">
-          <Hand className="h-2.5 w-2.5" aria-hidden="true" />
+        <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-1">
+          <Hand className="h-3 w-3" aria-hidden="true" />
           Throw!
         </span>
       </button>
@@ -1016,12 +1038,10 @@ export const DartsGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1 sm:p-1.5">
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
-          width={ARENA_W}
-          height={ARENA_H}
-          className="h-full w-full object-contain rounded-2xl border-2 border-amber-500/40 shadow-[0_0_55px_rgba(245,158,11,0.25)]"
+          className="block h-full w-full"
         />
 
         {countdownText && (

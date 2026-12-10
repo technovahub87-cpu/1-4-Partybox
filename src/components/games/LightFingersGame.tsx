@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Gem, Hand, Sparkles, Timer } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
 import { soundEngine } from '../../utils/sound';
+import { beginFullStage, clientToArena, endFullStage } from '../../utils/canvasStage';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
 import { GameTopBar } from './GameTopBar';
@@ -206,7 +207,7 @@ export const LightFingersGame: React.FC<ActiveGameProps> = ({
         y: 95 + Math.random() * (ARENA_H - 190),
         rot: Math.random() * Math.PI * 2,
         points: tier === 'diamond' ? 55 : tier === 'emerald' ? 30 : 20,
-        radius: tier === 'diamond' ? 23 : 19,
+        radius: tier === 'diamond' ? 28 : 23,
       });
     };
 
@@ -340,13 +341,8 @@ export const LightFingersGame: React.FC<ActiveGameProps> = ({
     };
     const keyUp = (e: KeyboardEvent) => keysHeldRef.current.delete(e.code);
 
-    const toArenaPos = (clientX: number, clientY: number) => {
-      const rect = canvas.getBoundingClientRect();
-      return {
-        x: ((clientX - rect.left) / rect.width) * ARENA_W,
-        y: ((clientY - rect.top) / rect.height) * ARENA_H,
-      };
-    };
+    const toArenaPos = (clientX: number, clientY: number) =>
+      clientToArena(canvas, clientX, clientY, ARENA_W, ARENA_H);
 
     const onCanvasDown = (e: PointerEvent) => {
       if (playerCount !== 1) return;
@@ -462,6 +458,7 @@ export const LightFingersGame: React.FC<ActiveGameProps> = ({
 
       ctx.save();
       ctx.translate(p.x, p.y);
+      ctx.scale(1.24, 1.24);
       if (p.invulnTimer > 0 && Math.floor(nowSec * 16) % 2 === 0) {
         ctx.globalAlpha = 0.52;
       }
@@ -531,27 +528,32 @@ export const LightFingersGame: React.FC<ActiveGameProps> = ({
     };
 
     const renderScene = (nowSec: number) => {
+      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, '#070314');
+
       // Crystal Vault Floor
-      const bg = ctx.createRadialGradient(ARENA_W / 2, ARENA_H / 2, 40, ARENA_W / 2, ARENA_H / 2, 620);
+      const bgRadius = Math.max(stage.visibleW, stage.visibleH) * 0.65;
+      const bg = ctx.createRadialGradient(ARENA_W / 2, ARENA_H / 2, 40, ARENA_W / 2, ARENA_H / 2, bgRadius);
       bg.addColorStop(0, '#221048');
       bg.addColorStop(0.65, '#12082B');
       bg.addColorStop(1, '#070314');
       ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, ARENA_W, ARENA_H);
+      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
 
       // Marble Grid Lines
       ctx.strokeStyle = 'rgba(167,139,250,0.12)';
       ctx.lineWidth = 1.5;
-      for (let x = 60; x < ARENA_W; x += 72) {
+      const startGridX = Math.floor(stage.visibleLeft / 72) * 72;
+      for (let x = startGridX; x < stage.visibleRight; x += 72) {
         ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, ARENA_H);
+        ctx.moveTo(x, stage.visibleTop);
+        ctx.lineTo(x, stage.visibleBottom);
         ctx.stroke();
       }
-      for (let y = 60; y < ARENA_H; y += 72) {
+      const startGridY = Math.floor(stage.visibleTop / 72) * 72;
+      for (let y = startGridY; y < stage.visibleBottom; y += 72) {
         ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(ARENA_W, y);
+        ctx.moveTo(stage.visibleLeft, y);
+        ctx.lineTo(stage.visibleRight, y);
         ctx.stroke();
       }
 
@@ -560,16 +562,17 @@ export const LightFingersGame: React.FC<ActiveGameProps> = ({
         const originX = s === 0 ? 180 : ARENA_W - 180;
         const sweep = Math.sin(nowSec * 0.9 + s * 2) * 0.45 + Math.PI / 2;
         ctx.save();
-        ctx.translate(originX, 0);
+        ctx.translate(originX, stage.visibleTop);
         ctx.rotate(sweep - Math.PI / 2);
-        const coneGrad = ctx.createLinearGradient(0, 0, 0, 560);
+        const coneH = stage.visibleH + 100;
+        const coneGrad = ctx.createLinearGradient(0, 0, 0, coneH);
         coneGrad.addColorStop(0, 'rgba(196,181,253,0.14)');
         coneGrad.addColorStop(1, 'rgba(196,181,253,0)');
         ctx.fillStyle = coneGrad;
         ctx.beginPath();
         ctx.moveTo(0, 0);
-        ctx.lineTo(-140, 560);
-        ctx.lineTo(140, 560);
+        ctx.lineTo(-160, coneH);
+        ctx.lineTo(160, coneH);
         ctx.closePath();
         ctx.fill();
         ctx.restore();
@@ -631,6 +634,8 @@ export const LightFingersGame: React.FC<ActiveGameProps> = ({
         ctx.fillText(b.text, b.x, b.y);
         ctx.restore();
       });
+
+      endFullStage(ctx);
     };
 
     const tick = (now: number) => {
@@ -898,8 +903,8 @@ export const LightFingersGame: React.FC<ActiveGameProps> = ({
     const origin = padOriginRef.current[slotId];
     if (!origin || origin.pointerId !== e.pointerId) return;
     padSteerRef.current[slotId] = {
-      x: Math.max(-1, Math.min(1, (e.clientX - origin.x) / 26)),
-      y: Math.max(-1, Math.min(1, (e.clientY - origin.y) / 26)),
+      x: Math.max(-1, Math.min(1, (e.clientX - origin.x) / 40)),
+      y: Math.max(-1, Math.min(1, (e.clientY - origin.y) / 40)),
     };
   };
 
@@ -934,14 +939,14 @@ export const LightFingersGame: React.FC<ActiveGameProps> = ({
           color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
           touchAction: 'none',
         }}
-        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-20 w-20 sm:h-24 sm:w-24 flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
+        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
       >
-        <div className="flex items-center gap-1 text-xs sm:text-sm">
-          <Gem className="h-3.5 w-3.5" aria-hidden="true" />
+        <div className="flex items-center gap-1 text-sm sm:text-base">
+          <Gem className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 inline-flex items-center gap-0.5 text-[9px] sm:text-[10px] font-bold opacity-95">
-          <Hand className="h-2.5 w-2.5" aria-hidden="true" />
+        <span className="mt-0.5 inline-flex items-center gap-0.5 text-[11px] sm:text-xs font-bold opacity-95">
+          <Hand className="h-3 w-3" aria-hidden="true" />
           Blink!
         </span>
       </button>
@@ -993,12 +998,10 @@ export const LightFingersGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1 sm:p-1.5">
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
-          width={ARENA_W}
-          height={ARENA_H}
-          className="h-full w-full rounded-2xl border-2 border-violet-400/45 object-contain shadow-[0_0_55px_rgba(139,92,246,0.28)]"
+          className="block h-full w-full"
         />
 
         {countdownText && (

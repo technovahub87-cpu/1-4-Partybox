@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Apple, Flame, Hand, Sparkles } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
+import { beginFullStage, endFullStage } from '../../utils/canvasStage';
 import { soundEngine } from '../../utils/sound';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
@@ -816,6 +817,18 @@ export const FiveFruitsGame: React.FC<ActiveGameProps> = ({
       }
 
       // === RENDER TROPICAL ORCHARD JUICE ARENA ===
+      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, {
+        top: '#2D1422',
+        mid: '#190A17',
+        bottom: '#09040D',
+      });
+      const vl = stage.visibleLeft;
+      const vt = stage.visibleTop;
+      const vr = stage.visibleRight;
+      const vb = stage.visibleBottom;
+      const vw = stage.visibleW;
+      const vh = stage.visibleH;
+
       ctx.save();
       if (shake > 0) {
         ctx.translate(
@@ -824,20 +837,28 @@ export const FiveFruitsGame: React.FC<ActiveGameProps> = ({
         );
       }
 
-      const bgGrad = ctx.createRadialGradient(CENTER_X, CENTER_Y, 40, CENTER_X, CENTER_Y, 640);
+      const bgGrad = ctx.createRadialGradient(
+        CENTER_X,
+        CENTER_Y,
+        40,
+        CENTER_X,
+        CENTER_Y,
+        Math.max(vw, vh) * 0.7,
+      );
       bgGrad.addColorStop(0, frenzyTimer > 0 ? '#4A1230' : '#2D1422');
       bgGrad.addColorStop(0.65, '#190A17');
       bgGrad.addColorStop(1, '#09040D');
       ctx.fillStyle = bgGrad;
-      ctx.fillRect(0, 0, ARENA_W, ARENA_H);
+      ctx.fillRect(vl, vt, vw, vh);
 
       // Subtle Diagonal Bamboo Deck Planks
       ctx.strokeStyle = 'rgba(255, 190, 120, 0.05)';
       ctx.lineWidth = 2;
-      for (let x = -200; x < ARENA_W + 200; x += 64) {
+      const startX = Math.floor((vl - 200) / 64) * 64;
+      for (let x = startX; x < vr + 200; x += 64) {
         ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x + 120, ARENA_H);
+        ctx.moveTo(x, vt);
+        ctx.lineTo(x + 120, vb);
         ctx.stroke();
       }
 
@@ -890,12 +911,12 @@ export const FiveFruitsGame: React.FC<ActiveGameProps> = ({
         ctx.strokeStyle = 'rgba(251, 191, 36, 0.25)';
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.arc(pos.x, pos.y, 33 * f.scale, 0, Math.PI * 2);
+        ctx.arc(pos.x, pos.y, 38 * f.scale, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
 
         if (f.respawnTimer <= 0) {
-          drawFruitMesh(f.kind, pos.x, pos.y, 26 * f.scale, f.spin);
+          drawFruitMesh(f.kind, pos.x, pos.y, 31 * f.scale, f.spin);
         }
       }
 
@@ -941,6 +962,7 @@ export const FiveFruitsGame: React.FC<ActiveGameProps> = ({
         ctx.save();
         ctx.translate(origin.x, origin.y);
         ctx.rotate(p.aimAngle);
+        ctx.scale(1.24, 1.24);
         ctx.fillStyle = p.color;
         ctx.strokeStyle = '#FFFFFF';
         ctx.lineWidth = 2.5;
@@ -996,6 +1018,7 @@ export const FiveFruitsGame: React.FC<ActiveGameProps> = ({
       }
 
       ctx.restore();
+      endFullStage(ctx);
       rafId = requestAnimationFrame(tick);
     };
 
@@ -1073,14 +1096,14 @@ export const FiveFruitsGame: React.FC<ActiveGameProps> = ({
           color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
           touchAction: 'none',
         }}
-        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-20 w-20 sm:h-24 sm:w-24 flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
+        className={`${posClass} corner-pad-round p${slotId} z-20 flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
       >
-        <div className="flex items-center gap-1 text-xs sm:text-sm">
-          <Apple className="h-3.5 w-3.5" aria-hidden="true" />
+        <div className="flex items-center gap-1 text-sm sm:text-base">
+          <Apple className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 text-[9px] sm:text-[10px] font-bold opacity-95 inline-flex items-center gap-0.5">
-          <Hand className="h-2.5 w-2.5" aria-hidden="true" />
+        <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-1">
+          <Hand className="h-3 w-3" aria-hidden="true" />
           Slice!
         </span>
       </button>
@@ -1129,12 +1152,10 @@ export const FiveFruitsGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-1 sm:p-1.5">
+      <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
-          width={ARENA_W}
-          height={ARENA_H}
-          className="h-full w-full object-contain rounded-2xl border-2 border-rose-400/40 shadow-[0_0_55px_rgba(251,113,133,0.28)]"
+          className="block h-full w-full"
         />
 
         {countdownText && (

@@ -148,16 +148,16 @@ export const CornerControlsDeck: React.FC<CornerControlsDeckProps> = ({
             touchAction: 'none',
           }}
           className={`corner-pad-round p${slot.id} flex shrink-0 flex-col items-center justify-center font-display font-extrabold transition-transform duration-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 ${
-            fullscreen ? 'h-24 w-24 sm:h-28 sm:w-28 text-base' : 'h-16 w-16 sm:h-20 sm:w-20 text-xs sm:text-sm'
+            fullscreen ? 'h-[112px] w-[112px] sm:h-[124px] sm:w-[124px] text-base' : 'h-[100px] w-[100px] sm:h-[112px] sm:w-[112px] text-sm sm:text-base'
           } ${isPlayerActive ? 'cursor-pointer active:scale-90 opacity-100' : 'cursor-default opacity-55'}`}
         >
           {isAiOpponent ? (
-            <Bot className="h-6 w-6 text-white" aria-hidden="true" />
+            <Bot className="h-7 w-7 text-white" aria-hidden="true" />
           ) : (
             <>
               <span className="leading-none">{slot.label}</span>
-              <span className="mt-0.5 text-[9px] sm:text-[10px] font-bold opacity-90 flex items-center gap-0.5">
-                <Hand className="h-2.5 w-2.5" aria-hidden="true" />
+              <span className="mt-1 text-[11px] sm:text-xs font-bold opacity-90 flex items-center gap-1">
+                <Hand className="h-3 w-3" aria-hidden="true" />
                 {!isPlayerActive
                   ? '3P/4P'
                   : isPressed
