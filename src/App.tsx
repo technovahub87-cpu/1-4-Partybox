@@ -33,9 +33,30 @@ import { CupPongGame } from './components/games/CupPongGame';
 import { WheelieGame } from './components/games/WheelieGame';
 import { AnimalStackGame } from './components/games/AnimalStackGame';
 import { BasketballHoopsGame } from './components/games/BasketballHoopsGame';
+import { GravityRunGame } from './components/games/GravityRunGame';
+import { SeaBattleGame } from './components/games/SeaBattleGame';
+import { DartsGame } from './components/games/DartsGame';
+import { WrestleGame } from './components/games/WrestleGame';
+import { BrokenTilesGame } from './components/games/BrokenTilesGame';
+import { LudoGame } from './components/games/LudoGame';
+import { PoolGame } from './components/games/PoolGame';
+import { TicTacToeGame } from './components/games/TicTacToeGame';
+import { TrafficJamGame } from './components/games/TrafficJamGame';
+import { DotsAndBoxesGame } from './components/games/DotsAndBoxesGame';
+import { HotPotatoGame } from './components/games/HotPotatoGame';
+import { FruitDuelGame } from './components/games/FruitDuelGame';
+import { WhackAMoleGame } from './components/games/WhackAMoleGame';
+import { MiniGolfGame } from './components/games/MiniGolfGame';
+import { StarCatcherGame } from './components/games/StarCatcherGame';
+import { FrogsFightGame } from './components/games/FrogsFightGame';
+import { ChessGame } from './components/games/ChessGame';
+import { MoneyGrabberGame } from './components/games/MoneyGrabberGame';
+import { BrainrotStackGame } from './components/games/BrainrotStackGame';
+import { ExplosiveFestivalGame } from './components/games/ExplosiveFestivalGame';
 import { GameModeProvider, PartyRunState } from './components/games/modeContext';
 import { MatchResult } from './components/games/types';
 import {
+  DEFAULT_LOBBY_SCORES,
   DEFAULT_STATS,
   GAMES_CATALOG,
   GameId,
@@ -226,18 +247,61 @@ export function App() {
       };
     });
 
-    if (result.winningHumanIds.length === 0) return;
     setStats((prev) => {
       const nextWins = { ...prev.wins };
       for (const pid of result.winningHumanIds) {
         nextWins[pid] = (nextWins[pid] ?? 0) + 1;
       }
+
+      const prevLs = prev.lobbyScores ?? DEFAULT_LOBBY_SCORES;
+      const nextLs = {
+        solo: { ...prevLs.solo },
+        p2: { ...prevLs.p2 },
+        p3: { ...prevLs.p3 },
+        p4: { ...prevLs.p4 },
+        team2v2: { ...prevLs.team2v2 },
+      };
+
+      const winnerEntries = result.entries.filter((e) => e.isWinner);
+      if (selectedMode === '1p') {
+        if (winnerEntries.some((e) => !e.isAi && e.slotId === 1)) {
+          nextLs.solo.player += 1;
+        }
+        if (winnerEntries.some((e) => e.isAi)) {
+          nextLs.solo.ai += 1;
+        }
+      } else if (selectedMode === '2p') {
+        for (const e of winnerEntries) {
+          if (e.slotId === 1 || e.slotId === 2) {
+            nextLs.p2[e.slotId] += 1;
+          }
+        }
+      } else if (selectedMode === '3p') {
+        for (const e of winnerEntries) {
+          if (e.slotId === 1 || e.slotId === 2 || e.slotId === 3) {
+            nextLs.p3[e.slotId] += 1;
+          }
+        }
+      } else if (selectedMode === '2v2') {
+        if (winnerEntries.some((e) => e.slotId === 1 || e.slotId === 3)) {
+          nextLs.team2v2.teamA += 1;
+        }
+        if (winnerEntries.some((e) => e.slotId === 2 || e.slotId === 4)) {
+          nextLs.team2v2.teamB += 1;
+        }
+      } else {
+        for (const e of winnerEntries) {
+          nextLs.p4[e.slotId] += 1;
+        }
+      }
+
       return {
         ...prev,
         wins: nextWins,
+        lobbyScores: nextLs,
       };
     });
-  }, []);
+  }, [selectedMode]);
 
   const handleOpenStats = useCallback(() => {
     soundEngine.playTrophy();
@@ -270,8 +334,39 @@ export function App() {
 
   const handleResetStats = useCallback(() => {
     soundEngine.playBack();
-    setStats({ ...DEFAULT_STATS, sessionsLaunched: 1 });
+    setStats({
+      ...DEFAULT_STATS,
+      wins: { 1: 0, 2: 0, 3: 0, 4: 0 },
+      lobbyScores: {
+        solo: { ...DEFAULT_LOBBY_SCORES.solo },
+        p2: { ...DEFAULT_LOBBY_SCORES.p2 },
+        p3: { ...DEFAULT_LOBBY_SCORES.p3 },
+        p4: { ...DEFAULT_LOBBY_SCORES.p4 },
+        team2v2: { ...DEFAULT_LOBBY_SCORES.team2v2 },
+      },
+      sessionsLaunched: 1,
+    });
   }, []);
+
+  const handleResetLobbyScores = useCallback(() => {
+    soundEngine.playClick();
+    setStats((prev) => {
+      const prevLs = prev.lobbyScores ?? DEFAULT_LOBBY_SCORES;
+      const nextLs = {
+        solo: { ...prevLs.solo },
+        p2: { ...prevLs.p2 },
+        p3: { ...prevLs.p3 },
+        p4: { ...prevLs.p4 },
+        team2v2: { ...prevLs.team2v2 },
+      };
+      if (selectedMode === '1p') nextLs.solo = { player: 0, ai: 0 };
+      else if (selectedMode === '2p') nextLs.p2 = { 1: 0, 2: 0 };
+      else if (selectedMode === '3p') nextLs.p3 = { 1: 0, 2: 0, 3: 0 };
+      else if (selectedMode === '2v2') nextLs.team2v2 = { teamA: 0, teamB: 0 };
+      else nextLs.p4 = { 1: 0, 2: 0, 3: 0, 4: 0 };
+      return { ...prev, lobbyScores: nextLs };
+    });
+  }, [selectedMode]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -371,6 +466,46 @@ export function App() {
         return <AnimalStackGame key={`as-${keySuffix}`} {...sharedProps} />;
       case 'basketball-hoops':
         return <BasketballHoopsGame key={`bh-${keySuffix}`} {...sharedProps} />;
+      case 'gravity-run':
+        return <GravityRunGame key={`gr-${keySuffix}`} {...sharedProps} />;
+      case 'sea-battle':
+        return <SeaBattleGame key={`sb-${keySuffix}`} {...sharedProps} />;
+      case 'darts':
+        return <DartsGame key={`dt-${keySuffix}`} {...sharedProps} />;
+      case 'wrestle':
+        return <WrestleGame key={`wr-${keySuffix}`} {...sharedProps} />;
+      case 'broken-tiles':
+        return <BrokenTilesGame key={`bt-${keySuffix}`} {...sharedProps} />;
+      case 'ludo':
+        return <LudoGame key={`ld-${keySuffix}`} {...sharedProps} />;
+      case 'pool':
+        return <PoolGame key={`pl-${keySuffix}`} {...sharedProps} />;
+      case 'tic-tac-toe':
+        return <TicTacToeGame key={`tt-${keySuffix}`} {...sharedProps} />;
+      case 'traffic-jam':
+        return <TrafficJamGame key={`tj-${keySuffix}`} {...sharedProps} />;
+      case 'dots-and-boxes':
+        return <DotsAndBoxesGame key={`db-${keySuffix}`} {...sharedProps} />;
+      case 'hot-potato':
+        return <HotPotatoGame key={`hp-${keySuffix}`} {...sharedProps} />;
+      case 'fruit-duel':
+        return <FruitDuelGame key={`fd-${keySuffix}`} {...sharedProps} />;
+      case 'whack-a-mole':
+        return <WhackAMoleGame key={`wm-${keySuffix}`} {...sharedProps} />;
+      case 'mini-golf':
+        return <MiniGolfGame key={`mg-${keySuffix}`} {...sharedProps} />;
+      case 'star-catcher':
+        return <StarCatcherGame key={`sc-${keySuffix}`} {...sharedProps} />;
+      case 'frogs-fight':
+        return <FrogsFightGame key={`ffg-${keySuffix}`} {...sharedProps} />;
+      case 'chess':
+        return <ChessGame key={`ch-${keySuffix}`} {...sharedProps} />;
+      case 'money-grabber':
+        return <MoneyGrabberGame key={`mgr-${keySuffix}`} {...sharedProps} />;
+      case 'brainrot-stack':
+        return <BrainrotStackGame key={`brs-${keySuffix}`} {...sharedProps} />;
+      case 'explosive-festival':
+        return <ExplosiveFestivalGame key={`exf-${keySuffix}`} {...sharedProps} />;
       default:
         return null;
     }
@@ -430,6 +565,7 @@ export function App() {
             onStartPartyRun={handleStartPartyRun}
             onInspectGame={handleInspectGame}
             onToggleBookmark={handleToggleBookmark}
+            onResetLobbyScores={handleResetLobbyScores}
           />
         )}
 

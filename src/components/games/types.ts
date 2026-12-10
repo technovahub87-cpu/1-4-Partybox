@@ -13,6 +13,7 @@ export interface PlayerScoreEntry {
 export interface MatchResult {
   headline: string;
   subline: string;
+  highlights?: string[];
   winningHumanIds: Array<1 | 2 | 3 | 4>;
   entries: PlayerScoreEntry[];
 }

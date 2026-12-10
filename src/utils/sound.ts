@@ -510,6 +510,225 @@ class SoundEngine {
     this.playTone(290, 0.08, 'triangle', 0.12, 0, 170);
     this.playTone(520, 0.05, 'sine', 0.07, 0.01, 340);
   }
+
+  public playGravityFlip(up = true) {
+    this.playTone(up ? 280 : 540, 0.09, 'triangle', 0.11, 0, up ? 660 : 240);
+    this.playTone(up ? 420 : 320, 0.06, 'sine', 0.07, 0.02, up ? 880 : 180);
+  }
+
+  public playNavalCannon() {
+    this.playTone(135, 0.16, 'sawtooth', 0.12, 0, 48);
+    this.playTone(260, 0.09, 'triangle', 0.08, 0, 95);
+  }
+
+  public playWaterGeyser() {
+    this.playTone(280, 0.12, 'sine', 0.1, 0, 620);
+    this.playTone(460, 0.14, 'triangle', 0.08, 0.04, 180);
+  }
+
+  public playShipExplosion() {
+    this.playTone(120, 0.25, 'sawtooth', 0.13, 0, 38);
+    this.playTone(190, 0.18, 'square', 0.08, 0.02, 55);
+    this.playTone(620, 0.12, 'triangle', 0.08, 0.05, 220);
+  }
+
+  public playDartThrow() {
+    this.playTone(520, 0.05, 'sine', 0.09, 0, 880);
+  }
+
+  public playDartHit(tier: 'single' | 'double' | 'triple' | 'bull' = 'single') {
+    if (tier === 'bull') {
+      [783.99, 1046.5, 1318.51].forEach((f, i) =>
+        this.playTone(f, 0.14, 'triangle', 0.12, i * 0.04)
+      );
+    } else if (tier === 'triple' || tier === 'double') {
+      this.playTone(tier === 'triple' ? 660 : 540, 0.09, 'triangle', 0.11, 0);
+      this.playTone(tier === 'triple' ? 990 : 760, 0.12, 'triangle', 0.11, 0.045);
+    } else {
+      this.playTone(240, 0.06, 'triangle', 0.11, 0, 120);
+    }
+  }
+
+  public playWrestleSlam(heavy = false) {
+    this.playTone(heavy ? 115 : 155, 0.16, 'sawtooth', heavy ? 0.14 : 0.11, 0, 42);
+    this.playTone(heavy ? 310 : 240, 0.09, 'triangle', 0.09, 0.01, 88);
+  }
+
+  public playRopeBounce() {
+    this.playTone(210, 0.11, 'triangle', 0.11, 0, 390);
+    this.playTone(340, 0.08, 'sine', 0.08, 0.04, 240);
+  }
+
+  public playJump() {
+    this.playTone(340, 0.08, 'sine', 0.1, 0, 680);
+    this.playTone(510, 0.06, 'triangle', 0.07, 0.02, 820);
+  }
+
+  public playTileFall() {
+    this.playTone(310, 0.16, 'triangle', 0.11, 0, 95);
+    this.playTone(180, 0.2, 'sine', 0.09, 0.03, 62);
+  }
+
+  public playTokenHop() {
+    this.playTone(420, 0.05, 'sine', 0.09, 0, 620);
+  }
+
+  public playLudoCapture() {
+    this.playTone(260, 0.09, 'sawtooth', 0.1, 0, 520);
+    this.playTone(680, 0.14, 'triangle', 0.12, 0.05, 880);
+  }
+
+  public playBallClack(strength = 0.7) {
+    const vol = Math.min(0.14, 0.04 + strength * 0.1);
+    this.playTone(980, 0.035, 'triangle', vol, 0, 620);
+  }
+
+  public playPoolShot() {
+    this.playTone(210, 0.06, 'triangle', 0.12, 0, 120);
+    this.playTone(740, 0.04, 'sine', 0.08, 0, 420);
+  }
+
+  public playPocketDrop() {
+    this.playTone(340, 0.1, 'sine', 0.11, 0, 140);
+    this.playTone(620, 0.12, 'triangle', 0.11, 0.04, 920);
+  }
+
+  public playMarkPlace(playerIdx = 1) {
+    const freqs = [440, 523.25, 587.33, 659.25];
+    const base = freqs[(playerIdx - 1) % freqs.length] ?? 440;
+    this.playTone(base, 0.075, 'triangle', 0.11, 0, base * 1.18);
+  }
+
+  public playLineStrike() {
+    [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) =>
+      this.playTone(f, 0.13, 'triangle', 0.12, idx * 0.05)
+    );
+  }
+
+  public playCarSlide() {
+    this.playTone(220, 0.06, 'triangle', 0.09, 0, 340);
+  }
+
+  public playCarEscape() {
+    [440, 587.33, 880, 1174.66].forEach((f, idx) =>
+      this.playTone(f, 0.12, 'triangle', 0.11, idx * 0.05)
+    );
+  }
+
+  public playBoxClaim(chain = 1) {
+    const mult = Math.pow(1.08, Math.min(4, Math.max(0, chain - 1)));
+    this.playTone(523.25 * mult, 0.09, 'triangle', 0.11, 0);
+    this.playTone(783.99 * mult, 0.14, 'triangle', 0.12, 0.045);
+  }
+
+  public playPotatoTick(urgent = false) {
+    this.playTone(urgent ? 920 : 620, 0.05, 'square', urgent ? 0.08 : 0.05, 0);
+  }
+
+  public playPotatoBoom() {
+    this.playTone(110, 0.3, 'sawtooth', 0.14, 0, 34);
+    this.playTone(185, 0.22, 'square', 0.09, 0.02, 48);
+  }
+
+  public playFruitSlash(combo = 1) {
+    const mult = Math.pow(1.06, Math.min(6, Math.max(0, combo - 1)));
+    this.playTone(680 * mult, 0.07, 'sine', 0.11, 0, 1180 * mult);
+    this.playTone(420 * mult, 0.08, 'triangle', 0.08, 0.02, 240);
+  }
+
+  public playMoleBonk(tier: 'normal' | 'golden' | 'helmet' = 'normal') {
+    if (tier === 'helmet') {
+      this.playTone(940, 0.09, 'square', 0.09, 0, 540);
+      this.playTone(620, 0.14, 'triangle', 0.1, 0.03, 290);
+    } else if (tier === 'golden') {
+      [587.33, 880, 1174.66].forEach((f, i) =>
+        this.playTone(f, 0.12, 'triangle', 0.12, i * 0.04)
+      );
+    } else {
+      this.playTone(230, 0.075, 'triangle', 0.13, 0, 120);
+      this.playTone(540, 0.06, 'sine', 0.08, 0.01, 780);
+    }
+  }
+
+  public playMiniGolfPutt() {
+    this.playTone(340, 0.06, 'triangle', 0.11, 0, 170);
+    this.playTone(620, 0.04, 'sine', 0.06, 0, 410);
+  }
+
+  public playMiniGolfCup() {
+    this.playTone(523.25, 0.07, 'sine', 0.12, 0, 620);
+    this.playTone(880, 0.12, 'triangle', 0.13, 0.06);
+    this.playTone(1318.51, 0.22, 'triangle', 0.12, 0.12);
+  }
+
+  public playStarCatch(golden = false) {
+    if (golden) {
+      [659.25, 987.77, 1318.51].forEach((f, i) =>
+        this.playTone(f, 0.12, 'triangle', 0.12, i * 0.04)
+      );
+    } else {
+      this.playTone(660, 0.08, 'sine', 0.1, 0, 1120);
+    }
+  }
+
+  public playMeteorHit() {
+    this.playTone(150, 0.2, 'sawtooth', 0.11, 0, 48);
+    this.playTone(105, 0.22, 'square', 0.07, 0.03, 42);
+  }
+
+  public playFrogTongue() {
+    this.playTone(290, 0.07, 'sine', 0.1, 0, 680);
+    this.playTone(460, 0.06, 'triangle', 0.08, 0.02, 240);
+  }
+
+  public playFrogSplash() {
+    this.playTone(320, 0.12, 'sine', 0.11, 0, 140);
+    this.playTone(540, 0.1, 'triangle', 0.08, 0.03, 210);
+  }
+
+  public playChessMove(capture = false) {
+    if (capture) {
+      this.playTone(210, 0.08, 'triangle', 0.14, 0, 110);
+      this.playTone(540, 0.09, 'sine', 0.1, 0.015, 760);
+    } else {
+      this.playTone(260, 0.06, 'triangle', 0.12, 0, 150);
+    }
+  }
+
+  public playVaultCoin(tier: 'coin' | 'diamond' | 'sack' = 'coin') {
+    if (tier === 'sack') {
+      [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) =>
+        this.playTone(f, 0.11, 'triangle', 0.11, idx * 0.04)
+      );
+    } else if (tier === 'diamond') {
+      this.playTone(783.99, 0.09, 'sine', 0.11, 0, 1174.66);
+      this.playTone(1318.51, 0.13, 'triangle', 0.11, 0.045);
+    } else {
+      this.playTone(987.77, 0.06, 'sine', 0.1, 0, 1318.51);
+    }
+  }
+
+  public playWackyDrop(perfect = false) {
+    if (perfect) {
+      this.playTone(587.33, 0.08, 'triangle', 0.12, 0);
+      this.playTone(880, 0.11, 'triangle', 0.12, 0.04);
+      this.playTone(1318.51, 0.14, 'sine', 0.1, 0.08);
+    } else {
+      this.playTone(300, 0.08, 'sine', 0.11, 0, 195);
+      this.playTone(460, 0.06, 'triangle', 0.07, 0.02, 310);
+    }
+  }
+
+  public playFestivalRocket() {
+    this.playTone(260, 0.14, 'sawtooth', 0.07, 0, 720);
+    this.playTone(440, 0.1, 'sine', 0.06, 0.02, 920);
+  }
+
+  public playFestivalBoom() {
+    this.playTone(130, 0.22, 'sawtooth', 0.12, 0, 42);
+    this.playTone(240, 0.14, 'triangle', 0.09, 0.02, 85);
+    this.playTone(780, 0.12, 'sine', 0.07, 0.05, 420);
+  }
 }
 
 export const soundEngine = new SoundEngine();

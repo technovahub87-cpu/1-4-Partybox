@@ -777,140 +777,350 @@ export const GameIcon: React.FC<GameIconProps> = ({
     case 'gravity-run':
       return (
         <svg viewBox="0 0 320 180" fill="none" className={className} aria-hidden="true">
-          <rect width="320" height="180" fill="#1C0B36" />
-          <rect x="0" y="22" width="320" height="16" fill="#A855F7" />
-          <rect x="0" y="142" width="320" height="16" fill="#22D3EE" />
-          <path d="M74 134L142 46L210 134L266 46" stroke="#FACC15" strokeWidth="3.5" strokeDasharray="7 6" />
-          <rect x="128" y="40" width="28" height="28" rx="8" fill="#FF3B5C" stroke="#FFFFFF" strokeWidth="2.5" />
-          <rect x="200" y="112" width="28" height="28" rx="8" fill="#2D8CFF" stroke="#FFFFFF" strokeWidth="2.5" />
+          <defs>
+            <linearGradient id={`gr-bg-${uid}`} x1="0" y1="0" x2="320" y2="180" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#120726" />
+              <stop offset="55%" stopColor="#26114B" />
+              <stop offset="100%" stopColor="#09152E" />
+            </linearGradient>
+          </defs>
+          <rect width="320" height="180" fill={`url(#gr-bg-${uid})`} />
+          <path d="M0 32H320" stroke="#A855F7" strokeWidth="14" />
+          <path d="M0 39H320" stroke="#F0ABFC" strokeWidth="2.5" />
+          <path d="M0 148H320" stroke="#0891B2" strokeWidth="14" />
+          <path d="M0 141H320" stroke="#67E8F9" strokeWidth="2.5" />
+          {/* Crystalline plasma stalactite & stalagmite */}
+          <polygon points="108,39 124,84 140,39" fill="#EF4444" stroke="#FECACA" strokeWidth="2" />
+          <polygon points="212,141 228,96 244,141" fill="#F59E0B" stroke="#FEF08A" strokeWidth="2" />
+          {/* Warp trajectory trail */}
+          <path d="M46 122C82 122 98 54 148 54C198 54 204 126 268 58" stroke="#FDE047" strokeWidth="3.5" strokeDasharray="7 6" strokeLinecap="round" />
+          {/* Cyber sprinter inverted on ceiling */}
+          <g transform="translate(154 58) scale(1,-1)">
+            <path d="M-24 -6L-4 -4" stroke="#FB7185" strokeWidth="6" strokeLinecap="round" />
+            <circle cx="2" cy="-12" r="9" fill="#F8FAFC" stroke="#FF3B5C" strokeWidth="2.5" />
+            <path d="M-2 -2L8 12M2 -2L-8 14" stroke="#FF3B5C" strokeWidth="5.5" strokeLinecap="round" />
+            <path d="M-4 -14H9L7 -9H-4Z" fill="#38BDF8" />
+          </g>
+          {/* Blue sprinter dashing floor */}
+          <g transform="translate(268 120)">
+            <path d="M-22 -4L-4 -2" stroke="#60A5FA" strokeWidth="6" strokeLinecap="round" />
+            <circle cx="2" cy="-12" r="9" fill="#F8FAFC" stroke="#2D8CFF" strokeWidth="2.5" />
+            <path d="M-2 -2L9 13M2 -2L-8 14" stroke="#2D8CFF" strokeWidth="5.5" strokeLinecap="round" />
+            <path d="M-4 -14H9L7 -9H-4Z" fill="#FACC15" />
+          </g>
+          <circle cx="192" cy="90" r="10" fill="#FACC15" stroke="#FFFFFF" strokeWidth="2.2" />
         </svg>
       );
 
     case 'sea-battle':
       return (
         <svg viewBox="0 0 320 180" fill="none" className={className} aria-hidden="true">
-          <rect width="320" height="180" fill="#072238" />
-          <path d="M40 30H280M40 60H280M40 90H280M40 120H280M40 150H280M80 20V160M120 20V160M160 20V160M200 20V160M240 20V160" stroke="#38BDF8" strokeOpacity="0.28" strokeWidth="1.5" />
-          <rect x="86" y="72" width="110" height="36" rx="18" fill="#64748B" stroke="#FFFFFF" strokeWidth="2.5" />
-          <rect x="116" y="80" width="36" height="20" rx="6" fill="#334155" />
-          <circle cx="176" cy="90" r="14" fill="#EF4444" stroke="#FEF08A" strokeWidth="2.5" />
-          <circle cx="222" cy="54" r="8" fill="#38BDF8" stroke="#FFFFFF" strokeWidth="2" />
+          <defs>
+            <linearGradient id={`sb-sky-${uid}`} x1="0" y1="0" x2="0" y2="180" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#041224" />
+              <stop offset="48%" stopColor="#0B2E4E" />
+              <stop offset="50%" stopColor="#075985" />
+              <stop offset="100%" stopColor="#082F49" />
+            </linearGradient>
+          </defs>
+          <rect width="320" height="180" fill={`url(#sb-sky-${uid})`} />
+          <circle cx="160" cy="56" r="24" fill="#FEF08A" fillOpacity="0.22" />
+          <path d="M0 102Q40 94 80 102T160 102T240 102T320 102" stroke="#38BDF8" strokeOpacity="0.45" strokeWidth="2.5" />
+          <path d="M0 144Q40 136 80 144T160 144T240 144T320 144" stroke="#7DD3FC" strokeOpacity="0.35" strokeWidth="2.5" />
+          {/* Left Red Cruiser */}
+          <g transform="translate(82 122)">
+            <path d="M-48 0L-34 16H36L52 -4H-42L-48 0Z" fill="#DC2626" stroke="#FFFFFF" strokeWidth="2" />
+            <rect x="-18" y="-16" width="32" height="14" rx="3" fill="#475569" stroke="#E2E8F0" strokeWidth="1.6" />
+            <line x1="12" y1="-10" x2="34" y2="-18" stroke="#FACC15" strokeWidth="4" strokeLinecap="round" />
+          </g>
+          {/* Right Blue Cruiser + Blast */}
+          <g transform="translate(242 114)">
+            <path d="M-44 -4L-30 14H34L46 0L38 -6H-44Z" fill="#2563EB" stroke="#FFFFFF" strokeWidth="2" />
+            <rect x="-12" y="-17" width="28" height="13" rx="3" fill="#334155" stroke="#E2E8F0" strokeWidth="1.6" />
+          </g>
+          <path d="M116 102C148 34 198 34 226 94" stroke="#FDE047" strokeWidth="3" strokeDasharray="6 5" />
+          <path d="M226 80L232 91L244 89L236 98L244 107L232 105L226 116L220 105L208 107L216 98L208 89L220 91Z" fill="#FB923C" stroke="#FEF08A" strokeWidth="1.5" />
         </svg>
       );
 
     case 'darts':
       return (
         <svg viewBox="0 0 320 180" fill="none" className={className} aria-hidden="true">
-          <rect width="320" height="180" fill="#092418" />
-          <circle cx="160" cy="90" r="68" fill="#0F172A" stroke="#22C55E" strokeWidth="4" />
-          <circle cx="160" cy="90" r="50" fill="#F8FAFC" stroke="#EF4444" strokeWidth="8" />
-          <circle cx="160" cy="90" r="30" fill="#0F172A" stroke="#22C55E" strokeWidth="7" />
-          <circle cx="160" cy="90" r="12" fill="#EF4444" stroke="#FACC15" strokeWidth="2.5" />
-          <line x1="160" y1="90" x2="232" y2="34" stroke="#FFFFFF" strokeWidth="4" strokeLinecap="round" />
-          <path d="M226 30L242 40" stroke="#FF3B5C" strokeWidth="5" strokeLinecap="round" />
+          <defs>
+            <radialGradient id={`dt-bg-${uid}`} cx="50%" cy="50%" r="65%">
+              <stop offset="0%" stopColor="#14532D" />
+              <stop offset="100%" stopColor="#071910" />
+            </radialGradient>
+          </defs>
+          <rect width="320" height="180" fill={`url(#dt-bg-${uid})`} />
+          <circle cx="160" cy="90" r="72" fill="#0F172A" stroke="#CBD5E1" strokeWidth="3.5" />
+          <circle cx="160" cy="90" r="56" fill="#FAF5EC" stroke="#DC2626" strokeWidth="8" />
+          <circle cx="160" cy="90" r="36" fill="#0F172A" stroke="#16A34A" strokeWidth="7" />
+          <circle cx="160" cy="90" r="14" fill="#16A34A" stroke="#CBD5E1" strokeWidth="2" />
+          <circle cx="160" cy="90" r="7" fill="#EF4444" stroke="#FEF08A" strokeWidth="1.8" />
+          {/* Radial spider wires */}
+          {[0, 36, 72, 108, 144].map((deg) => (
+            <line
+              key={deg}
+              x1={160 + Math.cos((deg * Math.PI) / 180) * 58}
+              y1={90 + Math.sin((deg * Math.PI) / 180) * 58}
+              x2={160 - Math.cos((deg * Math.PI) / 180) * 58}
+              y2={90 - Math.sin((deg * Math.PI) / 180) * 58}
+              stroke="#94A3B8"
+              strokeOpacity="0.45"
+              strokeWidth="1.2"
+            />
+          ))}
+          {/* Feathered Metallic Dart */}
+          <g transform="translate(160 90) rotate(-36)">
+            <line x1="0" y1="0" x2="22" y2="0" stroke="#E2E8F0" strokeWidth="3" strokeLinecap="round" />
+            <rect x="20" y="-4" width="32" height="8" rx="3" fill="#FACC15" stroke="#0F172A" strokeWidth="1.5" />
+            <line x1="52" y1="0" x2="72" y2="0" stroke="#F8FAFC" strokeWidth="3" />
+            <path d="M68 0L88 -12H98L84 0L98 12H88L68 0Z" fill="#FF3B5C" stroke="#FFFFFF" strokeWidth="1.6" strokeLinejoin="round" />
+          </g>
         </svg>
       );
 
     case 'wrestle':
       return (
         <svg viewBox="0 0 320 180" fill="none" className={className} aria-hidden="true">
+          <defs>
+            <linearGradient id={`wr-mat-${uid}`} x1="0" y1="20" x2="0" y2="170" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#312E81" />
+              <stop offset="100%" stopColor="#1E1B4B" />
+            </linearGradient>
+          </defs>
           <rect width="320" height="180" fill="#2A0918" />
-          <rect x="34" y="24" width="252" height="132" rx="16" fill="#1E1B4B" stroke="#FF3B5C" strokeWidth="5" />
-          <rect x="46" y="36" width="228" height="108" rx="10" stroke="#38BDF8" strokeWidth="3" />
-          <circle cx="126" cy="90" r="24" fill="#FF3B5C" stroke="#FFFFFF" strokeWidth="3" />
-          <circle cx="194" cy="90" r="24" fill="#2D8CFF" stroke="#FFFFFF" strokeWidth="3" />
-          <path d="M150 90H170" stroke="#FACC15" strokeWidth="6" strokeLinecap="round" />
+          <path d="M36 154L64 34H256L284 154Z" fill={`url(#wr-mat-${uid})`} stroke="#FACC15" strokeWidth="4" />
+          <path d="M52 140L76 48H244L268 140Z" stroke="#FF3B5C" strokeWidth="3.5" />
+          {/* Left Red Luchador */}
+          <g transform="translate(114 96)">
+            <ellipse cx="0" cy="26" rx="22" ry="7" fill="#090514" fillOpacity="0.45" />
+            <path d="M-22 -4C-22 -18 22 -18 22 -4L16 20H-16L-22 -4Z" fill="#FF3B5C" stroke="#FFFFFF" strokeWidth="2.2" />
+            <circle cx="0" cy="-22" r="14" fill="#FF3B5C" stroke="#FFFFFF" strokeWidth="2.2" />
+            <path d="M-8 -24H8V-18H-8Z" fill="#FEF08A" />
+          </g>
+          {/* Right Blue Luchador */}
+          <g transform="translate(206 96)">
+            <ellipse cx="0" cy="26" rx="22" ry="7" fill="#090514" fillOpacity="0.45" />
+            <path d="M-22 -4C-22 -18 22 -18 22 -4L16 20H-16L-22 -4Z" fill="#2D8CFF" stroke="#FFFFFF" strokeWidth="2.2" />
+            <circle cx="0" cy="-22" r="14" fill="#2D8CFF" stroke="#FFFFFF" strokeWidth="2.2" />
+            <path d="M-8 -24H8V-18H-8Z" fill="#FFFFFF" />
+          </g>
+          <path d="M160 56L168 78L190 74L172 92L186 114L160 100L136 114L148 92L130 74L152 78Z" fill="#FACC15" stroke="#FFFFFF" strokeWidth="2" />
         </svg>
       );
 
     case 'broken-tiles':
       return (
         <svg viewBox="0 0 320 180" fill="none" className={className} aria-hidden="true">
-          <rect width="320" height="180" fill="#081E2E" />
+          <defs>
+            <linearGradient id={`bt-bg-${uid}`} x1="0" y1="0" x2="0" y2="180" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#082032" />
+              <stop offset="100%" stopColor="#04101E" />
+            </linearGradient>
+          </defs>
+          <rect width="320" height="180" fill={`url(#bt-bg-${uid})`} />
+          <ellipse cx="160" cy="146" rx="130" ry="26" fill="#22D3EE" fillOpacity="0.12" />
           {[
-            { x: 94, y: 66, c: '#22D3EE' },
-            { x: 160, y: 66, c: '#FACC15' },
-            { x: 226, y: 66, c: '#22D3EE' },
-            { x: 127, y: 118, c: '#FF3B5C' },
-            { x: 193, y: 118, c: '#22C55E' },
+            { x: 90, y: 66, top: '#22D3EE', rim: '#0E7490', cracked: false },
+            { x: 160, y: 66, top: '#F59E0B', rim: '#B45309', cracked: true },
+            { x: 230, y: 66, top: '#38BDF8', rim: '#0369A1', cracked: false },
+            { x: 125, y: 118, top: '#FB7185', rim: '#BE123C', cracked: true },
+            { x: 195, y: 118, top: '#4ADE80', rim: '#15803D', cracked: false },
           ].map((h, idx) => (
-            <polygon
-              key={idx}
-              points={`${h.x},${h.y - 26} ${h.x + 26},${h.y - 12} ${h.x + 26},${h.y + 14} ${h.x},${h.y + 28} ${h.x - 26},${h.y + 14} ${h.x - 26},${h.y - 12}`}
-              fill={h.c}
-              fillOpacity="0.82"
-              stroke="#FFFFFF"
-              strokeWidth="2.5"
-            />
+            <g key={idx}>
+              <polygon
+                points={`${h.x - 28},${h.y + 12} ${h.x},${h.y + 27} ${h.x + 28},${h.y + 12} ${h.x + 28},${h.y + 22} ${h.x},${h.y + 37} ${h.x - 28},${h.y + 22}`}
+                fill={h.rim}
+              />
+              <polygon
+                points={`${h.x},${h.y - 25} ${h.x + 28},${h.y - 11} ${h.x + 28},${h.y + 12} ${h.x},${h.y + 27} ${h.x - 28},${h.y + 12} ${h.x - 28},${h.y - 11}`}
+                fill={h.top}
+                stroke="#FFFFFF"
+                strokeWidth="2"
+              />
+              {h.cracked && (
+                <path
+                  d={`M${h.x - 10} ${h.y - 12}L${h.x + 2} ${h.y}L${h.x - 8} ${h.y + 11}M${h.x + 2} ${h.y}L${h.x + 15} ${h.y + 5}`}
+                  stroke="#090514"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                />
+              )}
+            </g>
           ))}
-          <path d="M148 56L164 68L154 80" stroke="#090514" strokeWidth="3" strokeLinecap="round" />
+          <g transform="translate(160 54)">
+            <ellipse cx="0" cy="14" rx="14" ry="5" fill="#04101E" fillOpacity="0.45" />
+            <rect x="-10" y="-12" width="20" height="20" rx="6" fill="#FF3B5C" stroke="#FFFFFF" strokeWidth="2" />
+            <circle cx="0" cy="-19" r="9" fill="#F8FAFC" stroke="#FF3B5C" strokeWidth="2" />
+            <rect x="0" y="-21" width="8" height="4" rx="2" fill="#0F172A" />
+          </g>
+          <polygon points="230,48 238,58 230,68 222,58" fill="#FACC15" stroke="#FFFFFF" strokeWidth="1.8" />
         </svg>
       );
 
     case 'ludo':
       return (
         <svg viewBox="0 0 320 180" fill="none" className={className} aria-hidden="true">
-          <rect width="320" height="180" fill="#1F1809" />
-          <rect x="84" y="14" width="152" height="152" rx="14" fill="#F8FAFC" stroke="#FACC15" strokeWidth="3" />
-          <rect x="92" y="22" width="52" height="52" rx="8" fill="#FF3B5C" />
-          <rect x="176" y="22" width="52" height="52" rx="8" fill="#22C55E" />
-          <rect x="92" y="106" width="52" height="52" rx="8" fill="#FACC15" />
-          <rect x="176" y="106" width="52" height="52" rx="8" fill="#2D8CFF" />
-          <polygon points="144,74 176,74 160,90" fill="#22C55E" />
-          <polygon points="144,106 176,106 160,90" fill="#FACC15" />
-          <polygon points="144,74 144,106 160,90" fill="#FF3B5C" />
-          <polygon points="176,74 176,106 160,90" fill="#2D8CFF" />
+          <rect width="320" height="180" fill="#29180B" />
+          <rect x="78" y="10" width="164" height="160" rx="16" fill="#FFFBEB" stroke="#D97706" strokeWidth="5" />
+          <rect x="86" y="18" width="56" height="56" rx="10" fill="#FF3B5C" stroke="#991B1B" strokeWidth="2" />
+          <rect x="178" y="18" width="56" height="56" rx="10" fill="#22C55E" stroke="#166534" strokeWidth="2" />
+          <rect x="86" y="106" width="56" height="56" rx="10" fill="#FACC15" stroke="#A16207" strokeWidth="2" />
+          <rect x="178" y="106" width="56" height="56" rx="10" fill="#2D8CFF" stroke="#1E40AF" strokeWidth="2" />
+          <polygon points="142,74 178,74 160,90" fill="#22C55E" />
+          <polygon points="142,106 178,106 160,90" fill="#FACC15" />
+          <polygon points="142,74 142,106 160,90" fill="#FF3B5C" />
+          <polygon points="178,74 178,106 160,90" fill="#2D8CFF" />
+          <circle cx="160" cy="90" r="7" fill="#FEF08A" stroke="#78350F" strokeWidth="2" />
+          {/* Sculpted crown pawn pieces */}
+          <g transform="translate(114 46)">
+            <ellipse cx="0" cy="8" rx="10" ry="4" fill="#7F1D1D" />
+            <path d="M-8 6L-5 -8H5L8 6Z" fill="#FFFFFF" stroke="#991B1B" strokeWidth="2" />
+            <circle cx="0" cy="-11" r="6" fill="#FF3B5C" stroke="#FFFFFF" strokeWidth="2" />
+          </g>
+          <g transform="translate(206 134)">
+            <ellipse cx="0" cy="8" rx="10" ry="4" fill="#1E3A8A" />
+            <path d="M-8 6L-5 -8H5L8 6Z" fill="#FFFFFF" stroke="#1E40AF" strokeWidth="2" />
+            <circle cx="0" cy="-11" r="6" fill="#2D8CFF" stroke="#FFFFFF" strokeWidth="2" />
+          </g>
+          {/* 3D Die */}
+          <rect x="260" y="64" width="38" height="38" rx="9" fill="#FFFFFF" stroke="#D97706" strokeWidth="2.5" transform="rotate(-12 279 83)" />
+          <circle cx="272" cy="76" r="3" fill="#0F172A" />
+          <circle cx="286" cy="90" r="3" fill="#0F172A" />
+          <circle cx="279" cy="83" r="3" fill="#DC2626" />
         </svg>
       );
 
     case 'pool':
       return (
         <svg viewBox="0 0 320 180" fill="none" className={className} aria-hidden="true">
-          <rect width="320" height="180" fill="#062318" />
-          <rect x="26" y="22" width="268" height="136" rx="18" fill="#15803D" stroke="#78350F" strokeWidth="10" />
-          <circle cx="88" cy="90" r="12" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2" />
-          <circle cx="192" cy="90" r="11" fill="#FACC15" stroke="#0F172A" strokeWidth="2" />
-          <circle cx="212" cy="78" r="11" fill="#FF3B5C" stroke="#0F172A" strokeWidth="2" />
-          <circle cx="212" cy="102" r="11" fill="#2D8CFF" stroke="#0F172A" strokeWidth="2" />
-          <circle cx="232" cy="90" r="11" fill="#0F172A" stroke="#FFFFFF" strokeWidth="2" />
-          <line x1="18" y1="120" x2="72" y2="96" stroke="#FDE68A" strokeWidth="5" strokeLinecap="round" />
+          <defs>
+            <radialGradient id={`pl-felt-${uid}`} cx="160" cy="90" r="145" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#16A34A" />
+              <stop offset="100%" stopColor="#065F46" />
+            </radialGradient>
+          </defs>
+          <rect width="320" height="180" fill="#061E14" />
+          <rect x="20" y="18" width="280" height="144" rx="20" fill={`url(#pl-felt-${uid})`} stroke="#78350F" strokeWidth="12" />
+          {/* Corner & side pockets */}
+          {[
+            [30, 28],
+            [160, 24],
+            [290, 28],
+            [30, 152],
+            [160, 156],
+            [290, 152],
+          ].map(([px, py], i) => (
+            <circle key={i} cx={px} cy={py} r="10" fill="#090D16" stroke="#D97706" strokeWidth="2.5" />
+          ))}
+          {/* Glossy Pool Balls */}
+          {[
+            { x: 92, y: 92, c: '#F8FAFC', n: '' },
+            { x: 186, y: 92, c: '#FACC15', n: '1' },
+            { x: 207, y: 80, c: '#FF3B5C', n: '3' },
+            { x: 207, y: 104, c: '#2D8CFF', n: '2' },
+            { x: 228, y: 92, c: '#111827', n: '8' },
+          ].map((b, i) => (
+            <g key={i}>
+              <ellipse cx={b.x + 2} cy={b.y + 4} rx="11" ry="9" fill="#022C22" fillOpacity="0.45" />
+              <circle cx={b.x} cy={b.y} r="11" fill={b.c} stroke="#0F172A" strokeWidth="1.5" />
+              {b.n && (
+                <>
+                  <circle cx={b.x} cy={b.y} r="4.8" fill="#FFFFFF" />
+                  <text x={b.x} y={b.y + 2.5} textAnchor="middle" fill="#0F172A" fontSize="7" fontWeight="900">
+                    {b.n}
+                  </text>
+                </>
+              )}
+              <circle cx={b.x - 3.5} cy={b.y - 3.5} r="2.5" fill="#FFFFFF" fillOpacity="0.7" />
+            </g>
+          ))}
+          {/* Tapered inlaid pool cue */}
+          <path d="M8 134L76 99" stroke="#78350F" strokeWidth="7" strokeLinecap="round" />
+          <path d="M40 118L76 99" stroke="#FDE68A" strokeWidth="4.5" strokeLinecap="round" />
+          <line x1="76" y1="99" x2="80" y2="97" stroke="#38BDF8" strokeWidth="4" strokeLinecap="round" />
         </svg>
       );
 
     case 'tic-tac-toe':
       return (
         <svg viewBox="0 0 320 180" fill="none" className={className} aria-hidden="true">
-          <rect width="320" height="180" fill="#0B1933" />
-          <path d="M134 26V154M186 26V154M82 68H238M82 112H238" stroke="#60A5FA" strokeWidth="5" strokeLinecap="round" />
-          <path d="M96 36L120 58M120 36L96 58" stroke="#FF3B5C" strokeWidth="6" strokeLinecap="round" />
-          <path d="M148 78L172 102M172 78L148 102" stroke="#FF3B5C" strokeWidth="6" strokeLinecap="round" />
-          <circle cx="212" cy="47" r="13" stroke="#FACC15" strokeWidth="6" />
-          <circle cx="108" cy="133" r="13" stroke="#FACC15" strokeWidth="6" />
+          <rect width="320" height="180" fill="#0E172A" />
+          <rect x="64" y="14" width="192" height="152" rx="18" fill="#1E293B" stroke="#D97706" strokeWidth="3.5" />
+          <path d="M128 28V152M192 28V152M80 68H240M80 112H240" stroke="#94A3B8" strokeWidth="4.5" strokeLinecap="round" />
+          {/* Glowing X pieces */}
+          <path d="M90 36L114 58M114 36L90 58" stroke="#FF3B5C" strokeWidth="7" strokeLinecap="round" />
+          <path d="M148 79L172 101M172 79L148 101" stroke="#FF3B5C" strokeWidth="7" strokeLinecap="round" />
+          <path d="M206 122L230 144M230 122L206 144" stroke="#FF3B5C" strokeWidth="7" strokeLinecap="round" />
+          {/* Glowing O pieces */}
+          <circle cx="218" cy="47" r="13" stroke="#38BDF8" strokeWidth="6.5" />
+          <circle cx="102" cy="133" r="13" stroke="#38BDF8" strokeWidth="6.5" />
+          {/* Diagonal Victory Strike */}
+          <line x1="84" y1="30" x2="236" y2="150" stroke="#FDE047" strokeWidth="4" strokeLinecap="round" />
         </svg>
       );
 
     case 'traffic-jam':
       return (
         <svg viewBox="0 0 320 180" fill="none" className={className} aria-hidden="true">
-          <rect width="320" height="180" fill="#1F0D18" />
-          <rect x="64" y="20" width="192" height="140" rx="14" fill="#1E293B" stroke="#FB7185" strokeWidth="3" />
-          <rect x="78" y="36" width="84" height="32" rx="8" fill="#FF3B5C" stroke="#FFFFFF" strokeWidth="2" />
-          <rect x="172" y="34" width="34" height="72" rx="8" fill="#FACC15" stroke="#FFFFFF" strokeWidth="2" />
-          <rect x="86" y="82" width="76" height="32" rx="8" fill="#2D8CFF" stroke="#FFFFFF" strokeWidth="2" />
-          <rect x="148" y="118" width="90" height="30" rx="8" fill="#22C55E" stroke="#FFFFFF" strokeWidth="2" />
+          <defs>
+            <linearGradient id={`tj-bg-${uid}`} x1="0" y1="0" x2="0" y2="180" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#1B1024" />
+              <stop offset="100%" stopColor="#0E172A" />
+            </linearGradient>
+          </defs>
+          <rect width="320" height="180" fill={`url(#tj-bg-${uid})`} />
+          <rect x="46" y="16" width="228" height="148" rx="16" fill="#1E293B" stroke="#FB7185" strokeWidth="3.5" />
+          <path d="M56 54H264M56 90H264M56 126H264" stroke="#334155" strokeWidth="1.5" strokeDasharray="8 6" />
+          {/* Exit Ramp Arrow */}
+          <path d="M268 78L290 90L268 102V94H250V86H268V78Z" fill="#22C55E" stroke="#FFFFFF" strokeWidth="1.5" />
+          {/* Hero Sports Car with windshield & headlights */}
+          <g transform="translate(64 72)">
+            <rect x="0" y="0" width="84" height="36" rx="11" fill="#FF3B5C" stroke="#FFFFFF" strokeWidth="2.2" />
+            <rect x="20" y="6" width="38" height="24" rx="6" fill="#0F172A" />
+            <rect x="26" y="9" width="18" height="18" rx="3" fill="#38BDF8" fillOpacity="0.65" />
+            <circle cx="78" cy="9" r="3.5" fill="#FEF08A" />
+            <circle cx="78" cy="27" r="3.5" fill="#FEF08A" />
+          </g>
+          {/* Yellow Taxi */}
+          <g transform="translate(170 24)">
+            <rect x="0" y="0" width="38" height="78" rx="10" fill="#FACC15" stroke="#FFFFFF" strokeWidth="2.2" />
+            <rect x="6" y="18" width="26" height="36" rx="5" fill="#0F172A" />
+            <rect x="10" y="22" width="18" height="12" rx="2" fill="#BAE6FD" fillOpacity="0.7" />
+          </g>
+          {/* Emerald Van */}
+          <g transform="translate(154 114)">
+            <rect x="0" y="0" width="94" height="36" rx="10" fill="#22C55E" stroke="#FFFFFF" strokeWidth="2.2" />
+            <rect x="14" y="6" width="58" height="24" rx="5" fill="#0F172A" />
+          </g>
+          {/* Cobalt Coupe */}
+          <g transform="translate(64 24)">
+            <rect x="0" y="0" width="84" height="36" rx="10" fill="#2D8CFF" stroke="#FFFFFF" strokeWidth="2.2" />
+            <rect x="18" y="6" width="44" height="24" rx="5" fill="#0F172A" />
+          </g>
         </svg>
       );
 
     case 'dots-and-boxes':
       return (
         <svg viewBox="0 0 320 180" fill="none" className={className} aria-hidden="true">
-          <rect width="320" height="180" fill="#1B1033" />
-          <rect x="96" y="38" width="64" height="52" fill="#FF3B5C" fillOpacity="0.38" />
-          <rect x="160" y="90" width="64" height="52" fill="#2D8CFF" fillOpacity="0.38" />
-          <path d="M96 38H224M96 90H224M160 142H224M96 38V90M160 38V142M224 90V142" stroke="#A78BFA" strokeWidth="5" strokeLinecap="round" />
+          <rect width="320" height="180" fill="#160E2E" />
+          <rect x="68" y="20" width="184" height="140" rx="18" fill="#1E133D" stroke="#A78BFA" strokeWidth="3" />
+          <rect x="96" y="38" width="64" height="52" rx="6" fill="#FF3B5C" fillOpacity="0.45" />
+          <text x="128" y="71" textAnchor="middle" fill="#FFFFFF" fontSize="20" fontWeight="900">P1</text>
+          <rect x="160" y="90" width="64" height="52" rx="6" fill="#2D8CFF" fillOpacity="0.45" />
+          <text x="192" y="123" textAnchor="middle" fill="#FFFFFF" fontSize="20" fontWeight="900">P2</text>
+          <path d="M96 38H160M96 90H160M96 38V90M160 38V90" stroke="#FF3B5C" strokeWidth="5.5" strokeLinecap="round" />
+          <path d="M160 90H224M160 142H224M160 90V142M224 90V142" stroke="#2D8CFF" strokeWidth="5.5" strokeLinecap="round" />
+          <path d="M160 38H224" stroke="#FACC15" strokeWidth="5.5" strokeLinecap="round" />
           {[96, 160, 224].map((x) =>
             [38, 90, 142].map((y) => (
-              <circle key={`${x}-${y}`} cx={x} cy={y} r="6.5" fill="#FFFFFF" stroke="#090514" strokeWidth="2" />
+              <g key={`${x}-${y}`}>
+                <circle cx={x} cy={y} r="8" fill="#FDE047" stroke="#090514" strokeWidth="2" />
+                <circle cx={x - 2} cy={y - 2} r="2.5" fill="#FFFFFF" />
+              </g>
             ))
           )}
         </svg>
@@ -919,40 +1129,86 @@ export const GameIcon: React.FC<GameIconProps> = ({
     case 'hot-potato':
       return (
         <svg viewBox="0 0 320 180" fill="none" className={className} aria-hidden="true">
-          <rect width="320" height="180" fill="#2C1207" />
-          <circle cx="160" cy="96" r="54" fill="#F97316" fillOpacity="0.25" />
-          <ellipse cx="160" cy="100" rx="44" ry="34" fill="#B45309" stroke="#FACC15" strokeWidth="3.5" />
-          <path d="M172 68C184 48 196 44 206 50" stroke="#FDE047" strokeWidth="4" strokeLinecap="round" />
-          <circle cx="208" cy="50" r="9" fill="#EF4444" stroke="#FEF08A" strokeWidth="2.5" />
-          <circle cx="146" cy="96" r="5" fill="#FFFFFF" />
-          <circle cx="174" cy="96" r="5" fill="#FFFFFF" />
-          <path d="M148 112Q160 104 172 112" stroke="#FFFFFF" strokeWidth="3" strokeLinecap="round" />
+          <defs>
+            <radialGradient id={`hp-glow-${uid}`} cx="160" cy="94" r="78" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#F97316" stopOpacity="0.55" />
+              <stop offset="100%" stopColor="#260A04" stopOpacity="0" />
+            </radialGradient>
+          </defs>
+          <rect width="320" height="180" fill="#260A04" />
+          <circle cx="160" cy="94" r="78" fill={`url(#hp-glow-${uid})`} />
+          <ellipse cx="160" cy="144" rx="112" ry="20" fill="#140604" stroke="#EA580C" strokeWidth="2.5" />
+          <ellipse cx="160" cy="100" rx="48" ry="36" fill="#C2410C" stroke="#FEF08A" strokeWidth="3" />
+          <ellipse cx="148" cy="88" rx="18" ry="11" fill="#FB923C" fillOpacity="0.55" />
+          {/* Sizzling Fuse & Sparks */}
+          <path d="M174 66C188 46 202 42 214 50" stroke="#FDE047" strokeWidth="4.5" strokeLinecap="round" />
+          <circle cx="216" cy="50" r="10" fill="#EF4444" stroke="#FEF08A" strokeWidth="2.5" />
+          <path d="M216 32V42M232 50H222M228 38L222 44" stroke="#FEF08A" strokeWidth="2.5" strokeLinecap="round" />
+          {/* Panicked Expressive Eyes */}
+          <circle cx="144" cy="96" r="7.5" fill="#FFFFFF" />
+          <circle cx="176" cy="96" r="7.5" fill="#FFFFFF" />
+          <circle cx="145" cy="96" r="3.5" fill="#090514" />
+          <circle cx="177" cy="96" r="3.5" fill="#090514" />
+          <path d="M146 116Q160 107 174 116" stroke="#FEF08A" strokeWidth="3.5" strokeLinecap="round" />
         </svg>
       );
 
     case 'fruit-duel':
       return (
         <svg viewBox="0 0 320 180" fill="none" className={className} aria-hidden="true">
-          <rect width="320" height="180" fill="#0B2917" />
-          <path d="M116 98A46 46 0 0 1 196 58Z" fill="#EF4444" stroke="#4ADE80" strokeWidth="6" />
-          <path d="M126 122A46 46 0 0 0 206 82Z" fill="#EF4444" stroke="#4ADE80" strokeWidth="6" />
-          <line x1="68" y1="142" x2="254" y2="38" stroke="#FFFFFF" strokeWidth="6" strokeLinecap="round" />
-          <circle cx="232" cy="128" r="14" fill="#FACC15" stroke="#FFFFFF" strokeWidth="2.5" />
+          <rect width="320" height="180" fill="#0A2314" />
+          {/* Dojo wooden deck hint */}
+          <rect x="0" y="144" width="320" height="36" fill="#451A03" />
+          {/* Sliced Watermelon Halves */}
+          <g transform="translate(-8 -6)">
+            <path d="M98 98A48 48 0 0 1 186 58Z" fill="#FB7185" stroke="#22C55E" strokeWidth="7" />
+            <circle cx="130" cy="78" r="2.5" fill="#090514" />
+            <circle cx="148" cy="70" r="2.5" fill="#090514" />
+          </g>
+          <g transform="translate(8 10)">
+            <path d="M126 124A48 48 0 0 0 214 84Z" fill="#FB7185" stroke="#22C55E" strokeWidth="7" />
+            <circle cx="164" cy="112" r="2.5" fill="#090514" />
+            <circle cx="182" cy="102" r="2.5" fill="#090514" />
+          </g>
+          {/* Glossy Orange & Pineapple */}
+          <circle cx="248" cy="118" r="20" fill="#F97316" stroke="#FDE047" strokeWidth="2.5" />
+          <circle cx="242" cy="111" r="5" fill="#FFFFFF" fillOpacity="0.6" />
+          <circle cx="72" cy="54" r="14" fill="#EF4444" stroke="#FFFFFF" strokeWidth="2" />
+          {/* Glowing Katana Slash Trail */}
+          <path d="M52 146L266 30" stroke="#FFFFFF" strokeWidth="6" strokeLinecap="round" />
+          <path d="M52 146L266 30" stroke="#4ADE80" strokeWidth="12" strokeOpacity="0.35" strokeLinecap="round" />
         </svg>
       );
 
     case 'whack-a-mole':
       return (
         <svg viewBox="0 0 320 180" fill="none" className={className} aria-hidden="true">
-          <rect width="320" height="180" fill="#241509" />
-          <ellipse cx="102" cy="130" rx="46" ry="16" fill="#090514" stroke="#F59E0B" strokeWidth="3" />
-          <ellipse cx="218" cy="130" rx="46" ry="16" fill="#090514" stroke="#F59E0B" strokeWidth="3" />
-          <path d="M74 130V94C74 74 130 74 130 94V130Z" fill="#D97706" stroke="#FEF08A" strokeWidth="2.5" />
-          <circle cx="92" cy="98" r="4" fill="#090514" />
-          <circle cx="112" cy="98" r="4" fill="#090514" />
-          <ellipse cx="102" cy="108" rx="8" ry="5" fill="#FB7185" />
-          <g transform="translate(182 54) rotate(24)">
-            <rect x="-24" y="-14" width="48" height="28" rx="8" fill="#FF3B5C" stroke="#FFFFFF" strokeWidth="2.5" />
+          <defs>
+            <linearGradient id={`wam-bg-${uid}`} x1="0" y1="0" x2="0" y2="180" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#14532D" />
+              <stop offset="100%" stopColor="#1E293B" />
+            </linearGradient>
+          </defs>
+          <rect width="320" height="180" fill={`url(#wam-bg-${uid})`} />
+          <ellipse cx="160" cy="145" rx="140" ry="45" fill="#166534" />
+          {/* Burrows */}
+          <ellipse cx="96" cy="128" rx="46" ry="16" fill="#27140A" stroke="#92400E" strokeWidth="3.5" />
+          <ellipse cx="222" cy="128" rx="46" ry="16" fill="#27140A" stroke="#92400E" strokeWidth="3.5" />
+          {/* Golden Mole */}
+          <path d="M68 128V88C68 68 124 68 124 88V128Z" fill="#FACC15" stroke="#FEF08A" strokeWidth="2.5" />
+          <circle cx="86" cy="94" r="4.5" fill="#090514" />
+          <circle cx="106" cy="94" r="4.5" fill="#090514" />
+          <circle cx="84.5" cy="92.5" r="1.5" fill="#FFFFFF" />
+          <circle cx="104.5" cy="92.5" r="1.5" fill="#FFFFFF" />
+          <ellipse cx="96" cy="104" rx="8.5" ry="5.5" fill="#FB7185" />
+          {/* Helmeted Decoy Mole */}
+          <path d="M196 128V94C196 76 248 76 248 94V128Z" fill="#92400E" />
+          <path d="M192 92C192 70 252 70 252 92Z" fill="#94A3B8" stroke="#FFFFFF" strokeWidth="2" />
+          <circle cx="212" cy="102" r="3.5" fill="#090514" />
+          <circle cx="232" cy="102" r="3.5" fill="#090514" />
+          {/* Cushioned Mallet */}
+          <g transform="translate(166 50) rotate(28)">
+            <rect x="-26" y="-14" width="52" height="28" rx="9" fill="#FF3B5C" stroke="#FFFFFF" strokeWidth="2.5" />
             <rect x="-4" y="14" width="8" height="44" rx="4" fill="#FDE68A" />
           </g>
         </svg>
@@ -961,97 +1217,224 @@ export const GameIcon: React.FC<GameIconProps> = ({
     case 'mini-golf':
       return (
         <svg viewBox="0 0 320 180" fill="none" className={className} aria-hidden="true">
-          <rect width="320" height="180" fill="#082820" />
-          <path d="M44 138H198V48H276" stroke="#22C55E" strokeWidth="44" strokeLinecap="round" strokeLinejoin="round" />
-          <rect x="170" y="64" width="52" height="16" rx="4" fill="#F59E0B" stroke="#FFFFFF" strokeWidth="2" />
-          <circle cx="268" cy="48" r="10" fill="#090514" stroke="#FFFFFF" strokeWidth="2" />
-          <circle cx="62" cy="138" r="9" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2" />
+          <rect width="320" height="180" fill="#06291E" />
+          {/* Contoured Turf Course */}
+          <path d="M46 138H206V52H274" stroke="#78350F" strokeWidth="54" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M46 138H206V52H274" stroke="#16A34A" strokeWidth="44" strokeLinecap="round" strokeLinejoin="round" />
+          {/* Windmill Blade Obstacle */}
+          <g transform="translate(174 88)">
+            <circle cx="0" cy="0" r="8" fill="#F59E0B" stroke="#FFFFFF" strokeWidth="2" />
+            <rect x="-3" y="-30" width="6" height="60" rx="3" fill="#FDE047" />
+            <rect x="-30" y="-3" width="60" height="6" rx="3" fill="#FDE047" />
+          </g>
+          {/* Flag & Glowing Cup */}
+          <circle cx="268" cy="52" r="10" fill="#090514" stroke="#86EFAC" strokeWidth="2" />
+          <line x1="268" y1="52" x2="268" y2="18" stroke="#FFFFFF" strokeWidth="2.5" />
+          <polygon points="268,18 292,25 268,32" fill="#FF3B5C" />
+          {/* Golf Ball & Aim Dotted Trail */}
+          <line x1="74" y1="138" x2="146" y2="138" stroke="#FDE047" strokeWidth="2.5" strokeDasharray="5 5" />
+          <circle cx="62" cy="138" r="10" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2" />
         </svg>
       );
 
     case 'star-catcher':
       return (
         <svg viewBox="0 0 320 180" fill="none" className={className} aria-hidden="true">
-          <rect width="320" height="180" fill="#130E2F" />
+          <defs>
+            <linearGradient id={`sc-bg-${uid}`} x1="0" y1="0" x2="0" y2="180" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#0E0B26" />
+              <stop offset="100%" stopColor="#1E1B4B" />
+            </linearGradient>
+          </defs>
+          <rect width="320" height="180" fill={`url(#sc-bg-${uid})`} />
+          {/* Shooting Star Trail */}
+          <path d="M58 24L96 58" stroke="#FDE047" strokeWidth="4" strokeOpacity="0.45" strokeLinecap="round" />
           <path d="M96 38L102 52L116 54L106 64L108 78L96 71L84 78L86 64L76 54L90 52L96 38Z" fill="#FACC15" stroke="#FFFFFF" strokeWidth="1.8" />
+          {/* Radiant Comet */}
+          <path d="M248 34L214 68" stroke="#38BDF8" strokeWidth="4" strokeOpacity="0.45" strokeLinecap="round" />
           <path d="M214 52L220 66L234 68L224 78L226 92L214 85L202 92L204 78L194 68L208 66L214 52Z" fill="#38BDF8" stroke="#FFFFFF" strokeWidth="1.8" />
-          <path d="M118 128H202L190 156H130L118 128Z" fill="#FF3B5C" stroke="#FFFFFF" strokeWidth="3" />
+          {/* Shaded Star Basket Vessel */}
+          <path d="M114 126H206L192 158H128L114 126Z" fill="#FF3B5C" stroke="#FFFFFF" strokeWidth="3" />
+          <ellipse cx="160" cy="126" rx="46" ry="7" fill="#FDE047" fillOpacity="0.45" />
         </svg>
       );
 
     case 'frogs-fight':
       return (
         <svg viewBox="0 0 320 180" fill="none" className={className} aria-hidden="true">
-          <rect width="320" height="180" fill="#082E22" />
-          <circle cx="94" cy="102" r="44" fill="#16A34A" stroke="#86EFAC" strokeWidth="3" />
-          <circle cx="226" cy="102" r="44" fill="#16A34A" stroke="#86EFAC" strokeWidth="3" />
+          <rect width="320" height="180" fill="#062922" />
+          {/* Water Ripples */}
+          <circle cx="94" cy="104" r="52" stroke="#2DD4BF" strokeOpacity="0.25" strokeWidth="2" />
+          <circle cx="226" cy="104" r="52" stroke="#2DD4BF" strokeOpacity="0.25" strokeWidth="2" />
+          {/* Lily Pads */}
+          <path d="M94 104L132 82A44 44 0 1 1 124 72Z" fill="#16A34A" stroke="#86EFAC" strokeWidth="3" />
+          <path d="M226 104L188 82A44 44 0 1 0 196 72Z" fill="#16A34A" stroke="#86EFAC" strokeWidth="3" />
+          {/* Expressive Frogs */}
           <circle cx="94" cy="96" r="22" fill="#4ADE80" stroke="#FFFFFF" strokeWidth="2.5" />
+          <circle cx="84" cy="76" r="7" fill="#FFFFFF" />
+          <circle cx="104" cy="76" r="7" fill="#FFFFFF" />
+          <circle cx="85" cy="76" r="3" fill="#090514" />
+          <circle cx="105" cy="76" r="3" fill="#090514" />
           <circle cx="226" cy="96" r="22" fill="#2D8CFF" stroke="#FFFFFF" strokeWidth="2.5" />
-          <line x1="116" y1="96" x2="202" y2="96" stroke="#FB7185" strokeWidth="6" strokeLinecap="round" />
-          <circle cx="160" cy="60" r="6" fill="#FACC15" />
+          <circle cx="216" cy="76" r="7" fill="#FFFFFF" />
+          <circle cx="236" cy="76" r="7" fill="#FFFFFF" />
+          <circle cx="215" cy="76" r="3" fill="#090514" />
+          <circle cx="235" cy="76" r="3" fill="#090514" />
+          {/* Elastic Tongue + Golden Fly */}
+          <path d="M114 96Q160 80 160 62" stroke="#FB7185" strokeWidth="5.5" strokeLinecap="round" fill="none" />
+          <ellipse cx="160" cy="58" rx="7" ry="5" fill="#FACC15" stroke="#FFFFFF" strokeWidth="1.5" />
         </svg>
       );
 
     case 'chess':
       return (
         <svg viewBox="0 0 320 180" fill="none" className={className} aria-hidden="true">
-          <rect width="320" height="180" fill="#141428" />
+          <defs>
+            <linearGradient id={`ch-bg-${uid}`} x1="0" y1="0" x2="320" y2="180" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#1B1329" />
+              <stop offset="100%" stopColor="#0E172A" />
+            </linearGradient>
+            <linearGradient id={`ch-gold-${uid}`} x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#FEF08A" />
+              <stop offset="55%" stopColor="#F59E0B" />
+              <stop offset="100%" stopColor="#92400E" />
+            </linearGradient>
+            <linearGradient id={`ch-ivory-${uid}`} x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#FFFFFF" />
+              <stop offset="100%" stopColor="#CBD5E1" />
+            </linearGradient>
+          </defs>
+          <rect width="320" height="180" fill={`url(#ch-bg-${uid})`} />
+          {/* Mahogany Board Frame */}
+          <rect x="64" y="12" width="192" height="156" rx="10" fill="#451A03" stroke="#D97706" strokeWidth="2.5" />
           {[0, 1, 2, 3].map((r) =>
             [0, 1, 2, 3].map((c) => (
               <rect
                 key={`${r}-${c}`}
-                x={88 + c * 36}
-                y={18 + r * 36}
-                width="36"
-                height="36"
-                fill={(r + c) % 2 === 0 ? '#E2E8F0' : '#334155'}
+                x={76 + c * 42}
+                y={20 + r * 35}
+                width="42"
+                height="35"
+                fill={(r + c) % 2 === 0 ? '#F5E6C8' : '#5C3A21'}
               />
             ))
           )}
-          <path d="M142 128H178L170 76H150L142 128Z" fill="#FACC15" stroke="#090514" strokeWidth="2.5" />
-          <circle cx="160" cy="62" r="14" fill="#FACC15" stroke="#090514" strokeWidth="2.5" />
-          <path d="M160 38V50M154 44H166" stroke="#FFFFFF" strokeWidth="3" strokeLinecap="round" />
+          {/* Legal Move Emerald Glow */}
+          <circle cx="139" cy="72" r="9" fill="#22C55E" fillOpacity="0.85" stroke="#DCFCE7" strokeWidth="2" />
+          {/* Sculpted Ivory Knight Left */}
+          <path
+            d="M84 142H116L113 130H87L84 142Z M90 130C90 112 95 96 108 86L102 74L114 70C120 78 122 88 116 98C110 108 112 120 112 130H90Z"
+            fill={`url(#ch-ivory-${uid})`}
+            stroke="#1E293B"
+            strokeWidth="2"
+            strokeLinejoin="round"
+          />
+          {/* Sculpted Golden King Center-Right */}
+          <ellipse cx="181" cy="144" rx="22" ry="5" fill="#090514" fillOpacity="0.45" />
+          <path d="M161 142H201L195 128H167L161 142Z" fill={`url(#ch-gold-${uid})`} stroke="#451A03" strokeWidth="2" />
+          <path d="M168 128C171 108 172 90 165 76H197C190 90 191 108 194 128H168Z" fill={`url(#ch-gold-${uid})`} stroke="#451A03" strokeWidth="2" />
+          <path d="M164 76L173 60L181 70L189 60L198 76H164Z" fill={`url(#ch-gold-${uid})`} stroke="#451A03" strokeWidth="2" strokeLinejoin="round" />
+          <path d="M181 42V58M175 49H187" stroke="#FEF08A" strokeWidth="3.5" strokeLinecap="round" />
         </svg>
       );
 
     case 'money-grabber':
       return (
         <svg viewBox="0 0 320 180" fill="none" className={className} aria-hidden="true">
-          <rect width="320" height="180" fill="#291D08" />
-          <path d="M120 72C102 92 98 136 120 148H200C222 136 218 92 200 72L184 52H136L120 72Z" fill="#D97706" stroke="#FEF08A" strokeWidth="3" />
-          <text x="160" y="124" textAnchor="middle" fill="#FEF08A" fontSize="42" fontWeight="900">$</text>
-          <circle cx="72" cy="60" r="15" fill="#FACC15" stroke="#FFFFFF" strokeWidth="2" />
-          <circle cx="248" cy="68" r="15" fill="#FACC15" stroke="#FFFFFF" strokeWidth="2" />
-          <circle cx="92" cy="118" r="12" fill="#FACC15" stroke="#FFFFFF" strokeWidth="2" />
-          <circle cx="234" cy="124" r="12" fill="#FACC15" stroke="#FFFFFF" strokeWidth="2" />
+          <defs>
+            <radialGradient id={`mg-bg-${uid}`} cx="50%" cy="35%" r="70%">
+              <stop offset="0%" stopColor="#143D32" />
+              <stop offset="100%" stopColor="#091518" />
+            </radialGradient>
+            <linearGradient id={`mg-sack-${uid}`} x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#FDE047" />
+              <stop offset="60%" stopColor="#D97706" />
+              <stop offset="100%" stopColor="#78350F" />
+            </linearGradient>
+          </defs>
+          <rect width="320" height="180" fill={`url(#mg-bg-${uid})`} />
+          {/* Steel Vault Gear Door */}
+          <circle cx="160" cy="86" r="68" fill="#1E293B" stroke="#64748B" strokeWidth="5" />
+          <circle cx="160" cy="86" r="52" fill="#0F172A" stroke="#94A3B8" strokeWidth="2" strokeDasharray="8 6" />
+          {/* Shaded Loot Sack */}
+          <ellipse cx="160" cy="150" rx="48" ry="8" fill="#000000" fillOpacity="0.45" />
+          <path
+            d="M118 78C98 100 96 138 118 148H202C224 138 222 100 202 78L182 58H138L118 78Z"
+            fill={`url(#mg-sack-${uid})`}
+            stroke="#FEF9C3"
+            strokeWidth="2.8"
+          />
+          <rect x="136" y="54" width="48" height="9" rx="4.5" fill="#DC2626" stroke="#FFFFFF" strokeWidth="1.5" />
+          <text x="160" y="128" textAnchor="middle" fill="#FEF9C3" fontSize="40" fontWeight="900">$</text>
+          {/* Floating Diamonds & Coins */}
+          <polygon points="62,56 76,44 90,56 76,74" fill="#38BDF8" stroke="#E0F2FE" strokeWidth="2" />
+          <polygon points="242,48 256,36 270,48 256,66" fill="#38BDF8" stroke="#E0F2FE" strokeWidth="2" />
+          <circle cx="76" cy="118" r="14" fill="#FACC15" stroke="#FEF9C3" strokeWidth="2.5" />
+          <circle cx="246" cy="116" r="15" fill="#FACC15" stroke="#FEF9C3" strokeWidth="2.5" />
         </svg>
       );
 
     case 'brainrot-stack':
       return (
         <svg viewBox="0 0 320 180" fill="none" className={className} aria-hidden="true">
-          <rect width="320" height="180" fill="#2A0F28" />
-          <rect x="116" y="122" width="88" height="34" rx="10" fill="#2D8CFF" stroke="#FFFFFF" strokeWidth="2.5" />
-          <rect x="122" y="84" width="76" height="34" rx="10" fill="#22C55E" stroke="#FFFFFF" strokeWidth="2.5" />
-          <rect x="128" y="46" width="64" height="34" rx="10" fill="#F472B6" stroke="#FFFFFF" strokeWidth="2.5" />
-          <circle cx="148" cy="62" r="4" fill="#FFFFFF" />
-          <circle cx="172" cy="62" r="4" fill="#FFFFFF" />
-          <path d="M150 72Q160 77 170 72" stroke="#090514" strokeWidth="3" strokeLinecap="round" />
-          <path d="M138 100H182" stroke="#090514" strokeWidth="3" strokeLinecap="round" />
-          <path d="M56 32L70 46M264 32L250 46" stroke="#FACC15" strokeWidth="4" strokeLinecap="round" />
+          <defs>
+            <linearGradient id={`br-bg-${uid}`} x1="0" y1="0" x2="0" y2="180" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#3B0764" />
+              <stop offset="100%" stopColor="#1E1B4B" />
+            </linearGradient>
+          </defs>
+          <rect width="320" height="180" fill={`url(#br-bg-${uid})`} />
+          {/* Laser Bonus Gate */}
+          <line x1="20" y1="62" x2="300" y2="62" stroke="#FACC15" strokeWidth="2.5" strokeDasharray="7 5" />
+          <circle cx="24" cy="62" r="6" fill="#FDE047" />
+          <circle cx="296" cy="62" r="6" fill="#FDE047" />
+          {/* Base Capybara Cube */}
+          <rect x="108" y="122" width="104" height="38" rx="14" fill="#2D8CFF" stroke="#FFFFFF" strokeWidth="2.5" />
+          <circle cx="138" cy="140" r="6" fill="#FFFFFF" />
+          <circle cx="182" cy="140" r="6" fill="#FFFFFF" />
+          <circle cx="139" cy="140" r="3" fill="#090514" />
+          <circle cx="181" cy="140" r="3" fill="#090514" />
+          <path d="M150 148Q160 155 170 148" stroke="#090514" strokeWidth="3" strokeLinecap="round" />
+          {/* Middle Frog-Duck */}
+          <rect x="118" y="82" width="84" height="36" rx="13" fill="#22C55E" stroke="#FFFFFF" strokeWidth="2.5" />
+          <circle cx="142" cy="96" r="7" fill="#FFFFFF" />
+          <circle cx="178" cy="96" r="7" fill="#FFFFFF" />
+          <circle cx="144" cy="95" r="3.2" fill="#090514" />
+          <circle cx="176" cy="95" r="3.2" fill="#090514" />
+          <ellipse cx="160" cy="107" rx="12" ry="5" fill="#FACC15" />
+          {/* Top Googly Meme Cat */}
+          <polygon points="134,46 142,26 152,44" fill="#F472B6" stroke="#FFFFFF" strokeWidth="2" />
+          <polygon points="186,46 178,26 168,44" fill="#F472B6" stroke="#FFFFFF" strokeWidth="2" />
+          <rect x="128" y="42" width="64" height="36" rx="13" fill="#F472B6" stroke="#FFFFFF" strokeWidth="2.5" />
+          <circle cx="146" cy="57" r="7" fill="#FFFFFF" />
+          <circle cx="174" cy="57" r="7" fill="#FFFFFF" />
+          <circle cx="144" cy="58" r="3.2" fill="#090514" />
+          <circle cx="176" cy="56" r="3.2" fill="#090514" />
+          <path d="M150 67Q160 73 170 67" stroke="#090514" strokeWidth="2.8" strokeLinecap="round" />
         </svg>
       );
 
     case 'explosive-festival':
       return (
         <svg viewBox="0 0 320 180" fill="none" className={className} aria-hidden="true">
-          <rect width="320" height="180" fill="#2B0E18" />
-          <circle cx="96" cy="70" r="36" fill="#FACC15" fillOpacity="0.2" />
-          <circle cx="222" cy="64" r="30" fill="#38BDF8" fillOpacity="0.2" />
-          <path d="M96 34V106M60 70H132M72 46L120 94M120 46L72 94" stroke="#FACC15" strokeWidth="3.5" strokeLinecap="round" />
-          <path d="M222 36V92M194 64H250M202 44L242 84M242 44L202 84" stroke="#38BDF8" strokeWidth="3" strokeLinecap="round" />
-          <path d="M144 102L160 66L176 102V148H144V102Z" fill="#FF3B5C" stroke="#FFFFFF" strokeWidth="2.5" />
-          <path d="M152 148L160 170L168 148" fill="#FACC15" />
+          <defs>
+            <linearGradient id={`ef-bg-${uid}`} x1="0" y1="0" x2="0" y2="180" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#1B0A28" />
+              <stop offset="100%" stopColor="#3B0D24" />
+            </linearGradient>
+          </defs>
+          <rect width="320" height="180" fill={`url(#ef-bg-${uid})`} />
+          {/* Neon Starbursts */}
+          <circle cx="88" cy="64" r="38" fill="#FACC15" fillOpacity="0.18" />
+          <circle cx="232" cy="58" r="34" fill="#38BDF8" fillOpacity="0.2" />
+          <path d="M88 26V102M50 64H126M62 38L114 90M114 38L62 90" stroke="#FDE047" strokeWidth="3.5" strokeLinecap="round" />
+          <path d="M232 24V92M198 58H266M208 34L256 82M256 34L208 82" stroke="#38BDF8" strokeWidth="3" strokeLinecap="round" />
+          {/* Glowing Festival Lantern */}
+          <ellipse cx="160" cy="108" rx="28" ry="34" fill="#FF3B5C" stroke="#FEF08A" strokeWidth="2.8" />
+          <ellipse cx="160" cy="108" rx="14" ry="32" fill="none" stroke="#FCA5A5" strokeWidth="1.6" />
+          <rect x="148" y="70" width="24" height="7" rx="3" fill="#FACC15" />
+          <rect x="148" y="140" width="24" height="7" rx="3" fill="#FACC15" />
+          <path d="M160 147V168M154 147L151 164M166 147L169 164" stroke="#FACC15" strokeWidth="2.5" strokeLinecap="round" />
         </svg>
       );
 

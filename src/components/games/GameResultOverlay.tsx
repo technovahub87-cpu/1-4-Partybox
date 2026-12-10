@@ -97,6 +97,18 @@ export const GameResultOverlay: React.FC<GameResultOverlayProps> = ({
               ? `Final standings across ${partyRun.totalRounds} party games`
               : result.subline}
           </p>
+          {!isPartyFinal && result.highlights && result.highlights.length > 0 && (
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5">
+              {result.highlights.map((item) => (
+                <span
+                  key={item}
+                  className="rounded-lg border border-amber-500/35 bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-950"
+                >
+                  {item}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* 2 vs 2 Team Clash Banner */}
@@ -222,7 +234,7 @@ export const GameResultOverlay: React.FC<GameResultOverlayProps> = ({
               className="btn-play-metallic inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl px-4 py-2.5 font-display text-sm cursor-pointer"
             >
               <RotateCcw className="h-4 w-4" aria-hidden="true" />
-              <span>Play Again</span>
+              <span>Rematch</span>
             </button>
           ) : (
             <button

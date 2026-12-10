@@ -26,6 +26,7 @@ import {
 import { GameIcon } from './GameIcons';
 import { PartyBoxLogo } from './PartyBoxLogo';
 import { CornerControlsDeck } from './CornerControlsDeck';
+import { PlayerAvatarDock } from './PlayerAvatarDock';
 import { soundEngine } from '../utils/sound';
 
 interface GameLobbyScreenProps {
@@ -40,6 +41,7 @@ interface GameLobbyScreenProps {
   onStartPartyRun: () => void;
   onInspectGame: (id: GameId) => void;
   onToggleBookmark: (id: GameId) => void;
+  onResetLobbyScores: () => void;
 }
 
 const CATEGORIES: GameCategory[] = ['All', 'Arena', 'Action', 'Sports', 'Puzzle'];
@@ -69,6 +71,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
   onStartPartyRun,
   onInspectGame,
   onToggleBookmark,
+  onResetLobbyScores,
 }) => {
   const [category, setCategory] = useState<GameCategory>('All');
   const [comingSoonToast, setComingSoonToast] = useState<PartyGame | null>(null);
@@ -173,9 +176,9 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
   const modeBadgeLabel = getModeLabel(selectedMode, selectedPlayers);
 
   return (
-    <div className="animate-screen-enter relative z-10 flex min-h-[100dvh] w-full flex-col text-[#141824]">
-      {/* Compact Sticky Header */}
-      <header className="sticky top-0 z-20 border-b border-stone-900/12 bg-[#FAF7F0]/92 shadow-[0_4px_18px_rgba(20,24,36,0.06)] backdrop-blur-md">
+    <div className="relative z-10 flex h-[100dvh] w-full flex-col overflow-hidden text-[#141824]">
+      {/* Compact Pinned Header */}
+      <header className="relative z-20 shrink-0 border-b border-stone-900/12 bg-[#FAF7F0]/92 shadow-[0_4px_18px_rgba(20,24,36,0.06)] backdrop-blur-md">
         <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-2 sm:gap-3 px-3 py-2.5 sm:px-6">
           <div className="flex items-center gap-2 min-w-0">
             <button
@@ -274,7 +277,8 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
       </header>
 
       {/* Scrollable Game Lobby Content */}
-      <main className="arcade-scroll mx-auto w-full max-w-5xl flex-1 px-3 py-5 sm:px-6 sm:py-7">
+      <main className="arcade-scroll w-full flex-1 overflow-y-auto">
+        <div className="animate-screen-enter mx-auto w-full max-w-5xl px-3 py-5 sm:px-6 sm:py-7">
         <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
           <div>
             <h1 className="font-display text-2xl sm:text-3xl md:text-4xl font-extrabold tracking-tight text-[#141824]">
@@ -362,7 +366,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
         {/* Strict 2-Column Side-by-Side Game Grid */}
         <section
           aria-label="Party games 2-column grid"
-          className="mt-5 grid grid-cols-2 gap-3 sm:gap-5 pb-20"
+          className="mt-5 grid grid-cols-2 gap-3 sm:gap-5 pb-28 sm:pb-32"
         >
           {visibleGames.map((game) => {
             const isHighlighted = rouletteActiveId === game.id;
@@ -481,14 +485,22 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
             </button>
           </div>
         </section>
+        </div>
       </main>
+
+      {/* Pinned Fixed Bottom Player Avatar Score Dock */}
+      <PlayerAvatarDock
+        selectedMode={selectedMode}
+        lobbyScores={stats.lobbyScores}
+        onResetScores={onResetLobbyScores}
+      />
 
       {/* Non-Blocking Coming Soon Toast */}
       {comingSoonToast && (
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-4 left-1/2 z-40 w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2"
+          className="fixed bottom-28 left-1/2 z-50 w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2"
         >
           <div
             style={{ borderColor: comingSoonToast.accentHex }}
