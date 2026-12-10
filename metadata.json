@@ -1,0 +1,8 @@
+{
+  "name": "Remix Party Box 1-4",
+  "description": "A 1-2-3-4 player local multiplayer party game hub with custom arcade visuals, Web Audio SFX, and responsive desktop, tablet, and mobile controls.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

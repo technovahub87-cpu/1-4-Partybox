@@ -1,0 +1,1007 @@
+export type PlayerCount = 1 | 2 | 3 | 4;
+
+export type GameModeId = '1p' | '2p' | '3p' | '4p' | '2v2' | 'party';
+
+export type GameCategory = 'All' | 'Arena' | 'Action' | 'Sports' | 'Puzzle';
+
+export type CornerPosition = 'top-left' | 'bottom-left' | 'top-right' | 'bottom-right';
+
+export interface PlayerSlot {
+  id: 1 | 2 | 3 | 4;
+  label: string;
+  colorName: string;
+  hex: string;
+  glowRgba: string;
+  metallicGradient: string;
+  metallicRim: string;
+  bgClass: string;
+  borderClass: string;
+  textClass: string;
+  desktopKeys: string;
+  triggerKeys: string[];
+  touchZone: string;
+  cornerPosition: CornerPosition;
+}
+
+export const PLAYER_SLOTS: PlayerSlot[] = [
+  {
+    id: 1,
+    label: 'P1',
+    colorName: 'Red',
+    hex: '#FF3B5C',
+    glowRgba: 'rgba(255, 59, 92, 0.48)',
+    metallicGradient: 'linear-gradient(145deg, #ff5c7c, #d91b42 55%, #7a0820)',
+    metallicRim: 'rgba(255, 255, 255, 0.45)',
+    bgClass: 'bg-[#FF3B5C]',
+    borderClass: 'border-[#FF3B5C]/50',
+    textClass: 'text-[#FF6B84]',
+    desktopKeys: 'W A S D + Space',
+    triggerKeys: ['w', 'a', 's', 'd', ' '],
+    touchZone: 'Bottom-Left',
+    cornerPosition: 'bottom-left',
+  },
+  {
+    id: 2,
+    label: 'P2',
+    colorName: 'Blue',
+    hex: '#2D8CFF',
+    glowRgba: 'rgba(45, 140, 255, 0.48)',
+    metallicGradient: 'linear-gradient(145deg, #5caeff, #1967e6 55%, #092d73)',
+    metallicRim: 'rgba(255, 255, 255, 0.45)',
+    bgClass: 'bg-[#2D8CFF]',
+    borderClass: 'border-[#2D8CFF]/50',
+    textClass: 'text-[#60A5FA]',
+    desktopKeys: 'Arrow Keys + Enter',
+    triggerKeys: ['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'enter'],
+    touchZone: 'Bottom-Right',
+    cornerPosition: 'bottom-right',
+  },
+  {
+    id: 3,
+    label: 'P3',
+    colorName: 'Green',
+    hex: '#22C55E',
+    glowRgba: 'rgba(34, 197, 94, 0.48)',
+    metallicGradient: 'linear-gradient(145deg, #4dff9b, #00b85c 55%, #00592c)',
+    metallicRim: 'rgba(255, 255, 255, 0.45)',
+    bgClass: 'bg-[#22C55E]',
+    borderClass: 'border-[#22C55E]/50',
+    textClass: 'text-[#4ADE80]',
+    desktopKeys: 'I J K L + U',
+    triggerKeys: ['i', 'j', 'k', 'l', 'u'],
+    touchZone: 'Top-Left',
+    cornerPosition: 'top-left',
+  },
+  {
+    id: 4,
+    label: 'P4',
+    colorName: 'Yellow',
+    hex: '#FACC15',
+    glowRgba: 'rgba(250, 204, 21, 0.48)',
+    metallicGradient: 'linear-gradient(145deg, #ffe359, #e09f00 55%, #734b00)',
+    metallicRim: 'rgba(255, 255, 255, 0.45)',
+    bgClass: 'bg-[#FACC15]',
+    borderClass: 'border-[#FACC15]/50',
+    textClass: 'text-[#FDE047]',
+    desktopKeys: 'T F G H + R',
+    triggerKeys: ['t', 'f', 'g', 'h', 'r'],
+    touchZone: 'Top-Right',
+    cornerPosition: 'top-right',
+  },
+];
+
+export type GameId =
+  | 'spinner-war'
+  | 'paint-fight'
+  | 'tug-of-war'
+  | 'happy-hippos'
+  | 'knife-hit'
+  | 'tank-battle'
+  | 'car-racing'
+  | 'snakes-arena'
+  | 'air-hockey'
+  | 'archery-targets'
+  | 'soccer-penalty'
+  | 'memory-match'
+  | '5-fruits'
+  | 'reflex-race'
+  | 'farkle'
+  | 'triple'
+  | 'guess-the-person'
+  | 'guess-the-animal'
+  | 'golf'
+  | 'throw'
+  | 'oops'
+  | 'find-match'
+  | 'crash-it'
+  | 'pizza-memory'
+  | 'cup-pong'
+  | 'wheelie'
+  | 'animal-stack'
+  | 'basketball-hoops'
+  | 'gravity-run'
+  | 'sea-battle'
+  | 'darts'
+  | 'wrestle'
+  | 'broken-tiles'
+  | 'ludo'
+  | 'pool'
+  | 'tic-tac-toe'
+  | 'traffic-jam'
+  | 'dots-and-boxes'
+  | 'hot-potato'
+  | 'fruit-duel'
+  | 'whack-a-mole'
+  | 'mini-golf'
+  | 'star-catcher'
+  | 'frogs-fight'
+  | 'chess'
+  | 'money-grabber'
+  | 'brainrot-stack'
+  | 'explosive-festival'
+  | 'piranha-rush'
+  | 'frozen-beaks'
+  | 'yazy'
+  | 'light-fingers'
+  | 'happy-birds'
+  | 'rat-race'
+  | 'math-quiz';
+
+export interface PartyGame {
+  id: GameId;
+  title: string;
+  category: Exclude<GameCategory, 'All'>;
+  vibe: string;
+  status: 'playable' | 'coming_soon';
+  tagline: string;
+  description: string;
+  minPlayers: number;
+  maxPlayers: number;
+  accentHex: string;
+  cardBgHex: string;
+  controlsSummary: string;
+}
+
+export const GAMES_CATALOG: PartyGame[] = [
+  // === 28 PLAYABLE GAMES ===
+  {
+    id: 'spinner-war',
+    title: 'Spinner War',
+    category: 'Arena',
+    vibe: 'Arena Clash',
+    status: 'playable',
+    tagline: 'Knock rival tops off the volcanic stadium rim',
+    description:
+      'Charge your combat spinner, grab Turbo & Giant power cores, and send opponents flying out of the shrinking arena ring.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#FF3B5C',
+    cardBgHex: '#250D1C',
+    controlsSummary: 'Tap/Hold corner or Space to Spin Dash · Directional keys steer',
+  },
+  {
+    id: 'paint-fight',
+    title: 'Paint Fight',
+    category: 'Action',
+    vibe: 'Splash Chaos',
+    status: 'playable',
+    tagline: 'Cover the most arena turf in your player color',
+    description:
+      'Race across the grid laying wide paint trails and triggering splash bursts before the 30-second timer hits zero.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#38BDF8',
+    cardBgHex: '#0F2233',
+    controlsSummary: 'Drag corner pad or steer keys · Tap/Action key for Splash Burst',
+  },
+  {
+    id: 'tug-of-war',
+    title: 'Tug of War',
+    category: 'Action',
+    vibe: 'Fast Tap',
+    status: 'playable',
+    tagline: 'Rhythmic tap battle across the lava chasm',
+    description:
+      'Mash fast and catch Power Surges to drag rival teams past the glowing center line into the chasm.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#FB923C',
+    cardBgHex: '#26140D',
+    controlsSummary: 'Rapidly tap your corner or mash your action key',
+  },
+  {
+    id: 'happy-hippos',
+    title: 'Happy Hippos',
+    category: 'Action',
+    vibe: 'Button Mash',
+    status: 'playable',
+    tagline: 'Chomp golden star orbs & dodge red bombs',
+    description:
+      'Lunge into the center lagoon with snappy jaw bursts, snagging sparkling pearls and golden stars while dodging bombs.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#2DD4BF',
+    cardBgHex: '#0B2526',
+    controlsSummary: 'Tap corner or press action key to lunge and chomp',
+  },
+  {
+    id: 'knife-hit',
+    title: 'Knife Hit',
+    category: 'Action',
+    vibe: 'Aim & Reflex',
+    status: 'playable',
+    tagline: 'Pin steel blades into a spinning timber target',
+    description:
+      'Launch gleaming knives from your corner into a rotating wood-grain log. Slice bonus fruits & gems, and avoid clanging into rival blades!',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#FBBF24',
+    cardBgHex: '#26180B',
+    controlsSummary: 'Tap corner or press action key to throw knife',
+  },
+  {
+    id: 'tank-battle',
+    title: 'Tank Battle',
+    category: 'Arena',
+    vibe: 'Ricochet Duel',
+    status: 'playable',
+    tagline: 'Bounce shells through armored bunker barricades',
+    description:
+      'Drive armored treaded tanks, aim your rotating turret, and ricochet glowing shells off reinforced arena barriers.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#F59E0B',
+    cardBgHex: '#1F1B12',
+    controlsSummary: 'Drag corner / steer keys · Tap FIRE or action key to shoot',
+  },
+  {
+    id: 'car-racing',
+    title: 'Car Racing',
+    category: 'Sports',
+    vibe: 'Turbo Drift',
+    status: 'playable',
+    tagline: 'Top-down sunset drift across tight apex kerbs',
+    description:
+      'Carve corners over red-and-white kerbs, hit neon boost pads, lay skid marks, and cross the checkered line first over 3 laps.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#F43F5E',
+    cardBgHex: '#280E1E',
+    controlsSummary: 'Steer Left/Right in corner or keys · Action key for Turbo Boost',
+  },
+  {
+    id: 'snakes-arena',
+    title: 'Snakes Arena',
+    category: 'Arena',
+    vibe: 'Survival Grid',
+    status: 'playable',
+    tagline: 'Grow long, eat glowing fruit, trap rivals',
+    description:
+      'Steer glossy segmented serpents across the jungle stone floor, snatch juicy fruits & starberries, and cut off opponents.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#4ADE80',
+    cardBgHex: '#0B2418',
+    controlsSummary: 'Corner stick / directional keys + Boost button',
+  },
+  {
+    id: 'air-hockey',
+    title: 'Air Hockey',
+    category: 'Sports',
+    vibe: 'Electric Ice',
+    status: 'playable',
+    tagline: 'High-speed puck rebounds & glowing crease blasts',
+    description:
+      'Defend your glowing goal crease with beveled 3D mallets and slam ricochet shots across an electric ice rink.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#22D3EE',
+    cardBgHex: '#072235',
+    controlsSummary: 'Drag circular corner pad or directional keys + Dash',
+  },
+  {
+    id: 'archery-targets',
+    title: 'Archery',
+    category: 'Sports',
+    vibe: 'Sunlit Range',
+    status: 'playable',
+    tagline: 'Draw recurve bows, read crosswinds & hit bullseyes',
+    description:
+      'Pull back taut bowstrings and loose feathered arrows onto moving straw targets and golden bonus apples.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#38BDF8',
+    cardBgHex: '#0D2438',
+    controlsSummary: 'Hold circular corner button or action key to draw & release',
+  },
+  {
+    id: 'soccer-penalty',
+    title: 'Soccer Penalty',
+    category: 'Sports',
+    vibe: 'Stadium Turf',
+    status: 'playable',
+    tagline: 'Curve top-corner strikes past the diving keeper',
+    description:
+      'Time your aiming sweep on floodlit stadium turf, curve shots around the diving goalkeeper, and ripple the net!',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#22C55E',
+    cardBgHex: '#0A2918',
+    controlsSummary: 'Hold to lock shot aim & power, release to kick · Defenders dive keeper',
+  },
+  {
+    id: 'memory-match',
+    title: 'Memory',
+    category: 'Puzzle',
+    vibe: 'Crystal Flip',
+    status: 'playable',
+    tagline: 'Flip faceted crystal tiles & chain gem matches',
+    description:
+      'Uncover glowing jewel pairs across a 3D-flipping crystal board faster than rival players or smart AI.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#E879F9',
+    cardBgHex: '#25103B',
+    controlsSummary: 'Tap cards directly or use corner pad + keys to flip pairs',
+  },
+
+  {
+    id: '5-fruits',
+    title: '5 Fruits',
+    category: 'Puzzle',
+    vibe: 'Orchard Blitz',
+    status: 'playable',
+    tagline: 'Slice spinning 3D fruits & build 5-fruit smoothie combos',
+    description: 'Aim across the spinning orchard platter, dodge spiky bombs, and collect 5 distinct fruits for massive bonuses.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#FB7185',
+    cardBgHex: '#28101C',
+    controlsSummary: 'Drag corner pad or A/D to aim · Tap / Space to slice fruits',
+  },
+  {
+    id: 'reflex-race',
+    title: 'Reflex Race',
+    category: 'Sports',
+    vibe: 'Split-Second',
+    status: 'playable',
+    tagline: 'React to the green light & surge your aero-sprinter!',
+    description: 'Hold steady at the starting gantry—fire on the emerald GO flash without jumping the gun!',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#38BDF8',
+    cardBgHex: '#0E1F36',
+    controlsSummary: 'Wait for GREEN light, then tap corner / Space rapidly to surge',
+  },
+  {
+    id: 'farkle',
+    title: 'Farkle',
+    category: 'Puzzle',
+    vibe: 'Dice Risk',
+    status: 'playable',
+    tagline: 'Push your luck rolling six 3D-beveled arcade dice',
+    description: 'Lock scoring 1s, 5s, triples & straights to bank big points before rolling a Farkle bust.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#FACC15',
+    cardBgHex: '#241B0B',
+    controlsSummary: 'Tap dice to lock combos · Roll again or Bank Points before busting',
+  },
+  {
+    id: 'triple',
+    title: 'Triple',
+    category: 'Puzzle',
+    vibe: 'Relic Blitz',
+    status: 'playable',
+    tagline: 'Claim sets of three glowing relics faster than rivals',
+    description: 'Race across a faceted obsidian jewel board to lock matching relic triples before the 45s clock runs out.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#C084FC',
+    cardBgHex: '#1F1033',
+    controlsSummary: 'Tap tiles or drag corner cursor + press to claim 3 matching relics',
+  },
+
+  {
+    id: 'guess-the-person',
+    title: 'Guess The Person',
+    category: 'Puzzle',
+    vibe: 'Clue Hunt',
+    status: 'playable',
+    tagline: 'Buzz in first & pinpoint the mystery suspect portrait',
+    description: 'Read progressive dossier clues and tap the matching illustrated character card faster than rivals.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#F472B6',
+    cardBgHex: '#2A1026',
+    controlsSummary: 'Press corner buzzer or Space/Enter, then pick the matching suspect card',
+  },
+  {
+    id: 'guess-the-animal',
+    title: 'Guess The Animal',
+    category: 'Puzzle',
+    vibe: 'Safari Trivia',
+    status: 'playable',
+    tagline: 'Reveal hidden wildlife behind peeling canopy tiles',
+    description: 'Watch habitat clues & tiles uncover bit by bit, buzz in early, and claim the matching animal card.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#4ADE80',
+    cardBgHex: '#0D2618',
+    controlsSummary: 'Buzz in with corner pad / Space, then pick the matching wildlife card',
+  },
+  {
+    id: 'golf',
+    title: 'Golf',
+    category: 'Sports',
+    vibe: 'Precision Shot',
+    status: 'playable',
+    tagline: 'Bank off walls, dodge bunkers & sink 3 scenic holes',
+    description: 'Steer your putt angle and charge power across fairways, water lagoons, and wind-swept greens.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#22C55E',
+    cardBgHex: '#0A2516',
+    controlsSummary: 'Drag corner pad or canvas ball to aim & release to putt',
+  },
+  {
+    id: 'throw',
+    title: 'Throw',
+    category: 'Action',
+    vibe: 'Target Toss',
+    status: 'playable',
+    tagline: 'Hurl spinning aero-discs onto moving bullseye targets',
+    description: 'Time your charge & aim angle across moving target rails for +7 golden rings while dodging decoys.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#FB923C',
+    cardBgHex: '#26140A',
+    controlsSummary: 'Drag pad to steer aim, hold & release to throw spinning discs',
+  },
+
+  {
+    id: 'oops',
+    title: 'Oops',
+    category: 'Action',
+    vibe: 'Trap Dodge',
+    status: 'playable',
+    tagline: 'Survive collapsing terrazzo plates & grab golden crowns',
+    description: 'Leap across crumbling sky tiles, grab golden crowns, and bump rivals into the clouds!',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#EF4444',
+    cardBgHex: '#280D12',
+    controlsSummary: 'Steer corner stick / keys · Tap HOP to leap gaps & bump rivals',
+  },
+  {
+    id: 'find-match',
+    title: 'Find Match',
+    category: 'Puzzle',
+    vibe: 'Eagle Eye',
+    status: 'playable',
+    tagline: 'Spot the single matching charm across two showcase discs',
+    description: 'Two crowded charm decks share exactly one match—buzz in and tap it before anyone else!',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#2DD4BF',
+    cardBgHex: '#0B2324',
+    controlsSummary: 'Buzz with corner button / Space, then tap the matching charm (or keys 1–6)',
+  },
+  {
+    id: 'crash-it',
+    title: 'Crash It',
+    category: 'Arena',
+    vibe: 'Demolition',
+    status: 'playable',
+    tagline: 'Smash rival bumper pods with Nitro RAM bursts',
+    description: 'Ram sideways into opponents to shatter shields, bounce off spring pillars, and rule the pit!',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#F97316',
+    cardBgHex: '#27130A',
+    controlsSummary: 'Steer corner stick / keys · Hit RAM button for Nitro Smash',
+  },
+  {
+    id: 'pizza-memory',
+    title: 'Pizza Memory',
+    category: 'Puzzle',
+    vibe: 'Order Rush',
+    status: 'playable',
+    tagline: 'Memorize sizzling orders & serve exact pizza slices fast',
+    description: 'Flash-memorize customer pizza tickets and serve the matching specialty slices in exact order!',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#F59E0B',
+    cardBgHex: '#28180A',
+    controlsSummary: '1P: Tap slices or keys 1–6 · 2–4P: Drag corner pad & tap to serve',
+  },
+
+  {
+    id: 'cup-pong',
+    title: 'Cup Pong',
+    category: 'Sports',
+    vibe: 'Arc Shot',
+    status: 'playable',
+    tagline: 'Sink curved ping-pong arcs & trick bounces into shaded cups',
+    description:
+      'Aim across the tournament oak-and-crimson pong table, charge your arc height, and splash rival cup pyramids with direct lobs or +2 bounce shots!',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#FF3B5C',
+    cardBgHex: '#260D1A',
+    controlsSummary: 'Drag pad or A/D to aim · Hold & release corner / Space to shoot arc',
+  },
+  {
+    id: 'wheelie',
+    title: 'Wheelie',
+    category: 'Sports',
+    vibe: 'Balance Stunt',
+    status: 'playable',
+    tagline: 'Balance sky-high stunt wheelies down a sunset coastal overpass',
+    description:
+      'Feather throttle and lean balance to hold your front wheel in the golden sweet-spot arc, hit nitro ramps, and rack up distance without flipping!',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#38BDF8',
+    cardBgHex: '#0D1E32',
+    controlsSummary: 'Hold corner / Space to throttle up · Feather & lean left/right to balance',
+  },
+  {
+    id: 'animal-stack',
+    title: 'Animal Stack',
+    category: 'Action',
+    vibe: 'Tower Drop',
+    status: 'playable',
+    tagline: 'Drop expressive critters onto swaying bamboo canopy towers',
+    description:
+      'Time swinging crane drops to stack pandas, foxes, frogs, lions & elephants sky-high with golden perfect combos without toppling!',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#FBBF24',
+    cardBgHex: '#241A09',
+    controlsSummary: 'Tap corner or press action key to drop critter cleanly onto the stack',
+  },
+  {
+    id: 'basketball-hoops',
+    title: 'Basketball Hoops',
+    category: 'Sports',
+    vibe: 'Swish Streak',
+    status: 'playable',
+    tagline: 'Drain swishes & bank shots on a rippling championship hoop',
+    description:
+      'Aim your shot arc, release at peak power for clean swishes and flaming moneyball streaks before the buzzer sounds!',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#FB923C',
+    cardBgHex: '#29130B',
+    controlsSummary: 'Drag pad / keys to aim angle · Hold & release corner / Space to shoot',
+  },
+
+  // === COMING SOON CATALOG ===
+  {
+    id: 'gravity-run',
+    title: 'Gravity Run',
+    category: 'Action',
+    vibe: 'Flip Runner',
+    status: 'coming_soon',
+    tagline: 'Flip floor-to-ceiling in a hyper-speed tunnel',
+    description: 'Invert gravity at lightning speed to dodge laser gates and outlast friends.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#A855F7',
+    cardBgHex: '#1C0E32',
+    controlsSummary: 'Tap corner to flip gravity',
+  },
+  {
+    id: 'sea-battle',
+    title: 'Sea Battle',
+    category: 'Puzzle',
+    vibe: 'Naval Tactics',
+    status: 'coming_soon',
+    tagline: 'Sink hidden fleets across radar grid waters',
+    description: 'Call coordinates, track hits, and blast rival battleships beneath the waves.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#0EA5E9',
+    cardBgHex: '#091E30',
+    controlsSummary: 'Pick radar grid coordinates',
+  },
+  {
+    id: 'darts',
+    title: 'Darts',
+    category: 'Sports',
+    vibe: 'Bullseye 301',
+    status: 'coming_soon',
+    tagline: 'Nail triple-20s & clutch double checkouts',
+    description: 'Steady the swaying reticle and throw darts with pinpoint timing.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#22C55E',
+    cardBgHex: '#0B2316',
+    controlsSummary: 'Stop reticle & throw dart',
+  },
+  {
+    id: 'wrestle',
+    title: 'Wrestle',
+    category: 'Arena',
+    vibe: 'Ring Slam',
+    status: 'coming_soon',
+    tagline: 'Pin rivals or toss them over the top rope',
+    description: 'Lock arms in fast tap battles and bounce off neon ring ropes for slam finishers.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#F43F5E',
+    cardBgHex: '#290D18',
+    controlsSummary: 'Steer & mash grapple button',
+  },
+  {
+    id: 'broken-tiles',
+    title: 'Broken Tiles',
+    category: 'Arena',
+    vibe: 'Hex Survival',
+    status: 'coming_soon',
+    tagline: 'Sprint across shattering neon floor plates',
+    description: 'Every tile cracks and vanishes behind you—keep moving to be the last survivor.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#22D3EE',
+    cardBgHex: '#0B202E',
+    controlsSummary: 'Move & hop over gaps',
+  },
+  {
+    id: 'ludo',
+    title: 'Ludo',
+    category: 'Puzzle',
+    vibe: 'Classic Board',
+    status: 'coming_soon',
+    tagline: 'Roll dice, race home & bump rival tokens',
+    description: 'Classic 4-color board showdown with neon dice rolls and safe star zones.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#FACC15',
+    cardBgHex: '#231A0A',
+    controlsSummary: 'Tap corner to roll & move token',
+  },
+  {
+    id: 'pool',
+    title: 'Pool',
+    category: 'Sports',
+    vibe: '8-Ball Clash',
+    status: 'coming_soon',
+    tagline: 'Line up bank shots & sink stripes or solids',
+    description: 'Use spin, cue power, and cushion angles to clear the table before rivals.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#10B981',
+    cardBgHex: '#09241B',
+    controlsSummary: 'Aim cue & pull back power',
+  },
+  {
+    id: 'tic-tac-toe',
+    title: 'Tic Tac Toe',
+    category: 'Puzzle',
+    vibe: 'Speed X & O',
+    status: 'coming_soon',
+    tagline: 'Lightning-fast 3-in-a-row neon duels',
+    description: 'Classic grid with optional shifting pieces so draws turn into sudden-death wins!',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#60A5FA',
+    cardBgHex: '#0E1C36',
+    controlsSummary: 'Select grid tile on turn',
+  },
+  {
+    id: 'traffic-jam',
+    title: 'Traffic Jam',
+    category: 'Puzzle',
+    vibe: 'Grid Escape',
+    status: 'coming_soon',
+    tagline: 'Slide gridlocked cars to clear your lane',
+    description: 'Unblock the neon intersection faster than your rivals in split-lane sprints.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#FB7185',
+    cardBgHex: '#27101A',
+    controlsSummary: 'Slide blocking vehicles',
+  },
+  {
+    id: 'dots-and-boxes',
+    title: 'Dots and Boxes',
+    category: 'Puzzle',
+    vibe: 'Territory Grid',
+    status: 'coming_soon',
+    tagline: 'Connect lines & chain huge box captures',
+    description: 'Claim glowing squares by closing the fourth wall—chain combos for bonus turns.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#A78BFA',
+    cardBgHex: '#1C1334',
+    controlsSummary: 'Tap edge between dots',
+  },
+  {
+    id: 'hot-potato',
+    title: 'Hot Potato',
+    category: 'Action',
+    vibe: 'Pass Bomb',
+    status: 'coming_soon',
+    tagline: 'Pass the ticking fuse before it blows!',
+    description: 'Sprint and tag another player to pass the sizzling potato before time runs out.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#F97316',
+    cardBgHex: '#291409',
+    controlsSummary: 'Move & tag rival to pass',
+  },
+  {
+    id: 'fruit-duel',
+    title: 'Fruit Duel',
+    category: 'Action',
+    vibe: 'Blade Slice',
+    status: 'coming_soon',
+    tagline: 'Slash flying melons & dodge spiked bombs',
+    description: 'Slice matching colored fruit waves in mid-air while rivals compete for combos.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#4ADE80',
+    cardBgHex: '#0C2516',
+    controlsSummary: 'Swipe / tap to slice fruit',
+  },
+  {
+    id: 'whack-a-mole',
+    title: 'Whack A Mole',
+    category: 'Action',
+    vibe: 'Arcade Reflex',
+    status: 'coming_soon',
+    tagline: 'Bonk golden moles & avoid helmet decoys',
+    description: 'React fast to popping burrows in your corner quadrant for rapid-fire points.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#F59E0B',
+    cardBgHex: '#24170B',
+    controlsSummary: 'Tap popping burrows fast',
+  },
+  {
+    id: 'mini-golf',
+    title: 'Mini Golf',
+    category: 'Sports',
+    vibe: 'Trick Putts',
+    status: 'coming_soon',
+    tagline: 'Bank putts past windmills & moving ramps',
+    description: 'Navigate neon obstacle courses in fewest strokes with simultaneous tee-offs.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#34D399',
+    cardBgHex: '#0A251D',
+    controlsSummary: 'Aim angle & release putt',
+  },
+  {
+    id: 'star-catcher',
+    title: 'Star Catcher',
+    category: 'Action',
+    vibe: 'Sky Dash',
+    status: 'coming_soon',
+    tagline: 'Catch falling shooting stars in your basket',
+    description: 'Dash left and right under meteor showers, snagging golden comets while dodging rocks.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#FACC15',
+    cardBgHex: '#181432',
+    controlsSummary: 'Steer left/right + dash',
+  },
+  {
+    id: 'frogs-fight',
+    title: 'Frogs Fight',
+    category: 'Arena',
+    vibe: 'Lilypad Tongue',
+    status: 'coming_soon',
+    tagline: 'Snap flies & shove rival frogs off lilypads',
+    description: 'Aim sticky tongue snaps to grab golden dragonflies and knock frogs into the pond.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#22C55E',
+    cardBgHex: '#0B241A',
+    controlsSummary: 'Aim & snap sticky tongue',
+  },
+  {
+    id: 'chess',
+    title: 'Chess',
+    category: 'Puzzle',
+    vibe: 'Blitz Strategy',
+    status: 'coming_soon',
+    tagline: 'Checkmate rivals under a 3-minute blitz clock',
+    description: 'Classic strategy board with legal-move highlights, smart CPU, and blitz timers.',
+    minPlayers: 1,
+    maxPlayers: 2,
+    accentHex: '#CBD5E1',
+    cardBgHex: '#16162A',
+    controlsSummary: 'Select piece & target square',
+  },
+  {
+    id: 'money-grabber',
+    title: 'Money Grabber',
+    category: 'Action',
+    vibe: 'Vault Rush',
+    status: 'coming_soon',
+    tagline: 'Scoop falling gold coins & vault sacks first',
+    description: 'Dash across the vault floor grabbing coins, diamonds, and stealing bags from rivals.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#FACC15',
+    cardBgHex: '#261C0A',
+    controlsSummary: 'Steer & dash to scoop loot',
+  },
+  {
+    id: 'brainrot-stack',
+    title: 'Brainrot Stack',
+    category: 'Action',
+    vibe: 'Meme Tower',
+    status: 'coming_soon',
+    tagline: 'Drop chaotic characters to skyrocket your stack',
+    description: 'Stack wacky bobbling icons past laser gates without tipping the tower.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#F472B6',
+    cardBgHex: '#2B1028',
+    controlsSummary: 'Tap corner to drop block',
+  },
+  {
+    id: 'explosive-festival',
+    title: 'Explosive Festival',
+    category: 'Arena',
+    vibe: 'Firework Blast',
+    status: 'coming_soon',
+    tagline: 'Dodge crackling lanterns & fuse blasts',
+    description: 'Launch festival rockets across the plaza while leaping clear of chain explosions.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#FB7185',
+    cardBgHex: '#2C0E18',
+    controlsSummary: 'Steer & launch rockets',
+  },
+  {
+    id: 'piranha-rush',
+    title: 'Piranha Rush',
+    category: 'Action',
+    vibe: 'River Frenzy',
+    status: 'coming_soon',
+    tagline: 'Outswim snapping river piranha swarms',
+    description: 'Paddle upstream, grab golden scales, and steer rivals into snapping jaws.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#2DD4BF',
+    cardBgHex: '#082528',
+    controlsSummary: 'Tap to swim & dash',
+  },
+  {
+    id: 'frozen-beaks',
+    title: 'Frozen Beaks',
+    category: 'Arena',
+    vibe: 'Penguin Slide',
+    status: 'coming_soon',
+    tagline: 'Belly-slide rivals off cracking ice floes',
+    description: 'Glide across slick arctic icebergs and bump penguins into freezing water.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#38BDF8',
+    cardBgHex: '#0A2036',
+    controlsSummary: 'Aim & slide dash',
+  },
+  {
+    id: 'yazy',
+    title: 'Yazy',
+    category: 'Puzzle',
+    vibe: '5-Dice Poker',
+    status: 'coming_soon',
+    tagline: 'Roll five neon dice for full-house combos',
+    description: 'Lock lucky dice across three rolls to score straights, full houses, and Yazy bonuses.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#FACC15',
+    cardBgHex: '#251C09',
+    controlsSummary: 'Hold dice & roll',
+  },
+  {
+    id: 'light-fingers',
+    title: 'Light Fingers',
+    category: 'Action',
+    vibe: 'Stealth Grab',
+    status: 'coming_soon',
+    tagline: 'Snatch laser-guarded gems when spotlights turn',
+    description: 'Sneak across museum tiles and freeze before sweeping security beams catch you.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#A78BFA',
+    cardBgHex: '#191033',
+    controlsSummary: 'Hold to creep, release to freeze',
+  },
+  {
+    id: 'happy-birds',
+    title: 'Happy Birds',
+    category: 'Action',
+    vibe: 'Flap Sprint',
+    status: 'coming_soon',
+    tagline: 'Flap through neon rings & dodge storm clouds',
+    description: 'Tap rhythmically to soar through sky hoops and collect golden feathers.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#60A5FA',
+    cardBgHex: '#0C1E38',
+    controlsSummary: 'Tap corner to flap',
+  },
+  {
+    id: 'rat-race',
+    title: 'Rat Race',
+    category: 'Sports',
+    vibe: 'Cheese Dash',
+    status: 'coming_soon',
+    tagline: 'Scurry through trap mazes to the giant cheese',
+    description: 'Navigate spinning cheese wheels and spring traps in a madcap 4-lane sprint.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#F59E0B',
+    cardBgHex: '#26180A',
+    controlsSummary: 'Mash & dodge lane traps',
+  },
+  {
+    id: 'math-quiz',
+    title: 'Math Quiz',
+    category: 'Puzzle',
+    vibe: 'Speed Brain',
+    status: 'coming_soon',
+    tagline: 'Buzz in fastest on rapid arithmetic duels',
+    description: 'Solve flash equations faster than your couch rivals before the timer buzzes.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#34D399',
+    cardBgHex: '#09241B',
+    controlsSummary: 'Tap matching answer slot',
+  },
+];
+
+export interface HubStats {
+  wins: Record<1 | 2 | 3 | 4, number>;
+  sessionsLaunched: number;
+  bookmarkedGames: GameId[];
+  inspectedGames: GameId[];
+  selectedModesUsed: PlayerCount[];
+}
+
+const STATS_STORAGE_KEY = 'partybox_hub_stats_v1';
+
+export const DEFAULT_STATS: HubStats = {
+  wins: { 1: 0, 2: 0, 3: 0, 4: 0 },
+  sessionsLaunched: 1,
+  bookmarkedGames: [],
+  inspectedGames: [],
+  selectedModesUsed: [2],
+};
+
+export function loadHubStats(): HubStats {
+  try {
+    const raw = localStorage.getItem(STATS_STORAGE_KEY);
+    if (!raw) return DEFAULT_STATS;
+    const parsed = JSON.parse(raw) as Partial<HubStats>;
+    return {
+      wins: {
+        1: Number(parsed.wins?.[1] ?? 0),
+        2: Number(parsed.wins?.[2] ?? 0),
+        3: Number(parsed.wins?.[3] ?? 0),
+        4: Number(parsed.wins?.[4] ?? 0),
+      },
+      sessionsLaunched: Number(parsed.sessionsLaunched ?? 1),
+      bookmarkedGames: Array.isArray(parsed.bookmarkedGames) ? parsed.bookmarkedGames : [],
+      inspectedGames: Array.isArray(parsed.inspectedGames) ? parsed.inspectedGames : [],
+      selectedModesUsed: Array.isArray(parsed.selectedModesUsed) ? parsed.selectedModesUsed : [2],
+    };
+  } catch {
+    return DEFAULT_STATS;
+  }
+}
+
+export function saveHubStats(stats: HubStats): void {
+  try {
+    localStorage.setItem(STATS_STORAGE_KEY, JSON.stringify(stats));
+  } catch {
+    // Ignore storage errors
+  }
+}
