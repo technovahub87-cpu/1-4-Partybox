@@ -227,6 +227,7 @@ export const YazyGame: React.FC<ActiveGameProps> = ({
 
     const addBurst = (x: number, y: number, color: string, count = 16) => {
       for (let i = 0; i < count; i++) {
+        if (particles.length >= 90) particles.shift();
         const a = (Math.PI * 2 * i) / count + Math.random() * 0.35;
         const spd = 80 + Math.random() * 190;
         particles.push({
@@ -759,7 +760,7 @@ export const YazyGame: React.FC<ActiveGameProps> = ({
     };
 
     const tick = (now: number) => {
-      const dt = Math.min(0.05, (now - prevTime) / 1000);
+      const dt = Math.min(0.032, (now - prevTime) / 1000);
       prevTime = now;
 
       if (!isPausedRef.current && !finished) {
@@ -944,7 +945,7 @@ export const YazyGame: React.FC<ActiveGameProps> = ({
         </div>
         <span className="mt-0.5 inline-flex items-center gap-0.5 text-[11px] sm:text-xs font-bold opacity-95">
           <Hand className="h-3 w-3" aria-hidden="true" />
-          {isMyTurn ? `Roll (${rollsLeft})` : 'Wait'}
+          {hud.score} pts · {isMyTurn ? `Roll (${rollsLeft})` : 'Wait'}
         </span>
       </button>
     );
@@ -1012,6 +1013,11 @@ export const YazyGame: React.FC<ActiveGameProps> = ({
 
         {playerCount === 1 ? (
           renderRoundCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : playerCount === 2 ? (
+          <>
+            {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
+            {renderRoundCorner(2, 'absolute top-2.5 right-2.5')}
+          </>
         ) : (
           <>
             {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}

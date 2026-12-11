@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Flame, Hand, Target, Timer } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
-import { beginFullStage, endFullStage, StageFrame } from '../../utils/canvasStage';
+import { syncCanvasBitmap } from '../../utils/canvasStage';
 import { soundEngine } from '../../utils/sound';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
@@ -51,6 +51,14 @@ interface PongBall {
   progress: number;
   isBounceShot: boolean;
   bounced: boolean;
+  isRicochet: boolean;
+  ricochetAge: number;
+  rx: number;
+  ry: number;
+  rvx: number;
+  rvy: number;
+  rh: number;
+  rhv: number;
   spin: number;
   trail: Array<{ x: number; y: number; h: number }>;
 }
@@ -66,7 +74,7 @@ interface SplashDrop {
 }
 
 const ARENA_W = 1040;
-const ARENA_H = 600;
+const ARENA_H = 620;
 const MATCH_DURATION = 55;
 
 export const CupPongGame: React.FC<ActiveGameProps> = ({
@@ -140,10 +148,10 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
             y: number;
             center: number;
           }> = [
-            { id: 1, x: 155, y: 400, center: -0.14 },
-            { id: 2, x: 885, y: 400, center: Math.PI + 0.14 },
-            { id: 3, x: 155, y: 205, center: 0.14 },
-            { id: 4, x: 885, y: 205, center: Math.PI - 0.14 },
+            { id: 1, x: 145, y: 412, center: -0.14 },
+            { id: 2, x: 895, y: 412, center: Math.PI + 0.14 },
+            { id: 3, x: 145, y: 208, center: 0.14 },
+            { id: 4, x: 895, y: 208, center: Math.PI - 0.14 },
           ];
           return configs.map((cfg, idx) => {
             const slot = PLAYER_SLOTS.find((s) => s.id === cfg.id)!;
@@ -168,7 +176,6 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
           });
         }
 
-        // 1P vs AI or 2P Head-to-Head across long tournament table
         return [0, 1].map((idx) => {
           const slot = PLAYER_SLOTS[idx];
           const isAi = playerCount === 1 && slot.id > 1;
@@ -178,8 +185,8 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
             name: isAi ? `AI ${slot.colorName}` : `${slot.label} ${slot.colorName}`,
             isAi,
             color: slot.hex,
-            baseX: idx === 0 ? 150 : 890,
-            baseY: 300,
+            baseX: idx === 0 ? 142 : 898,
+            baseY: ARENA_H / 2,
             aimAngle: center,
             aimCenter: center,
             aimSpan: 0.5,
@@ -194,12 +201,11 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
         });
       }
 
-      // 3P or 4P Championship Table: players positioned at perimeter corners aiming inward
       const anchors: Array<{ x: number; y: number; center: number }> = [
-        { x: 250, y: 492, center: -Math.PI * 0.34 },
-        { x: 790, y: 492, center: -Math.PI * 0.66 },
-        { x: 250, y: 112, center: Math.PI * 0.34 },
-        { x: 790, y: 112, center: Math.PI * 0.66 },
+        { x: 245, y: 500, center: -Math.PI * 0.34 },
+        { x: 795, y: 500, center: -Math.PI * 0.66 },
+        { x: 245, y: 120, center: Math.PI * 0.34 },
+        { x: 795, y: 120, center: Math.PI * 0.66 },
       ];
       return PLAYER_SLOTS.slice(0, total).map((slot, idx) => ({
         id: slot.id,
@@ -222,29 +228,26 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
     };
 
     const players = buildPlayers();
-
     let nextCupId = 1;
     const cups: TableCup[] = [];
 
     const spawnCupRack = () => {
       cups.length = 0;
       if (!isFourWay) {
-        // Left & Right 6-cup triangles (1-2-3 formation)
         const leftOwner = players.find((p) => p.id === 1)!;
         const rightOwner = players.find((p) => p.id === 2)!;
         const rowOffsets = [0, 1, 2];
-        // Left rack (defended by P1/Team A)
         for (const col of rowOffsets) {
           const count = col + 1;
-          const x = 315 - col * 42;
+          const x = 335 - col * 52;
           for (let r = 0; r < count; r++) {
-            const y = 300 + (r - (count - 1) / 2) * 52;
+            const y = ARENA_H / 2 + (r - (count - 1) / 2) * 64;
             cups.push({
               id: nextCupId++,
               ownerId: leftOwner.id,
               x,
               y,
-              radius: 21,
+              radius: 25,
               color: leftOwner.color,
               active: true,
               wobble: 0,
@@ -253,18 +256,17 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
             });
           }
         }
-        // Right rack (defended by P2/Team B)
         for (const col of rowOffsets) {
           const count = col + 1;
-          const x = 725 + col * 42;
+          const x = 705 + col * 52;
           for (let r = 0; r < count; r++) {
-            const y = 300 + (r - (count - 1) / 2) * 52;
+            const y = ARENA_H / 2 + (r - (count - 1) / 2) * 64;
             cups.push({
               id: nextCupId++,
               ownerId: rightOwner.id,
               x,
               y,
-              radius: 21,
+              radius: 25,
               color: rightOwner.color,
               active: true,
               wobble: 0,
@@ -274,18 +276,17 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
           }
         }
       } else {
-        // 3P or 4P: Each player has a 4-cup diamond cluster inside the central arena
         const clusterCenters: Record<number, { cx: number; cy: number }> = {
-          1: { cx: 390, cy: 382 },
-          2: { cx: 650, cy: 382 },
-          3: { cx: 390, cy: 218 },
-          4: { cx: 650, cy: 218 },
+          1: { cx: 382, cy: 392 },
+          2: { cx: 658, cy: 392 },
+          3: { cx: 382, cy: 228 },
+          4: { cx: 658, cy: 228 },
         };
         const offsets = [
-          { dx: 0, dy: -28 },
-          { dx: -28, dy: 0 },
-          { dx: 28, dy: 0 },
-          { dx: 0, dy: 28 },
+          { dx: 0, dy: -34 },
+          { dx: -34, dy: 0 },
+          { dx: 34, dy: 0 },
+          { dx: 0, dy: 34 },
         ];
         for (const p of players) {
           const c = clusterCenters[p.id];
@@ -295,7 +296,7 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
               ownerId: p.id,
               x: c.cx + off.dx,
               y: c.cy + off.dy,
-              radius: 19,
+              radius: 23,
               color: p.color,
               active: true,
               wobble: 0,
@@ -320,6 +321,7 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
     let hudSyncTimer = 0;
     let finished = false;
     let rafId = 0;
+    let countdownClearTimer: number | null = null;
     let lastTime = performance.now();
 
     const syncHud = () => setHudPlayers(players.map((p) => ({ ...p })));
@@ -327,6 +329,7 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
     soundEngine.playCountdownTick(false);
 
     const spawnSplash = (x: number, y: number, color: string, count = 22) => {
+      if (drops.length > 90) drops.splice(0, drops.length - 90);
       for (let i = 0; i < count; i++) {
         const a = Math.random() * Math.PI * 2;
         const s = 65 + Math.random() * 230;
@@ -366,20 +369,18 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
       return { steer, hold };
     };
 
-    const getShotDistRange = (p: CupPongPlayer) => {
-      if (!isFourWay) {
-        return { min: 450, span: 280 };
-      }
-      return { min: 235, span: 310 };
+    const getShotDistRange = () => {
+      if (!isFourWay) return { min: 440, span: 310 };
+      return { min: 230, span: 325 };
     };
 
     const shootBall = (p: CupPongPlayer) => {
-      const { min, span } = getShotDistRange(p);
+      const { min, span } = getShotDistRange();
       const dist = min + Math.max(0.15, p.power) * span;
-      const targetX = Math.max(170, Math.min(ARENA_W - 170, p.baseX + Math.cos(p.aimAngle) * dist));
-      const targetY = Math.max(105, Math.min(ARENA_H - 105, p.baseY + Math.sin(p.aimAngle) * dist));
-      // Low-to-mid power (0.28..0.52) triggers a sleek Trick Bounce Shot!
-      const isBounceShot = p.power >= 0.28 && p.power <= 0.52;
+      const targetX = Math.max(175, Math.min(ARENA_W - 175, p.baseX + Math.cos(p.aimAngle) * dist));
+      const targetY = Math.max(110, Math.min(ARENA_H - 110, p.baseY + Math.sin(p.aimAngle) * dist));
+      const isBounceShot = p.power >= 0.28 && p.power <= 0.54;
+      if (balls.length >= 16) balls.shift();
       balls.push({
         shooterId: p.id,
         color: p.color,
@@ -390,12 +391,20 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
         progress: 0,
         isBounceShot,
         bounced: false,
+        isRicochet: false,
+        ricochetAge: 0,
+        rx: targetX,
+        ry: targetY,
+        rvx: 0,
+        rvy: 0,
+        rh: 0,
+        rhv: 0,
         spin: 0,
         trail: [],
       });
       p.charging = false;
       p.power = 0;
-      p.cooldown = 0.42;
+      p.cooldown = 0.4;
       soundEngine.playDiscThrow();
     };
 
@@ -408,88 +417,152 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
       return shooterId !== cupOwnerId;
     };
 
-    const drawTableArena = (stage: StageFrame) => {
-      const vl = stage.visibleLeft;
-      const vt = stage.visibleTop;
-      const vw = stage.visibleW;
-      const vh = stage.visibleH;
+    const sinkCupHit = (cup: TableCup, owner: CupPongPlayer | undefined, b: PongBall, wasBank = false) => {
+      cup.active = false;
+      cup.sinkAnim = 1;
+      cup.splashRing = 1;
+      if (!owner) return;
 
-      // Warm crimson-plum party arcade backdrop
+      owner.cupsCleared += 1;
+      owner.streak += 1;
+      const streakBonus = owner.streak >= 3 ? 1 : 0;
+      const pts = (wasBank ? 3 : b.isBounceShot ? 2 : 1) + streakBonus;
+      owner.score += pts;
+
+      spawnSplash(cup.x, cup.y - 10, cup.color, 26);
+      if (callouts.length >= 14) callouts.shift();
+      callouts.push({
+        x: cup.x,
+        y: cup.y - 28,
+        text: wasBank
+          ? `+${pts} RIM BANK!`
+          : b.isBounceShot
+            ? `+${pts} BOUNCE!`
+            : owner.streak >= 3
+              ? `+${pts} ON FIRE!`
+              : `+${pts} CUP!`,
+        color: wasBank || b.isBounceShot ? '#FDE047' : owner.color,
+        life: 1.0,
+      });
+      soundEngine.playCupSplash(b.isBounceShot || wasBank);
+
+      const remainingEnemy = cups.filter((c) => c.active && isEnemyCup(owner.id, c.ownerId));
+      if (remainingEnemy.length === 0) {
+        owner.score += 3;
+        callouts.push({
+          x: ARENA_W / 2,
+          y: ARENA_H / 2 - 40,
+          text: `${owner.name} RACK CLEAR +3!`,
+          color: '#FDE047',
+          life: 1.4,
+        });
+        spawnCupRack();
+      }
+      syncHud();
+    };
+
+    const drawSculptedTablePath = (l: number, t: number, r: number, b: number, pinch: number) => {
+      const mx = (l + r) * 0.5;
+      const my = (t + b) * 0.5;
+      ctx.beginPath();
+      ctx.moveTo(l + 38, t);
+      ctx.quadraticCurveTo(mx, t - pinch, r - 38, t);
+      ctx.quadraticCurveTo(r, t, r, t + 38);
+      ctx.quadraticCurveTo(r + pinch * 0.65, my, r, b - 38);
+      ctx.quadraticCurveTo(r, b, r - 38, b);
+      ctx.quadraticCurveTo(mx, b + pinch, l + 38, b);
+      ctx.quadraticCurveTo(l, b, l, b - 38);
+      ctx.quadraticCurveTo(l - pinch * 0.65, my, l, t + 38);
+      ctx.quadraticCurveTo(l, t, l + 38, t);
+      ctx.closePath();
+    };
+
+    const drawTableArena = (vLeft: number, vTop: number, vW: number, vH: number) => {
       const bg = ctx.createRadialGradient(
         ARENA_W / 2,
         ARENA_H / 2,
         60,
         ARENA_W / 2,
         ARENA_H / 2,
-        Math.max(vw, vh) * 0.7,
+        Math.max(vW, vH) * 0.72
       );
-      bg.addColorStop(0, '#4A1230');
-      bg.addColorStop(0.55, '#2A091B');
-      bg.addColorStop(1, '#12030D');
+      bg.addColorStop(0, '#4F1434');
+      bg.addColorStop(0.55, '#2A081B');
+      bg.addColorStop(1, '#10030C');
       ctx.fillStyle = bg;
-      ctx.fillRect(vl, vt, vw, vh);
+      ctx.fillRect(vLeft, vTop, vW, vH);
 
-      // Ambient overhead spotlight pools
       for (const lx of [260, 520, 780]) {
-        const glow = ctx.createRadialGradient(lx, 120, 10, lx, 180, 220);
+        const glow = ctx.createRadialGradient(lx, 120, 10, lx, 190, 240);
         glow.addColorStop(0, 'rgba(253, 224, 71, 0.14)');
         glow.addColorStop(1, 'rgba(253, 224, 71, 0)');
         ctx.fillStyle = glow;
-        ctx.fillRect(lx - 220, vt, 440, 420 - vt);
+        ctx.fillRect(lx - 240, vTop, 480, 440 - vTop);
       }
 
-      // Polished Mahogany Oak Table Frame with Outer Bevel Shadow
+      // Drop shadow under curved tournament stadium table
       ctx.save();
-      ctx.shadowColor = 'rgba(0,0,0,0.65)';
-      ctx.shadowBlur = 32;
-      ctx.shadowOffsetY = 14;
-      const wood = ctx.createLinearGradient(110, 62, 930, 538);
-      wood.addColorStop(0, '#92400E');
+      drawSculptedTablePath(82, 54, ARENA_W - 82, ARENA_H - 36, 18);
+      ctx.fillStyle = 'rgba(0,0,0,0.58)';
+      ctx.fill();
+
+      // Polished mahogany curved table frame
+      const wood = ctx.createLinearGradient(80, 44, ARENA_W - 80, ARENA_H - 44);
+      wood.addColorStop(0, '#B45309');
       wood.addColorStop(0.5, '#78350F');
       wood.addColorStop(1, '#451A03');
       ctx.fillStyle = wood;
-      ctx.beginPath();
-      ctx.roundRect(108, 62, ARENA_W - 216, ARENA_H - 124, 34);
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 6;
+      drawSculptedTablePath(80, 46, ARENA_W - 80, ARENA_H - 46, 18);
       ctx.fill();
-      ctx.restore();
-
-      // Brass Corner Trim Brackets
-      ctx.strokeStyle = '#F59E0B';
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.roundRect(108, 62, ARENA_W - 216, ARENA_H - 124, 34);
       ctx.stroke();
 
-      // Crimson-Burgundy Tournament Felt Surface
-      const felt = ctx.createRadialGradient(ARENA_W / 2, ARENA_H / 2, 30, ARENA_W / 2, ARENA_H / 2, 460);
-      felt.addColorStop(0, '#991B1B');
+      // Gold inlaid table rim
+      ctx.strokeStyle = '#F59E0B';
+      ctx.lineWidth = 3;
+      drawSculptedTablePath(88, 54, ARENA_W - 88, ARENA_H - 54, 15);
+      ctx.stroke();
+
+      // Crimson-velvet curved felt surface
+      const felt = ctx.createRadialGradient(ARENA_W / 2, ARENA_H / 2, 40, ARENA_W / 2, ARENA_H / 2, 480);
+      felt.addColorStop(0, '#B91C1C');
       felt.addColorStop(0.65, '#7F1D1D');
       felt.addColorStop(1, '#450A0A');
       ctx.fillStyle = felt;
-      ctx.beginPath();
-      ctx.roundRect(128, 82, ARENA_W - 256, ARENA_H - 164, 24);
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 3.5;
+      drawSculptedTablePath(106, 70, ARENA_W - 106, ARENA_H - 70, 12);
       ctx.fill();
+      ctx.stroke();
+      ctx.restore();
 
-      // Subtle inlaid felt markings
-      ctx.strokeStyle = 'rgba(253, 230, 138, 0.26)';
-      ctx.lineWidth = 2.5;
-      if (!isFourWay) {
+      // Tournament center ring & midline
+      ctx.strokeStyle = 'rgba(253, 230, 138, 0.28)';
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.moveTo(ARENA_W / 2, 74);
+      ctx.lineTo(ARENA_W / 2, ARENA_H - 74);
+      ctx.stroke();
+      if (isFourWay) {
         ctx.beginPath();
-        ctx.moveTo(ARENA_W / 2, 92);
-        ctx.lineTo(ARENA_W / 2, ARENA_H - 92);
+        ctx.moveTo(116, ARENA_H / 2);
+        ctx.lineTo(ARENA_W - 116, ARENA_H / 2);
         ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.arc(ARENA_W / 2, ARENA_H / 2, 68, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(ARENA_W / 2, ARENA_H / 2, 52, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Coaster spots underneath cup locations
+      for (const c of cups) {
+        ctx.strokeStyle = c.active ? 'rgba(253, 224, 71, 0.22)' : 'rgba(255,255,255,0.12)';
+        ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.arc(ARENA_W / 2, ARENA_H / 2, 64, 0, Math.PI * 2);
-        ctx.stroke();
-      } else {
-        ctx.beginPath();
-        ctx.moveTo(ARENA_W / 2, 92);
-        ctx.lineTo(ARENA_W / 2, ARENA_H - 92);
-        ctx.moveTo(142, ARENA_H / 2);
-        ctx.lineTo(ARENA_W - 142, ARENA_H / 2);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(ARENA_W / 2, ARENA_H / 2, 54, 0, Math.PI * 2);
+        ctx.ellipse(c.x, c.y + 8, c.radius * 0.95, c.radius * 0.55, 0, 0, Math.PI * 2);
         ctx.stroke();
       }
     };
@@ -497,127 +570,138 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
     const drawShadedCup = (cup: TableCup) => {
       if (!cup.active && cup.sinkAnim <= 0) return;
 
-      const scale = (cup.active ? 1 : Math.max(0, cup.sinkAnim)) * 1.18;
+      const scale = (cup.active ? 1 : Math.max(0, cup.sinkAnim)) * 1.24;
       const r = cup.radius * scale;
-      const cupH = 26 * scale;
-      const wobX = Math.sin(elapsed * 26) * cup.wobble * 4;
+      const cupH = 29 * scale;
+      const wobX = Math.sin(elapsed * 28) * cup.wobble * 4.5;
 
       ctx.save();
       ctx.translate(cup.x + wobX, cup.y);
 
-      // Soft table cast shadow
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.48)';
       ctx.beginPath();
-      ctx.ellipse(3, 12 * scale, r * 1.04, r * 0.52, 0, 0, Math.PI * 2);
+      ctx.ellipse(3, 14 * scale, r * 1.08, r * 0.54, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Tapered Ribbed Cup Body (3D cylinder shading)
       const bodyGrad = ctx.createLinearGradient(-r, 0, r, 0);
-      bodyGrad.addColorStop(0, '#0F172A');
-      bodyGrad.addColorStop(0.25, cup.color);
-      bodyGrad.addColorStop(0.65, '#FFFFFF');
-      bodyGrad.addColorStop(0.75, cup.color);
+      bodyGrad.addColorStop(0, '#090514');
+      bodyGrad.addColorStop(0.24, cup.color);
+      bodyGrad.addColorStop(0.58, '#FFFFFF');
+      bodyGrad.addColorStop(0.76, cup.color);
       bodyGrad.addColorStop(1, '#1E1B4B');
 
       ctx.fillStyle = bodyGrad;
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
-      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2.8;
       ctx.beginPath();
       ctx.moveTo(-r, -cupH * 0.45);
-      ctx.lineTo(-r * 0.74, cupH * 0.5);
-      ctx.quadraticCurveTo(0, cupH * 0.72, r * 0.74, cupH * 0.5);
+      ctx.lineTo(-r * 0.74, cupH * 0.52);
+      ctx.quadraticCurveTo(0, cupH * 0.76, r * 0.74, cupH * 0.52);
       ctx.lineTo(r, -cupH * 0.45);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
       // Molded horizontal grip ribs
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
-      ctx.lineWidth = 1.3;
-      ctx.beginPath();
-      ctx.moveTo(-r * 0.88, 0);
-      ctx.quadraticCurveTo(0, cupH * 0.16, r * 0.88, 0);
-      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.34)';
+      ctx.lineWidth = 1.6;
+      for (const frac of [-0.08, 0.16]) {
+        ctx.beginPath();
+        ctx.moveTo(-r * (0.9 - frac * 0.4), cupH * frac);
+        ctx.quadraticCurveTo(0, cupH * (frac + 0.18), r * (0.9 - frac * 0.4), cupH * frac);
+        ctx.stroke();
+      }
 
-      // Inner dark cup cavity + liquid meniscus
+      // Inner dark cup cavity + fizzy amber drink
       ctx.fillStyle = '#18050D';
       ctx.beginPath();
-      ctx.ellipse(0, -cupH * 0.45, r, r * 0.44, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, -cupH * 0.45, r, r * 0.46, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      const liqGrad = ctx.createRadialGradient(-r * 0.2, -cupH * 0.42, 1, 0, -cupH * 0.4, r * 0.8);
-      liqGrad.addColorStop(0, '#FDE047');
+      const liqGrad = ctx.createRadialGradient(-r * 0.2, -cupH * 0.42, 1, 0, -cupH * 0.39, r * 0.8);
+      liqGrad.addColorStop(0, '#FEF08A');
       liqGrad.addColorStop(0.55, '#F59E0B');
       liqGrad.addColorStop(1, '#78350F');
       ctx.fillStyle = liqGrad;
       ctx.beginPath();
-      ctx.ellipse(0, -cupH * 0.38, r * 0.76, r * 0.3, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, -cupH * 0.37, r * 0.76, r * 0.32, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Rolled white plastic rim highlight
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 2.6;
+      // Foam bubbles on drink
+      ctx.fillStyle = 'rgba(255,255,255,0.68)';
       ctx.beginPath();
-      ctx.ellipse(0, -cupH * 0.45, r, r * 0.44, 0, 0, Math.PI * 2);
+      ctx.arc(-r * 0.3, -cupH * 0.42, 2.2, 0, Math.PI * 2);
+      ctx.arc(r * 0.25, -cupH * 0.34, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Bold rolled white plastic rim
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 4.6;
+      ctx.beginPath();
+      ctx.ellipse(0, -cupH * 0.45, r, r * 0.46, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.ellipse(0, -cupH * 0.45, r, r * 0.46, 0, 0, Math.PI * 2);
       ctx.stroke();
 
       if (cup.splashRing > 0) {
         ctx.strokeStyle = `rgba(254, 240, 138, ${cup.splashRing})`;
-        ctx.lineWidth = 2.5;
+        ctx.lineWidth = 2.8;
         ctx.beginPath();
         ctx.ellipse(
           0,
           -cupH * 0.45,
           r * (1.2 + (1 - cup.splashRing) * 0.9),
-          r * 0.55 * (1.2 + (1 - cup.splashRing) * 0.9),
+          r * 0.56 * (1.2 + (1 - cup.splashRing) * 0.9),
           0,
           0,
           Math.PI * 2
         );
         ctx.stroke();
       }
-
       ctx.restore();
     };
 
-    const drawPingPongBall = (x: number, y: number, h: number, spin: number, shadowX: number, shadowY: number, glowColor: string) => {
-      // Ground shadow shrinks and softens as ball climbs in arc
-      const shadowScale = Math.max(0.42, 1 - h / 210);
-      ctx.fillStyle = `rgba(0, 0, 0, ${0.42 * shadowScale})`;
+    const drawPingPongBall = (
+      x: number,
+      y: number,
+      h: number,
+      spin: number,
+      shadowX: number,
+      shadowY: number,
+      glowColor: string
+    ) => {
+      const shadowScale = Math.max(0.4, 1 - h / 210);
+      ctx.fillStyle = `rgba(0, 0, 0, ${0.44 * shadowScale})`;
       ctx.beginPath();
-      ctx.ellipse(shadowX, shadowY + 8, 12 * shadowScale, 6 * shadowScale, 0, 0, Math.PI * 2);
+      ctx.ellipse(shadowX, shadowY + 9, 13 * shadowScale, 6.5 * shadowScale, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      const r = 12 + h * 0.05;
+      const r = 13.5 + h * 0.05;
       ctx.save();
       ctx.translate(x, y - h);
-
-      // Subtle rim glow
-      ctx.shadowColor = glowColor;
-      ctx.shadowBlur = 10;
 
       const grad = ctx.createRadialGradient(-r * 0.35, -r * 0.35, 1.5, 0, 0, r);
       grad.addColorStop(0, '#FFFFFF');
       grad.addColorStop(0.65, '#FEF3C7');
-      grad.addColorStop(1, '#CBD5E1');
+      grad.addColorStop(1, '#94A3B8');
       ctx.fillStyle = grad;
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
       ctx.arc(0, 0, r, 0, Math.PI * 2);
       ctx.fill();
-
-      ctx.shadowBlur = 0;
-      ctx.strokeStyle = '#0F172A';
-      ctx.lineWidth = 1.6;
       ctx.stroke();
 
-      // Rotating seam stripe
       ctx.rotate(spin);
       ctx.strokeStyle = glowColor;
-      ctx.lineWidth = 1.8;
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.arc(0, 0, r * 0.65, -0.4, 0.9);
+      ctx.arc(0, 0, r * 0.62, -0.4, 0.95);
       ctx.stroke();
-
       ctx.restore();
     };
 
@@ -654,7 +738,7 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
 
       const matchResult: MatchResult = {
         headline,
-        subline: 'Tournament Cup Pong complete with arc & bounce shots.',
+        subline: 'Tournament Cup Pong complete with arc, bounce & bank shots.',
         winningHumanIds,
         entries: players.map((p) => ({
           slotId: p.id,
@@ -693,12 +777,12 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
         if (countdownTimer <= 0) {
           setCountdownText('SHOOT!');
           soundEngine.playCountdownTick(true);
-          window.setTimeout(() => setCountdownText(''), 520);
+          if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
+          countdownClearTimer = window.setTimeout(() => setCountdownText(''), 520);
         }
       } else if (!finished) {
         remaining = Math.max(0, remaining - dt);
 
-        // Update cup animations
         for (const cup of cups) {
           cup.wobble = Math.max(0, cup.wobble - dt * 2.5);
           cup.splashRing = Math.max(0, cup.splashRing - dt * 1.8);
@@ -707,7 +791,6 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
           }
         }
 
-        // Player aim & charge
         for (const p of players) {
           p.cooldown = Math.max(0, p.cooldown - dt);
           if (p.isAi) {
@@ -720,18 +803,18 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
             p.aiTimer -= dt;
             if (p.aiTimer <= 0 && p.cooldown <= 0 && pick) {
               const dist = Math.hypot(pick.x - p.baseX, pick.y - p.baseY);
-              const { min, span } = getShotDistRange(p);
+              const { min, span } = getShotDistRange();
               const idealPower = Math.max(0.15, Math.min(0.95, (dist - min) / span));
               p.power = Math.max(0.18, Math.min(0.95, idealPower + (Math.random() - 0.5) * 0.14));
               shootBall(p);
-              p.aiTimer = 0.72 + Math.random() * 0.5;
+              p.aiTimer = 0.72 + Math.random() * 0.48;
             }
           } else {
             const ctrl = readControls(p.id);
             if (Math.abs(ctrl.steer) > 0.08) {
               p.aimAngle = Math.max(
                 p.aimCenter - p.aimSpan,
-                Math.min(p.aimCenter + p.aimSpan, p.aimAngle + ctrl.steer * dt * 1.45)
+                Math.min(p.aimCenter + p.aimSpan, p.aimAngle + ctrl.steer * dt * 1.48)
               );
             } else if (!p.charging) {
               p.aimAngle = p.aimCenter + Math.sin(elapsed * 1.9 + p.id * 1.3) * (p.aimSpan * 0.85);
@@ -740,109 +823,115 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
             if (ctrl.hold && p.cooldown <= 0) {
               p.charging = true;
               p.power = Math.min(1, p.power + dt * 1.15);
-              if (p.power >= 0.99) {
-                shootBall(p);
-              }
+              if (p.power >= 0.99) shootBall(p);
             } else if (p.charging) {
               shootBall(p);
             }
           }
         }
 
-        // Update flying ping-pong balls
+        // Update flying & ricocheting ping-pong balls
         for (let i = balls.length - 1; i >= 0; i--) {
           const b = balls[i];
-          b.progress = Math.min(1, b.progress + dt * 1.75);
+          const owner = players.find((p) => p.id === b.shooterId);
           b.spin += dt * 22;
-          const t = b.progress;
-          const gx = b.startX + (b.targetX - b.startX) * t;
-          const gy = b.startY + (b.targetY - b.startY) * t;
 
-          let h = 0;
-          if (b.isBounceShot) {
-            if (t < 0.56) {
-              const bt = t / 0.56;
-              h = Math.sin(bt * Math.PI) * 58;
-            } else {
-              if (!b.bounced) {
-                b.bounced = true;
-                soundEngine.playPingPongBounce();
-                spawnSplash(gx, gy, '#FEF08A', 7);
+          if (!b.isRicochet) {
+            b.progress = Math.min(1, b.progress + dt * 1.75);
+            const t = b.progress;
+            const gx = b.startX + (b.targetX - b.startX) * t;
+            const gy = b.startY + (b.targetY - b.startY) * t;
+
+            let h = 0;
+            if (b.isBounceShot) {
+              if (t < 0.56) {
+                h = Math.sin((t / 0.56) * Math.PI) * 58;
+              } else {
+                if (!b.bounced) {
+                  b.bounced = true;
+                  soundEngine.playPingPongBounce();
+                  spawnSplash(gx, gy, '#FEF08A', 7);
+                }
+                h = Math.sin(((t - 0.56) / 0.44) * Math.PI) * 95;
               }
-              const bt = (t - 0.56) / 0.44;
-              h = Math.sin(bt * Math.PI) * 95;
+            } else {
+              h = Math.sin(t * Math.PI) * 135;
+            }
+
+            b.trail.push({ x: gx, y: gy, h });
+            if (b.trail.length > 14) b.trail.shift();
+
+            if (b.progress >= 1) {
+              let hitCup: TableCup | null = null;
+              let bestDist = 999;
+              let grazeCup: TableCup | null = null;
+              let grazeDist = 999;
+
+              for (const c of cups) {
+                if (!c.active || !isEnemyCup(b.shooterId, c.ownerId)) continue;
+                const d = Math.hypot(b.targetX - c.x, b.targetY - c.y);
+                if (d <= c.radius * 0.88 && d < bestDist) {
+                  bestDist = d;
+                  hitCup = c;
+                } else if (d <= c.radius + 14 && d < grazeDist) {
+                  grazeDist = d;
+                  grazeCup = c;
+                }
+              }
+
+              if (hitCup) {
+                sinkCupHit(hitCup, owner, b, false);
+                balls.splice(i, 1);
+              } else if (grazeCup) {
+                // Rim Ricochet hop! Can bank into a nearby cup
+                grazeCup.wobble = 1;
+                soundEngine.playPingPongBounce();
+                spawnSplash(b.targetX, b.targetY, '#FEF08A', 8);
+                const ang = Math.atan2(b.targetY - grazeCup.y, b.targetX - grazeCup.x) + (Math.random() - 0.5) * 0.4;
+                b.isRicochet = true;
+                b.ricochetAge = 0;
+                b.rx = b.targetX;
+                b.ry = b.targetY;
+                b.rvx = Math.cos(ang) * 185;
+                b.rvy = Math.sin(ang) * 185;
+                b.rh = 12;
+                b.rhv = 145;
+              } else {
+                if (owner) owner.streak = 0;
+                soundEngine.playPingPongBounce();
+                spawnSplash(b.targetX, b.targetY, '#E2E8F0', 6);
+                balls.splice(i, 1);
+              }
             }
           } else {
-            h = Math.sin(t * Math.PI) * 135;
-          }
+            b.ricochetAge += dt;
+            b.rx += b.rvx * dt;
+            b.ry += b.rvy * dt;
+            b.rh += b.rhv * dt;
+            b.rhv -= 540 * dt;
+            b.trail.push({ x: b.rx, y: b.ry, h: Math.max(0, b.rh) });
+            if (b.trail.length > 14) b.trail.shift();
 
-          b.trail.push({ x: gx, y: gy, h });
-          if (b.trail.length > 14) b.trail.shift();
-
-          if (b.progress >= 1) {
-            // Check cup landing hit
-            let hitCup: TableCup | null = null;
-            let bestDist = 999;
-            for (const c of cups) {
-              if (!c.active || !isEnemyCup(b.shooterId, c.ownerId)) continue;
-              const d = Math.hypot(b.targetX - c.x, b.targetY - c.y);
-              if (d <= c.radius + 10 && d < bestDist) {
-                bestDist = d;
-                hitCup = c;
-              }
-            }
-
-            const owner = players.find((p) => p.id === b.shooterId);
-            if (hitCup && owner) {
-              hitCup.active = false;
-              hitCup.sinkAnim = 1;
-              hitCup.splashRing = 1;
-              owner.cupsCleared += 1;
-              owner.streak += 1;
-              const streakBonus = owner.streak >= 3 ? 1 : 0;
-              const pts = (b.isBounceShot ? 2 : 1) + streakBonus;
-              owner.score += pts;
-
-              spawnSplash(hitCup.x, hitCup.y - 10, hitCup.color, 26);
-              callouts.push({
-                x: hitCup.x,
-                y: hitCup.y - 26,
-                text: b.isBounceShot
-                  ? `+${pts} BOUNCE!`
-                  : owner.streak >= 3
-                    ? `+${pts} ON FIRE!`
-                    : `+${pts} CUP!`,
-                color: b.isBounceShot ? '#FDE047' : owner.color,
-                life: 1.0,
-              });
-              soundEngine.playCupSplash(b.isBounceShot);
-
-              // If an entire rack was cleared, respawn fresh rack for bonus tension!
-              const remainingEnemy = cups.filter((c) => c.active && isEnemyCup(owner.id, c.ownerId));
-              if (remainingEnemy.length === 0) {
-                owner.score += 3;
-                callouts.push({
-                  x: ARENA_W / 2,
-                  y: ARENA_H / 2 - 40,
-                  text: `${owner.name} RACK CLEAR +3!`,
-                  color: '#FDE047',
-                  life: 1.4,
-                });
-                spawnCupRack();
-              }
-              syncHud();
-            } else {
-              if (owner) owner.streak = 0;
-              // Check rim graze wobble
+            if (b.rh <= 0) {
+              let bankCup: TableCup | null = null;
               for (const c of cups) {
-                if (!c.active) continue;
-                const d = Math.hypot(b.targetX - c.x, b.targetY - c.y);
-                if (d < c.radius + 26) c.wobble = 1;
+                if (!c.active || !isEnemyCup(b.shooterId, c.ownerId)) continue;
+                if (Math.hypot(b.rx - c.x, b.ry - c.y) <= c.radius * 0.92) {
+                  bankCup = c;
+                  break;
+                }
               }
-              soundEngine.playPingPongBounce();
-              spawnSplash(b.targetX, b.targetY, '#E2E8F0', 6);
+              if (bankCup) {
+                sinkCupHit(bankCup, owner, b, true);
+              } else {
+                if (owner) owner.streak = 0;
+                soundEngine.playPingPongBounce();
+                spawnSplash(b.rx, b.ry, '#CBD5E1', 5);
+              }
+              balls.splice(i, 1);
+            } else if (b.ricochetAge > 0.75) {
+              balls.splice(i, 1);
             }
-            balls.splice(i, 1);
           }
         }
 
@@ -873,78 +962,136 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
         if (c.life <= 0) callouts.splice(i, 1);
       }
 
-      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, {
-        top: '#2A091B',
-        bottom: '#12030D',
-      });
-      drawTableArena(stage);
+      const { cssW, cssH, dpr } = syncCanvasBitmap(canvas);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      // Sort cups back-to-front by Y so perspective overlaps cleanly
-      const sortedCups = [...cups].sort((a, b) => a.y - b.y);
-      for (const cup of sortedCups) {
-        drawShadedCup(cup);
+      let padSide = 14;
+      let padTop = 14;
+      let padBot = cssW >= 640 ? 138 : 128;
+      if (playerCount >= 2) {
+        const wingW = Math.max(1, cssW - 270);
+        const wingH = Math.max(1, cssH - 28);
+        const sWing = Math.min(wingW / ARENA_W, wingH / ARENA_H);
+        const bandTop = cssW >= 640 ? 134 : 126;
+        const bandW = Math.max(1, cssW - 28);
+        const bandH = Math.max(1, cssH - bandTop * 2);
+        const sBand = Math.min(bandW / ARENA_W, bandH / ARENA_H);
+        if (wingW >= 320 && sWing >= sBand) {
+          padSide = 135;
+          padTop = 14;
+          padBot = 14;
+        } else {
+          padSide = 14;
+          padTop = bandTop;
+          padBot = bandTop;
+        }
       }
+      const availW = Math.max(1, cssW - padSide * 2);
+      const availH = Math.max(1, cssH - padTop - padBot);
+      const scale = Math.min(availW / ARENA_W, availH / ARENA_H);
+      const offsetX = padSide + (availW - ARENA_W * scale) * 0.5;
+      const offsetY = padTop + (availH - ARENA_H * scale) * 0.5;
+      const vLeft = -offsetX / scale;
+      const vTop = -offsetY / scale;
+      const vW = cssW / scale;
+      const vH = cssH / scale;
 
-      // Draw Player Paddles/Launchers & Curved Trajectory Arcs
+      ctx.save();
+      ctx.translate(offsetX, offsetY);
+      ctx.scale(scale, scale);
+
+      drawTableArena(vLeft, vTop, vW, vH);
+
+      const sortedCups = [...cups].sort((a, b) => a.y - b.y);
+      for (const cup of sortedCups) drawShadedCup(cup);
+
       for (const p of players) {
-        const { min, span } = getShotDistRange(p);
+        const { min, span } = getShotDistRange();
         const previewDist = min + p.power * span;
-        const tx = Math.max(170, Math.min(ARENA_W - 170, p.baseX + Math.cos(p.aimAngle) * previewDist));
-        const ty = Math.max(105, Math.min(ARENA_H - 105, p.baseY + Math.sin(p.aimAngle) * previewDist));
+        const tx = Math.max(175, Math.min(ARENA_W - 175, p.baseX + Math.cos(p.aimAngle) * previewDist));
+        const ty = Math.max(110, Math.min(ARENA_H - 110, p.baseY + Math.sin(p.aimAngle) * previewDist));
 
         if (!p.isAi) {
-          const isBounce = p.power >= 0.28 && p.power <= 0.52;
+          const isBounce = p.power >= 0.28 && p.power <= 0.54;
           ctx.save();
           ctx.strokeStyle = p.charging ? (isBounce ? '#FDE047' : '#4ADE80') : p.color;
-          ctx.globalAlpha = p.charging ? 0.85 : 0.36;
-          ctx.lineWidth = p.charging ? 3 : 2;
-          ctx.setLineDash([6, 6]);
+          ctx.globalAlpha = p.charging ? 0.9 : 0.42;
+          ctx.lineWidth = p.charging ? 3.5 : 2.2;
+          ctx.setLineDash([7, 6]);
           ctx.beginPath();
           ctx.moveTo(p.baseX, p.baseY);
           ctx.quadraticCurveTo(
             (p.baseX + tx) * 0.5,
-            (p.baseY + ty) * 0.5 - (p.charging ? 74 : 42),
+            (p.baseY + ty) * 0.5 - (p.charging ? 78 : 44),
             tx,
             ty
           );
           ctx.stroke();
           ctx.setLineDash([]);
 
-          // Landing Ring Preview
           ctx.beginPath();
-          ctx.ellipse(tx, ty, 16, 10, 0, 0, Math.PI * 2);
+          ctx.ellipse(tx, ty, 18, 11, 0, 0, Math.PI * 2);
           ctx.stroke();
+
+          // Power-Charge Arc Gauge around human paddle
+          if (p.charging) {
+            ctx.globalAlpha = 0.95;
+            ctx.strokeStyle = '#090514';
+            ctx.lineWidth = 10;
+            ctx.beginPath();
+            ctx.arc(p.baseX, p.baseY, 36, -Math.PI * 0.8, Math.PI * 0.8);
+            ctx.stroke();
+
+            ctx.strokeStyle = isBounce ? '#FDE047' : '#4ADE80';
+            ctx.lineWidth = 6;
+            ctx.beginPath();
+            ctx.arc(p.baseX, p.baseY, 36, -Math.PI * 0.8, -Math.PI * 0.8 + p.power * Math.PI * 1.6);
+            ctx.stroke();
+          }
           ctx.restore();
         }
 
-        // Sculpted Paddle / Shooter Emblem
+        // Sculpted Paddle Launcher
         ctx.save();
         ctx.translate(p.baseX, p.baseY);
         ctx.rotate(p.aimAngle);
-        ctx.scale(1.24, 1.24);
-        ctx.fillStyle = '#0F172A';
-        ctx.strokeStyle = p.color;
-        ctx.lineWidth = 3;
+        ctx.scale(1.32, 1.32);
+
+        const padGrad = ctx.createRadialGradient(-4, -4, 2, 0, 0, 22);
+        padGrad.addColorStop(0, '#FFFFFF');
+        padGrad.addColorStop(0.35, p.color);
+        padGrad.addColorStop(1, '#0F172A');
+        ctx.fillStyle = padGrad;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 2.6;
         ctx.beginPath();
-        ctx.ellipse(0, 0, 18, 22, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, 0, 17, 22, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = p.color;
+
+        // Aim arrow chevron nose
+        ctx.fillStyle = '#FDE047';
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 1.8;
         ctx.beginPath();
-        ctx.arc(0, 0, 9, 0, Math.PI * 2);
+        ctx.moveTo(26, 0);
+        ctx.lineTo(13, -7);
+        ctx.lineTo(16, 0);
+        ctx.lineTo(13, 7);
+        ctx.closePath();
         ctx.fill();
+        ctx.stroke();
         ctx.restore();
       }
 
-      // Draw Flying Ping-Pong Balls & Spin Trails
       for (const b of balls) {
         for (let i = 0; i < b.trail.length; i++) {
           const tp = b.trail[i];
           ctx.save();
-          ctx.globalAlpha = ((i + 1) / b.trail.length) * 0.36;
-          ctx.fillStyle = b.isBounceShot ? '#FDE047' : b.color;
+          ctx.globalAlpha = ((i + 1) / b.trail.length) * 0.4;
+          ctx.fillStyle = b.isRicochet ? '#38BDF8' : b.isBounceShot ? '#FDE047' : b.color;
           ctx.beginPath();
-          ctx.arc(tp.x, tp.y - tp.h, 6.5, 0, Math.PI * 2);
+          ctx.arc(tp.x, tp.y - tp.h, 7, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
         }
@@ -967,9 +1114,9 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
       for (const c of callouts) {
         ctx.save();
         ctx.globalAlpha = Math.min(1, c.life * 1.4);
-        ctx.font = '900 20px "Outfit", sans-serif';
+        ctx.font = '900 22px "Outfit", sans-serif';
         ctx.textAlign = 'center';
-        ctx.strokeStyle = '#12030D';
+        ctx.strokeStyle = '#090514';
         ctx.lineWidth = 5;
         ctx.strokeText(c.text, c.x, c.y);
         ctx.fillStyle = c.color;
@@ -977,12 +1124,15 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
         ctx.restore();
       }
 
-      endFullStage(ctx);
+      ctx.restore();
       rafId = requestAnimationFrame(tick);
     };
 
     rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
+    return () => {
+      cancelAnimationFrame(rafId);
+      if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
+    };
   }, [matchSeed, onMatchComplete, playerCount, selectedMode]);
 
   useEffect(() => {
@@ -1061,9 +1211,12 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
           <Target className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-1">
+        <span className="mt-0.5 font-mono text-xs font-extrabold tabular-nums">
+          {hud.score} pts
+        </span>
+        <span className="mt-0.5 text-[10px] sm:text-[11px] font-bold opacity-95 inline-flex items-center gap-0.5">
           <Hand className="h-3 w-3" aria-hidden="true" />
-          {pressed ? 'Release!' : 'Shoot!'}
+          {pressed ? 'Release!' : 'Aim & Shoot'}
         </span>
       </button>
     );
@@ -1073,7 +1226,7 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
     <div className="relative z-10 flex h-[100dvh] w-full flex-col overflow-hidden bg-transparent">
       <GameTopBar
         title="Cup Pong"
-        subtitle="Drag pad to steer aim · Hold & release to sink cups (+2 PTS on bounce shots!)"
+        subtitle="Drag pad to steer · Hold & release for Direct (+1) or Gold Bounce (+2) & Rim Banks (+3)!"
         soundEnabled={soundEnabled}
         isPaused={isPaused}
         onToggleSound={onToggleSound}
@@ -1109,10 +1262,7 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
       />
 
       <div className="relative flex flex-1 w-full h-full overflow-hidden">
-        <canvas
-          ref={canvasRef}
-          className="block h-full w-full"
-        />
+        <canvas ref={canvasRef} className="block h-full w-full" />
 
         {countdownText && (
           <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">
@@ -1124,6 +1274,11 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
 
         {playerCount === 1 ? (
           renderRoundCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : playerCount === 2 ? (
+          <>
+            {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
+            {renderRoundCorner(2, 'absolute top-2.5 right-2.5')}
+          </>
         ) : (
           <>
             {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}

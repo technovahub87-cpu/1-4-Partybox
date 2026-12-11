@@ -797,6 +797,29 @@ class SoundEngine {
     this.playTone(205, 0.14, 'sawtooth', 0.1, 0, 140);
     this.playTone(155, 0.18, 'sawtooth', 0.08, 0.06, 110);
   }
+
+  public playFrenzyAlert() {
+    this.playTone(587.33, 0.08, 'triangle', 0.11, 0);
+    this.playTone(880, 0.1, 'triangle', 0.12, 0.06);
+    this.playTone(1174.66, 0.16, 'triangle', 0.13, 0.12);
+  }
+
+  public playStreakChime(streak = 2) {
+    const base = 523.25 * Math.pow(1.06, Math.min(5, Math.max(0, streak - 2)));
+    [base, base * 1.25, base * 1.5, base * 2].forEach((f, idx) =>
+      this.playTone(f, 0.14, 'triangle', 0.11, idx * 0.045)
+    );
+  }
+
+  public playDomeSnap(closed = true) {
+    if (closed) {
+      this.playTone(360, 0.09, 'triangle', 0.12, 0, 140);
+      this.playTone(980, 0.07, 'sine', 0.08, 0.01, 520);
+    } else {
+      this.playTone(440, 0.07, 'sine', 0.1, 0, 740);
+      this.playTone(880, 0.1, 'triangle', 0.09, 0.03, 1174.66);
+    }
+  }
 }
 
 export const soundEngine = new SoundEngine();

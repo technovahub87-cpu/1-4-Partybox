@@ -30,7 +30,7 @@ interface TrayFruit {
   id: number;
   kind: FruitKind;
   angle: number;
-  radius: number;
+  ring: 'outer' | 'inner';
   scale: number;
   spin: number;
   hitFlash: number;
@@ -76,12 +76,7 @@ interface FloatingCallout {
   life: number;
 }
 
-const ARENA_W = 1040;
-const ARENA_H = 600;
 const MATCH_DURATION = 48;
-const CENTER_X = ARENA_W / 2;
-const CENTER_Y = ARENA_H / 2 + 22;
-const PLATTER_RADIUS = 174;
 
 export const FiveFruitsGame: React.FC<ActiveGameProps> = ({
   playerCount,
@@ -144,10 +139,25 @@ export const FiveFruitsGame: React.FC<ActiveGameProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    const getStageMetrics = () => {
+      const w = canvas.clientWidth || window.innerWidth || 1020;
+      const h = canvas.clientHeight || window.innerHeight || 600;
+      const isPortrait = h > w * 1.04;
+      const arenaW = isPortrait ? 640 : 1020;
+      const arenaH = isPortrait ? 860 : 590;
+      const centerX = arenaW / 2;
+      const centerY = arenaH / 2 + (isPortrait ? 4 : 6);
+      const outerRadius = isPortrait ? 194 : 182;
+      const innerRadius = isPortrait ? 96 : 88;
+      return { isPortrait, arenaW, arenaH, centerX, centerY, outerRadius, innerRadius };
+    };
+
+    const initMetrics = getStageMetrics();
+
     const totalParticipants = playerCount === 1 ? 2 : playerCount;
     const baseCornerAngles: Record<1 | 2 | 3 | 4, number> = {
       1: Math.PI * 0.75,
-      2: Math.PI * 0.25,
+      2: playerCount === 2 ? -Math.PI * 0.25 : Math.PI * 0.25,
       3: -Math.PI * 0.75,
       4: -Math.PI * 0.25,
     };
@@ -177,8 +187,8 @@ export const FiveFruitsGame: React.FC<ActiveGameProps> = ({
         aimDir: i % 2 === 0 ? 1 : -1,
         sliceCooldown: 0,
         slashAnim: 0,
-        slashTargetX: CENTER_X,
-        slashTargetY: CENTER_Y,
+        slashTargetX: initMetrics.centerX,
+        slashTargetY: initMetrics.centerY,
         aiThinkTimer: 0.3 + i * 0.2,
       });
     }
@@ -186,7 +196,7 @@ export const FiveFruitsGame: React.FC<ActiveGameProps> = ({
     const pickRandomKind = (allowSpecial: boolean): FruitKind => {
       if (allowSpecial) {
         const r = Math.random();
-        if (r < 0.1) return 'golden';
+        if (r < 0.11) return 'golden';
         if (r < 0.23) return 'bomb';
       }
       return TARGET_FRUITS[Math.floor(Math.random() * TARGET_FRUITS.length)].kind;
@@ -199,9 +209,9 @@ export const FiveFruitsGame: React.FC<ActiveGameProps> = ({
         id: i,
         kind: TARGET_FRUITS[i].kind,
         angle: (i * Math.PI * 2) / 5,
-        radius: PLATTER_RADIUS,
-        scale: 1,
-        spin: 0,
+        ring: 'outer',
+        scale: 1.06,
+        spin: i * 0.6,
         hitFlash: 0,
         respawnTimer: 0,
       });
@@ -211,9 +221,9 @@ export const FiveFruitsGame: React.FC<ActiveGameProps> = ({
         id: 5 + i,
         kind: pickRandomKind(true),
         angle: (i * Math.PI * 2) / 3 + 0.4,
-        radius: 86,
-        scale: 0.92,
-        spin: 0,
+        ring: 'inner',
+        scale: 0.94,
+        spin: i * 0.9,
         hitFlash: 0,
         respawnTimer: 0,
       });
@@ -234,6 +244,7 @@ export const FiveFruitsGame: React.FC<ActiveGameProps> = ({
     let finished = false;
     let hudSyncTimer = 0;
     let rafId = 0;
+    let countdownClearTimer: number | null = null;
     let lastTime = performance.now();
 
     const syncHud = () => {
@@ -246,8 +257,9 @@ export const FiveFruitsGame: React.FC<ActiveGameProps> = ({
 
     const spawnBurst = (x: number, y: number, color: string, count = 18) => {
       for (let i = 0; i < count; i++) {
+        if (particles.length >= 90) particles.shift();
         const a = Math.random() * Math.PI * 2;
-        const speed = 70 + Math.random() * 260;
+        const speed = 75 + Math.random() * 270;
         const life = 0.45 + Math.random() * 0.4;
         particles.push({
           x,
@@ -255,30 +267,43 @@ export const FiveFruitsGame: React.FC<ActiveGameProps> = ({
           vx: Math.cos(a) * speed,
           vy: Math.sin(a) * speed - 40,
           color,
-          size: 3 + Math.random() * 5,
+          size: 3.5 + Math.random() * 5.5,
           life,
           maxLife: life,
         });
       }
     };
 
-    const getFruitPos = (f: TrayFruit) => {
-      const rot = f.radius > 120 ? platterRotation : innerRotation;
+    const getFruitPos = (f: TrayFruit, m: ReturnType<typeof getStageMetrics>) => {
+      const rot = f.ring === 'outer' ? platterRotation : innerRotation;
+      const rad = f.ring === 'outer' ? m.outerRadius : m.innerRadius;
       const a = f.angle + rot;
       return {
-        x: CENTER_X + Math.cos(a) * f.radius,
-        y: CENTER_Y + Math.sin(a) * f.radius,
+        x: m.centerX + Math.cos(a) * rad,
+        y: m.centerY + Math.sin(a) * rad,
       };
     };
 
-    const getPlayerOrigin = (id: 1 | 2 | 3 | 4) => {
+    const getPlayerOrigin = (id: 1 | 2 | 3 | 4, m: ReturnType<typeof getStageMetrics>) => {
       if (playerCount === 1) {
-        return id === 1 ? { x: CENTER_X, y: ARENA_H - 42 } : { x: CENTER_X, y: 84 };
+        return id === 1
+          ? { x: m.centerX, y: m.arenaH - (m.isPortrait ? 138 : 114) }
+          : { x: m.centerX, y: m.isPortrait ? 86 : 74 };
       }
-      if (id === 1) return { x: 148, y: ARENA_H - 72 };
-      if (id === 2) return { x: ARENA_W - 148, y: ARENA_H - 72 };
-      if (id === 3) return { x: 148, y: 108 };
-      return { x: ARENA_W - 148, y: 108 };
+      const padX = m.isPortrait ? 132 : 168;
+      const padYBottom = m.isPortrait ? 134 : 96;
+      const padYTop = m.isPortrait ? 128 : 96;
+
+      if (playerCount === 2) {
+        // Diagonally opposite corners: P1 Left-Bottom, P2 Right-Top
+        return id === 1
+          ? { x: padX, y: m.arenaH - padYBottom }
+          : { x: m.arenaW - padX, y: padYTop };
+      }
+      if (id === 1) return { x: padX, y: m.arenaH - padYBottom };
+      if (id === 2) return { x: m.arenaW - padX, y: m.arenaH - padYBottom };
+      if (id === 3) return { x: padX, y: padYTop };
+      return { x: m.arenaW - padX, y: padYTop };
     };
 
     const readControls = (id: 1 | 2 | 3 | 4) => {
@@ -305,25 +330,24 @@ export const FiveFruitsGame: React.FC<ActiveGameProps> = ({
       return { steer, fire };
     };
 
-    const performSlice = (p: OrchardPlayer) => {
+    const performSlice = (p: OrchardPlayer, m: ReturnType<typeof getStageMetrics>) => {
       if (p.sliceCooldown > 0) return;
-      p.sliceCooldown = 0.34;
-      const origin = getPlayerOrigin(p.id);
+      p.sliceCooldown = 0.32;
+      const origin = getPlayerOrigin(p.id, m);
       const dirX = Math.cos(p.aimAngle);
       const dirY = Math.sin(p.aimAngle);
 
-      // Find closest active fruit along the slice beam
       let bestFruit: TrayFruit | null = null;
-      let bestDistToBeam = 46;
+      let bestDistToBeam = 52;
       let bestAlong = 9999;
 
       for (const f of fruits) {
         if (f.respawnTimer > 0) continue;
-        const pos = getFruitPos(f);
+        const pos = getFruitPos(f, m);
         const rx = pos.x - origin.x;
         const ry = pos.y - origin.y;
         const along = rx * dirX + ry * dirY;
-        if (along < 40 || along > 560) continue;
+        if (along < 36 || along > 660) continue;
         const perp = Math.abs(rx * -dirY + ry * dirX);
         if (perp < bestDistToBeam && along < bestAlong) {
           bestDistToBeam = perp;
@@ -333,7 +357,7 @@ export const FiveFruitsGame: React.FC<ActiveGameProps> = ({
       }
 
       if (bestFruit) {
-        const fPos = getFruitPos(bestFruit);
+        const fPos = getFruitPos(bestFruit, m);
         p.slashAnim = 1;
         p.slashTargetX = fPos.x;
         p.slashTargetY = fPos.y;
@@ -344,13 +368,15 @@ export const FiveFruitsGame: React.FC<ActiveGameProps> = ({
           shake = 0.85;
           spawnBurst(fPos.x, fPos.y, '#EF4444', 24);
           spawnBurst(fPos.x, fPos.y, '#FACC15', 14);
-          callouts.push({ x: fPos.x, y: fPos.y - 12, text: '-2 OUCH!', color: '#FB7185', life: 0.9 });
+          if (callouts.length >= 14) callouts.shift();
+          callouts.push({ x: fPos.x, y: fPos.y - 14, text: '-2 OUCH!', color: '#FB7185', life: 0.9 });
           soundEngine.playFruitHazard();
         } else if (bestFruit.kind === 'golden') {
           p.score += 5;
           p.combo += 1;
           spawnBurst(fPos.x, fPos.y, '#FDE047', 26);
-          callouts.push({ x: fPos.x, y: fPos.y - 12, text: '+5 STAR FRUIT!', color: '#FDE047', life: 0.95 });
+          if (callouts.length >= 14) callouts.shift();
+          callouts.push({ x: fPos.x, y: fPos.y - 14, text: '+5 STAR FRUIT!', color: '#FDE047', life: 0.95 });
           soundEngine.playFruitSlice(true);
         } else {
           const def = TARGET_FRUITS.find((t) => t.kind === bestFruit!.kind)!;
@@ -361,41 +387,42 @@ export const FiveFruitsGame: React.FC<ActiveGameProps> = ({
           const pts = frenzyTimer > 0 ? 3 : isNewFor5 ? 2 : 1;
           p.score += pts;
           p.combo += 1;
-          spawnBurst(fPos.x, fPos.y, def.juice, 20);
+          spawnBurst(fPos.x, fPos.y, def.juice, 22);
 
           if (p.collectedKinds.length >= 5) {
             p.collectedKinds = [];
             p.score += 5;
             shake = 0.45;
-            spawnBurst(fPos.x, fPos.y, '#FACC15', 32);
+            spawnBurst(fPos.x, fPos.y, '#FACC15', 30);
+            if (callouts.length >= 14) callouts.shift();
             callouts.push({
               x: fPos.x,
-              y: fPos.y - 18,
+              y: fPos.y - 20,
               text: '5-FRUIT MIX +5!',
               color: '#4ADE80',
               life: 1.15,
             });
             soundEngine.playFruitSlice(true);
           } else {
+            if (callouts.length >= 14) callouts.shift();
             callouts.push({
               x: fPos.x,
-              y: fPos.y - 12,
+              y: fPos.y - 14,
               text: isNewFor5 ? `+${pts} NEW!` : `+${pts}`,
               color: def.juice,
-              life: 0.75,
+              life: 0.78,
             });
             soundEngine.playFruitSlice(false);
           }
         }
 
-        bestFruit.respawnTimer = 0.75;
+        bestFruit.respawnTimer = 0.72;
         bestFruit.hitFlash = 1;
         syncHud();
       } else {
-        // Missed slice whiff
         p.slashAnim = 0.75;
-        p.slashTargetX = origin.x + dirX * 260;
-        p.slashTargetY = origin.y + dirY * 260;
+        p.slashTargetX = origin.x + dirX * 280;
+        p.slashTargetY = origin.y + dirY * 280;
         soundEngine.playClick();
       }
     };
@@ -405,54 +432,58 @@ export const FiveFruitsGame: React.FC<ActiveGameProps> = ({
       ctx.translate(x, y);
       ctx.rotate(spin);
 
-      // Soft tray shadow
-      ctx.fillStyle = 'rgba(0,0,0,0.34)';
+      // Ground contact shadow on pedestal
+      ctx.fillStyle = 'rgba(9, 5, 20, 0.44)';
       ctx.beginPath();
-      ctx.ellipse(3, r * 0.82, r * 0.85, r * 0.34, 0, 0, Math.PI * 2);
+      ctx.ellipse(2, r * 0.78, r * 0.88, r * 0.34, 0, 0, Math.PI * 2);
       ctx.fill();
 
       if (kind === 'apple') {
-        const g = ctx.createRadialGradient(-r * 0.3, -r * 0.3, 3, 0, 0, r * 1.1);
-        g.addColorStop(0, '#FCA5A5');
-        g.addColorStop(0.45, '#EF4444');
+        const g = ctx.createRadialGradient(-r * 0.32, -r * 0.34, 3, 0, 0, r * 1.12);
+        g.addColorStop(0, '#FECACA');
+        g.addColorStop(0.38, '#EF4444');
         g.addColorStop(1, '#991B1B');
         ctx.fillStyle = g;
-        ctx.strokeStyle = '#450A0A';
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 2.6;
         ctx.beginPath();
-        ctx.moveTo(0, -r * 0.65);
-        ctx.bezierCurveTo(r * 0.9, -r * 1.05, r * 1.1, r * 0.55, 0, r * 0.92);
-        ctx.bezierCurveTo(-r * 1.1, r * 0.55, -r * 0.9, -r * 1.05, 0, -r * 0.65);
+        ctx.moveTo(0, -r * 0.66);
+        ctx.bezierCurveTo(r * 0.96, -r * 1.06, r * 1.14, r * 0.56, 0, r * 0.94);
+        ctx.bezierCurveTo(-r * 1.14, r * 0.56, -r * 0.96, -r * 1.06, 0, -r * 0.66);
         ctx.fill();
         ctx.stroke();
 
-        // Stem + leaf
+        // Stem + rich green leaf
         ctx.strokeStyle = '#78350F';
-        ctx.lineWidth = 3.5;
+        ctx.lineWidth = 4;
+        ctx.lineCap = 'round';
         ctx.beginPath();
         ctx.moveTo(0, -r * 0.65);
-        ctx.quadraticCurveTo(3, -r * 1.05, 6, -r * 1.15);
+        ctx.quadraticCurveTo(3, -r * 1.06, 7, -r * 1.18);
         ctx.stroke();
+
         ctx.fillStyle = '#22C55E';
+        ctx.strokeStyle = '#052E16';
+        ctx.lineWidth = 1.8;
         ctx.beginPath();
-        ctx.ellipse(9, -r * 0.95, 9, 4.5, -0.4, 0, Math.PI * 2);
+        ctx.ellipse(10, -r * 0.95, 10, 5, -0.4, 0, Math.PI * 2);
         ctx.fill();
+        ctx.stroke();
       } else if (kind === 'orange') {
-        const g = ctx.createRadialGradient(-r * 0.32, -r * 0.32, 3, 0, 0, r);
+        const g = ctx.createRadialGradient(-r * 0.34, -r * 0.34, 3, 0, 0, r);
         g.addColorStop(0, '#FEF08A');
-        g.addColorStop(0.45, '#F97316');
+        g.addColorStop(0.42, '#FB923C');
         g.addColorStop(1, '#C2410C');
         ctx.fillStyle = g;
-        ctx.strokeStyle = '#7C2D12';
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 2.6;
         ctx.beginPath();
-        ctx.arc(0, 0, r * 0.92, 0, Math.PI * 2);
+        ctx.arc(0, 0, r * 0.94, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
 
-        // Citrus segment gleam
-        ctx.strokeStyle = 'rgba(255,255,255,0.28)';
-        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+        ctx.lineWidth = 1.8;
         for (let s = 0; s < 6; s++) {
           const a = (s * Math.PI) / 3;
           ctx.beginPath();
@@ -461,55 +492,58 @@ export const FiveFruitsGame: React.FC<ActiveGameProps> = ({
           ctx.stroke();
         }
         ctx.fillStyle = '#16A34A';
+        ctx.strokeStyle = '#052E16';
+        ctx.lineWidth = 1.6;
         ctx.beginPath();
-        ctx.ellipse(6, -r * 0.94, 8, 4, -0.35, 0, Math.PI * 2);
+        ctx.ellipse(7, -r * 0.94, 9, 4.5, -0.35, 0, Math.PI * 2);
         ctx.fill();
+        ctx.stroke();
       } else if (kind === 'strawberry') {
-        const g = ctx.createRadialGradient(-r * 0.25, -r * 0.25, 2, 0, 0, r);
-        g.addColorStop(0, '#F9A8D4');
+        const g = ctx.createRadialGradient(-r * 0.28, -r * 0.28, 2, 0, 0, r);
+        g.addColorStop(0, '#FBCFE8');
         g.addColorStop(0.45, '#F43F5E');
         g.addColorStop(1, '#9F1239');
         ctx.fillStyle = g;
-        ctx.strokeStyle = '#4C0519';
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 2.6;
         ctx.beginPath();
         ctx.moveTo(0, -r * 0.72);
-        ctx.bezierCurveTo(r * 0.95, -r * 0.7, r * 0.85, r * 0.35, 0, r * 0.96);
-        ctx.bezierCurveTo(-r * 0.85, r * 0.35, -r * 0.95, -r * 0.7, 0, -r * 0.72);
+        ctx.bezierCurveTo(r * 0.98, -r * 0.7, r * 0.88, r * 0.36, 0, r * 0.98);
+        ctx.bezierCurveTo(-r * 0.88, r * 0.36, -r * 0.98, -r * 0.7, 0, -r * 0.72);
         ctx.fill();
         ctx.stroke();
 
-        // Golden seeds
         ctx.fillStyle = '#FDE047';
         for (const [sx, sy] of [
-          [-9, -6],
-          [9, -6],
-          [-6, 6],
-          [6, 6],
-          [0, 15],
+          [-10, -6],
+          [10, -6],
+          [-7, 7],
+          [7, 7],
+          [0, 17],
           [0, -4],
         ]) {
           ctx.beginPath();
-          ctx.ellipse(sx, sy, 1.8, 2.6, 0, 0, Math.PI * 2);
+          ctx.ellipse(sx, sy, 2, 3, 0, 0, Math.PI * 2);
           ctx.fill();
         }
-        // Scalloped green crown
         ctx.fillStyle = '#22C55E';
+        ctx.strokeStyle = '#052E16';
+        ctx.lineWidth = 1.8;
         ctx.beginPath();
-        ctx.moveTo(-14, -r * 0.68);
-        ctx.lineTo(-6, -r * 0.96);
+        ctx.moveTo(-16, -r * 0.68);
+        ctx.lineTo(-7, -r * 0.98);
         ctx.lineTo(0, -r * 0.72);
-        ctx.lineTo(6, -r * 0.96);
-        ctx.lineTo(14, -r * 0.68);
+        ctx.lineTo(7, -r * 0.98);
+        ctx.lineTo(16, -r * 0.68);
         ctx.closePath();
         ctx.fill();
+        ctx.stroke();
       } else if (kind === 'watermelon') {
-        // Thick wedge slice: green rind + pale pith + juicy crimson flesh + seeds
         ctx.fillStyle = '#15803D';
-        ctx.strokeStyle = '#052E16';
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 2.6;
         ctx.beginPath();
-        ctx.arc(0, -r * 0.35, r * 1.05, 0.18 * Math.PI, 0.82 * Math.PI);
+        ctx.arc(0, -r * 0.35, r * 1.08, 0.18 * Math.PI, 0.82 * Math.PI);
         ctx.lineTo(0, -r * 0.35);
         ctx.closePath();
         ctx.fill();
@@ -517,117 +551,192 @@ export const FiveFruitsGame: React.FC<ActiveGameProps> = ({
 
         ctx.fillStyle = '#DCFCE7';
         ctx.beginPath();
-        ctx.arc(0, -r * 0.35, r * 0.9, 0.2 * Math.PI, 0.8 * Math.PI);
+        ctx.arc(0, -r * 0.35, r * 0.92, 0.2 * Math.PI, 0.8 * Math.PI);
         ctx.lineTo(0, -r * 0.35);
         ctx.closePath();
         ctx.fill();
 
-        const wg = ctx.createRadialGradient(0, -r * 0.1, 3, 0, r * 0.2, r * 0.9);
+        const wg = ctx.createRadialGradient(0, -r * 0.1, 3, 0, r * 0.2, r * 0.92);
         wg.addColorStop(0, '#FB7185');
         wg.addColorStop(1, '#DC2626');
         ctx.fillStyle = wg;
         ctx.beginPath();
-        ctx.arc(0, -r * 0.35, r * 0.8, 0.21 * Math.PI, 0.79 * Math.PI);
+        ctx.arc(0, -r * 0.35, r * 0.82, 0.21 * Math.PI, 0.79 * Math.PI);
         ctx.lineTo(0, -r * 0.35);
         ctx.closePath();
         ctx.fill();
 
         ctx.fillStyle = '#0F172A';
         for (const [sx, sy] of [
-          [-9, 8],
-          [0, 14],
-          [9, 8],
+          [-10, 9],
+          [0, 16],
+          [10, 9],
         ]) {
           ctx.beginPath();
-          ctx.ellipse(sx, sy, 2.1, 3.2, 0, 0, Math.PI * 2);
+          ctx.ellipse(sx, sy, 2.3, 3.5, 0, 0, Math.PI * 2);
           ctx.fill();
         }
       } else if (kind === 'grapes') {
         const orbs = [
-          [-9, -7],
-          [0, -9],
-          [9, -7],
+          [-10, -8],
+          [0, -10],
+          [10, -8],
           [-6, 3],
           [6, 3],
-          [0, 13],
+          [0, 15],
         ];
         ctx.strokeStyle = '#78350F';
-        ctx.lineWidth = 3;
+        ctx.lineWidth = 3.5;
+        ctx.lineCap = 'round';
         ctx.beginPath();
         ctx.moveTo(0, -12);
         ctx.lineTo(0, -r * 0.98);
         ctx.stroke();
         ctx.fillStyle = '#22C55E';
+        ctx.strokeStyle = '#052E16';
+        ctx.lineWidth = 1.6;
         ctx.beginPath();
-        ctx.ellipse(8, -r * 0.85, 8, 4, -0.35, 0, Math.PI * 2);
+        ctx.ellipse(9, -r * 0.85, 9, 4.5, -0.35, 0, Math.PI * 2);
         ctx.fill();
+        ctx.stroke();
 
         for (const [ox, oy] of orbs) {
-          const gg = ctx.createRadialGradient(ox - 2.5, oy - 2.5, 1, ox, oy, 8.5);
-          gg.addColorStop(0, '#E9D5FF');
-          gg.addColorStop(0.5, '#A855F7');
+          const gg = ctx.createRadialGradient(ox - 2.5, oy - 2.5, 1, ox, oy, 9.5);
+          gg.addColorStop(0, '#F3E8FF');
+          gg.addColorStop(0.45, '#A855F7');
           gg.addColorStop(1, '#581C87');
           ctx.fillStyle = gg;
-          ctx.strokeStyle = '#3B0764';
-          ctx.lineWidth = 1.5;
+          ctx.strokeStyle = '#090514';
+          ctx.lineWidth = 2;
           ctx.beginPath();
-          ctx.arc(ox, oy, 8.2, 0, Math.PI * 2);
+          ctx.arc(ox, oy, 9.2, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
         }
       } else if (kind === 'golden') {
-        // Radiant 5-point Star-Fruit Crown
-        const g = ctx.createRadialGradient(-4, -4, 2, 0, 0, r * 1.15);
+        const g = ctx.createRadialGradient(-4, -4, 2, 0, 0, r * 1.18);
         g.addColorStop(0, '#FEF9C3');
         g.addColorStop(0.5, '#FACC15');
         g.addColorStop(1, '#B45309');
         ctx.fillStyle = g;
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 2.2;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 2.6;
         ctx.beginPath();
         for (let i = 0; i < 10; i++) {
           const a = (i * Math.PI) / 5 - Math.PI / 2;
-          const rad = i % 2 === 0 ? r * 1.08 : r * 0.52;
+          const rad = i % 2 === 0 ? r * 1.12 : r * 0.54;
           if (i === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
           else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
         }
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
+
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
       } else {
-        // Spiky Rotten Hazard Bomb
-        const bg = ctx.createRadialGradient(-6, -6, 3, 0, 0, r * 0.95);
-        bg.addColorStop(0, '#475569');
-        bg.addColorStop(0.55, '#1E293B');
+        // Spiky Hazard Bomb
+        const bg = ctx.createRadialGradient(-6, -6, 3, 0, 0, r * 0.98);
+        bg.addColorStop(0, '#64748B');
+        bg.addColorStop(0.5, '#1E293B');
         bg.addColorStop(1, '#020617');
         ctx.fillStyle = bg;
         ctx.strokeStyle = '#EF4444';
-        ctx.lineWidth = 2.5;
+        ctx.lineWidth = 2.8;
         ctx.beginPath();
-        ctx.arc(0, 0, r * 0.82, 0, Math.PI * 2);
+        ctx.arc(0, 0, r * 0.86, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
 
-        // Danger X & Fuse Spark
         ctx.strokeStyle = '#F87171';
-        ctx.lineWidth = 3.5;
+        ctx.lineWidth = 3.8;
+        ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.moveTo(-8, -8);
-        ctx.lineTo(8, 8);
-        ctx.moveTo(8, -8);
-        ctx.lineTo(-8, 8);
+        ctx.moveTo(-9, -9);
+        ctx.lineTo(9, 9);
+        ctx.moveTo(9, -9);
+        ctx.lineTo(-9, 9);
         ctx.stroke();
 
         ctx.fillStyle = '#FDE047';
         ctx.beginPath();
-        ctx.arc(r * 0.62, -r * 0.72, 4 + Math.sin(elapsed * 22) * 1.8, 0, Math.PI * 2);
+        ctx.arc(r * 0.64, -r * 0.72, 4.5 + Math.sin(elapsed * 22) * 2, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Specular rim gloss
-      ctx.fillStyle = 'rgba(255,255,255,0.38)';
+      // Gloss highlight arc
+      ctx.fillStyle = 'rgba(255,255,255,0.42)';
       ctx.beginPath();
-      ctx.ellipse(-r * 0.34, -r * 0.36, r * 0.2, r * 0.1, -0.55, 0, Math.PI * 2);
+      ctx.ellipse(-r * 0.34, -r * 0.36, r * 0.22, r * 0.11, -0.55, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    };
+
+    const drawHarvesterLauncher = (p: OrchardPlayer, ox: number, oy: number) => {
+      ctx.save();
+      ctx.translate(ox, oy);
+      ctx.rotate(p.aimAngle);
+
+      // Soft contact shadow
+      ctx.fillStyle = 'rgba(9, 5, 20, 0.48)';
+      ctx.beginPath();
+      ctx.ellipse(-2, 4, 28, 22, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Swept shoulder fins
+      ctx.fillStyle = '#0F172A';
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(-16, -24);
+      ctx.quadraticCurveTo(4, -22, 16, -10);
+      ctx.lineTo(6, 0);
+      ctx.lineTo(16, 10);
+      ctx.quadraticCurveTo(4, 22, -16, 24);
+      ctx.quadraticCurveTo(-24, 0, -16, -24);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Tapered blade slicer nozzle
+      const barrelGrad = ctx.createLinearGradient(4, -10, 34, 10);
+      barrelGrad.addColorStop(0, '#FFFFFF');
+      barrelGrad.addColorStop(0.45, p.color);
+      barrelGrad.addColorStop(1, '#1E293B');
+      ctx.fillStyle = barrelGrad;
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(4, -10);
+      ctx.quadraticCurveTo(22, -8, 34, 0);
+      ctx.quadraticCurveTo(22, 8, 4, 10);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Sculpted radial dome hull
+      const domeGrad = ctx.createRadialGradient(-5, -5, 2, 0, 0, 21);
+      domeGrad.addColorStop(0, '#FFFFFF');
+      domeGrad.addColorStop(0.45, p.color);
+      domeGrad.addColorStop(1, '#0F172A');
+      ctx.fillStyle = domeGrad;
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 19, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Glowing crystal core
+      ctx.fillStyle = p.slashAnim > 0 ? '#FEF08A' : '#090514';
+      ctx.beginPath();
+      ctx.arc(2, 0, 7.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.65)';
+      ctx.beginPath();
+      ctx.arc(-1, -2.5, 2.5, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.restore();
@@ -642,6 +751,7 @@ export const FiveFruitsGame: React.FC<ActiveGameProps> = ({
         return;
       }
 
+      const m = getStageMetrics();
       elapsed += dt;
       shake = Math.max(0, shake - dt * 2.5);
 
@@ -656,14 +766,13 @@ export const FiveFruitsGame: React.FC<ActiveGameProps> = ({
         if (countdownTimer <= 0) {
           setCountdownText('SLICE!');
           soundEngine.playCountdownTick(true);
-          window.setTimeout(() => setCountdownText(''), 500);
+          countdownClearTimer = window.setTimeout(() => setCountdownText(''), 500);
         }
       } else if (!finished) {
         remaining = Math.max(0, remaining - dt);
         platterRotation += dt * (frenzyTimer > 0 ? 1.15 : 0.72);
-        innerRotation -= dt * (frenzyTimer > 0 ? 1.5 : 1.05);
+        innerRotation -= dt * (frenzyTimer > 0 ? 1.52 : 1.05);
 
-        // Periodic 5-Fruit Frenzy event
         if (frenzyTimer > 0) {
           frenzyTimer = Math.max(0, frenzyTimer - dt);
           if (frenzyTimer <= 0) setFrenzyActive(false);
@@ -682,7 +791,6 @@ export const FiveFruitsGame: React.FC<ActiveGameProps> = ({
           }
         }
 
-        // Update fruit respawns
         for (const f of fruits) {
           f.spin += dt * 0.7;
           f.hitFlash = Math.max(0, f.hitFlash - dt * 4);
@@ -698,32 +806,30 @@ export const FiveFruitsGame: React.FC<ActiveGameProps> = ({
           }
         }
 
-        // Player aiming & slicing
         for (const p of players) {
           p.sliceCooldown = Math.max(0, p.sliceCooldown - dt);
           p.slashAnim = Math.max(0, p.slashAnim - dt * 4.5);
 
-          const origin = getPlayerOrigin(p.id);
-          const centerAngle = Math.atan2(CENTER_Y - origin.y, CENTER_X - origin.x);
+          const origin = getPlayerOrigin(p.id, m);
+          const centerAngle = Math.atan2(m.centerY - origin.y, m.centerX - origin.x);
 
           if (p.isAi) {
             p.aimAngle = centerAngle + Math.sin(elapsed * 1.9 + p.id) * 0.68;
             p.aiThinkTimer -= dt;
             if (p.aiThinkTimer <= 0 && p.sliceCooldown <= 0) {
-              // Check if a non-bomb fruit lies near AI beam
               const dirX = Math.cos(p.aimAngle);
               const dirY = Math.sin(p.aimAngle);
               const goodTarget = fruits.find((f) => {
                 if (f.respawnTimer > 0 || f.kind === 'bomb') return false;
-                const pos = getFruitPos(f);
+                const pos = getFruitPos(f, m);
                 const rx = pos.x - origin.x;
                 const ry = pos.y - origin.y;
                 const along = rx * dirX + ry * dirY;
                 const perp = Math.abs(rx * -dirY + ry * dirX);
-                return along > 45 && along < 520 && perp < 34;
+                return along > 42 && along < 580 && perp < 38;
               });
               if (goodTarget) {
-                performSlice(p);
+                performSlice(p, m);
                 p.aiThinkTimer = 0.42 + Math.random() * 0.32;
               }
             }
@@ -732,11 +838,10 @@ export const FiveFruitsGame: React.FC<ActiveGameProps> = ({
             if (Math.abs(ctrl.steer) > 0.12) {
               p.aimAngle += ctrl.steer * dt * 2.15;
             } else {
-              // Gentle auto-sweep around center platter so tapping corner button feels great!
-              p.aimAngle = centerAngle + Math.sin(elapsed * 1.8 + p.id * 1.1) * 0.62;
+              p.aimAngle = centerAngle + Math.sin(elapsed * 1.85 + p.id * 1.15) * 0.64;
             }
             if (ctrl.fire) {
-              performSlice(p);
+              performSlice(p, m);
             }
           }
         }
@@ -787,7 +892,10 @@ export const FiveFruitsGame: React.FC<ActiveGameProps> = ({
             winningHumanIds,
             entries: players.map((p) => ({
               slotId: p.id,
-              name: p.name,
+              name:
+                selectedMode === '2v2'
+                  ? `${p.name} · Team ${p.id === 1 || p.id === 3 ? 'A' : 'B'}`
+                  : p.name,
               isAi: p.isAi,
               colorHex: p.color,
               scoreLabel: `${p.score} PTS`,
@@ -811,13 +919,13 @@ export const FiveFruitsGame: React.FC<ActiveGameProps> = ({
       }
       for (let i = callouts.length - 1; i >= 0; i--) {
         const c = callouts[i];
-        c.y -= 36 * dt;
+        c.y -= 38 * dt;
         c.life -= dt;
         if (c.life <= 0) callouts.splice(i, 1);
       }
 
-      // === RENDER TROPICAL ORCHARD JUICE ARENA ===
-      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, {
+      // === RENDER FULL-BLEED TROPICAL ORCHARD JUICE ARENA ===
+      const stage = beginFullStage(ctx, canvas, m.arenaW, m.arenaH, {
         top: '#2D1422',
         mid: '#190A17',
         bottom: '#09040D',
@@ -838,100 +946,116 @@ export const FiveFruitsGame: React.FC<ActiveGameProps> = ({
       }
 
       const bgGrad = ctx.createRadialGradient(
-        CENTER_X,
-        CENTER_Y,
+        m.centerX,
+        m.centerY,
         40,
-        CENTER_X,
-        CENTER_Y,
-        Math.max(vw, vh) * 0.7,
+        m.centerX,
+        m.centerY,
+        Math.max(vw, vh) * 0.72
       );
-      bgGrad.addColorStop(0, frenzyTimer > 0 ? '#4A1230' : '#2D1422');
-      bgGrad.addColorStop(0.65, '#190A17');
+      bgGrad.addColorStop(0, frenzyTimer > 0 ? '#551438' : '#311528');
+      bgGrad.addColorStop(0.62, '#1A0B18');
       bgGrad.addColorStop(1, '#09040D');
       ctx.fillStyle = bgGrad;
       ctx.fillRect(vl, vt, vw, vh);
 
       // Subtle Diagonal Bamboo Deck Planks
-      ctx.strokeStyle = 'rgba(255, 190, 120, 0.05)';
-      ctx.lineWidth = 2;
-      const startX = Math.floor((vl - 200) / 64) * 64;
-      for (let x = startX; x < vr + 200; x += 64) {
+      ctx.strokeStyle = 'rgba(255, 190, 120, 0.055)';
+      ctx.lineWidth = 2.2;
+      const startX = Math.floor((vl - 200) / 68) * 68;
+      for (let x = startX; x < vr + 200; x += 68) {
         ctx.beginPath();
         ctx.moveTo(x, vt);
-        ctx.lineTo(x + 120, vb);
+        ctx.lineTo(x + 128, vb);
         ctx.stroke();
       }
 
-      // Central Spinning Wooden Platter
+      // Central Spinning Mahogany & Brass Platter
       const outerPlatterGrad = ctx.createRadialGradient(
-        CENTER_X - 40,
-        CENTER_Y - 40,
+        m.centerX - 42,
+        m.centerY - 42,
         24,
-        CENTER_X,
-        CENTER_Y,
-        PLATTER_RADIUS + 54
+        m.centerX,
+        m.centerY,
+        m.outerRadius + 58
       );
-      outerPlatterGrad.addColorStop(0, '#92400E');
+      outerPlatterGrad.addColorStop(0, '#9A4410');
       outerPlatterGrad.addColorStop(0.7, '#78350F');
       outerPlatterGrad.addColorStop(1, '#451A03');
       ctx.fillStyle = outerPlatterGrad;
       ctx.strokeStyle = frenzyTimer > 0 ? '#FDE047' : '#F59E0B';
-      ctx.lineWidth = frenzyTimer > 0 ? 5 : 3;
+      ctx.lineWidth = frenzyTimer > 0 ? 6 : 4;
       ctx.beginPath();
-      ctx.arc(CENTER_X, CENTER_Y, PLATTER_RADIUS + 48, 0, Math.PI * 2);
+      ctx.arc(m.centerX, m.centerY, m.outerRadius + 52, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      // Inner Carved Brass Ring
-      ctx.strokeStyle = 'rgba(253, 224, 71, 0.32)';
-      ctx.lineWidth = 2.5;
+      // Carved Wood Grain & Brass Ring
+      ctx.strokeStyle = 'rgba(253, 224, 71, 0.34)';
+      ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.arc(CENTER_X, CENTER_Y, 126, 0, Math.PI * 2);
+      ctx.arc(m.centerX, m.centerY, m.innerRadius + 38, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(251, 146, 60, 0.16)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(m.centerX, m.centerY, m.outerRadius, 0, Math.PI * 2);
       ctx.stroke();
 
       // Center Juice Emblem
-      const hubGrad = ctx.createRadialGradient(CENTER_X - 6, CENTER_Y - 6, 4, CENTER_X, CENTER_Y, 36);
+      const hubGrad = ctx.createRadialGradient(
+        m.centerX - 6,
+        m.centerY - 6,
+        4,
+        m.centerX,
+        m.centerY,
+        40
+      );
       hubGrad.addColorStop(0, '#FEF08A');
       hubGrad.addColorStop(0.55, '#F97316');
       hubGrad.addColorStop(1, '#9A3412');
       ctx.fillStyle = hubGrad;
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.arc(CENTER_X, CENTER_Y, 34, 0, Math.PI * 2);
+      ctx.arc(m.centerX, m.centerY, 37, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
       ctx.fillStyle = '#FFFFFF';
       ctx.font = '900 13px "Outfit", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(frenzyTimer > 0 ? '5x!' : '5 FRUITS', CENTER_X, CENTER_Y);
+      ctx.fillText(frenzyTimer > 0 ? '5x!' : '5 FRUITS', m.centerX, m.centerY);
 
-      // Pedestal Discs & Fruits
+      // Pedestal Discs & Rich Shaded Fruits
       for (const f of fruits) {
-        const pos = getFruitPos(f);
-        ctx.fillStyle = 'rgba(15, 6, 4, 0.45)';
-        ctx.strokeStyle = 'rgba(251, 191, 36, 0.25)';
-        ctx.lineWidth = 2;
+        const pos = getFruitPos(f, m);
+        ctx.fillStyle = 'rgba(15, 6, 4, 0.5)';
+        ctx.strokeStyle = 'rgba(251, 191, 36, 0.34)';
+        ctx.lineWidth = 2.2;
         ctx.beginPath();
-        ctx.arc(pos.x, pos.y, 38 * f.scale, 0, Math.PI * 2);
+        ctx.arc(pos.x, pos.y, 43 * f.scale, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
 
         if (f.respawnTimer <= 0) {
-          drawFruitMesh(f.kind, pos.x, pos.y, 31 * f.scale, f.spin);
+          drawFruitMesh(f.kind, pos.x, pos.y, 35 * f.scale, f.spin);
         }
       }
 
-      // Player Aim Beams, Harvester Blasters & Slash Trails
+      // Player Aim Beams, Sculpted Harvesters & Slash Trails
       for (const p of players) {
-        const origin = getPlayerOrigin(p.id);
-        const beamLen = 420;
+        const origin = getPlayerOrigin(p.id, m);
+        const beamLen = 460;
         const bx = origin.x + Math.cos(p.aimAngle) * beamLen;
         const by = origin.y + Math.sin(p.aimAngle) * beamLen;
 
         ctx.save();
         ctx.strokeStyle = p.color;
-        ctx.globalAlpha = 0.32;
-        ctx.lineWidth = 3;
-        ctx.setLineDash([8, 8]);
+        ctx.globalAlpha = 0.36;
+        ctx.lineWidth = 3.2;
+        ctx.setLineDash([9, 9]);
         ctx.beginPath();
         ctx.moveTo(origin.x, origin.y);
         ctx.lineTo(bx, by);
@@ -943,7 +1067,7 @@ export const FiveFruitsGame: React.FC<ActiveGameProps> = ({
           ctx.save();
           ctx.globalAlpha = p.slashAnim;
           ctx.strokeStyle = '#FFFFFF';
-          ctx.lineWidth = 8 * p.slashAnim;
+          ctx.lineWidth = 9 * p.slashAnim;
           ctx.lineCap = 'round';
           ctx.beginPath();
           ctx.moveTo(origin.x, origin.y);
@@ -951,43 +1075,27 @@ export const FiveFruitsGame: React.FC<ActiveGameProps> = ({
           ctx.stroke();
 
           ctx.strokeStyle = p.color;
-          ctx.lineWidth = 4 * p.slashAnim;
+          ctx.lineWidth = 4.5 * p.slashAnim;
           ctx.beginPath();
-          ctx.arc(p.slashTargetX, p.slashTargetY, 34 * (1 - p.slashAnim * 0.4), 0, Math.PI * 2);
+          ctx.arc(p.slashTargetX, p.slashTargetY, 38 * (1 - p.slashAnim * 0.4), 0, Math.PI * 2);
           ctx.stroke();
           ctx.restore();
         }
 
-        // Beveled Metallic Turret Launcher
-        ctx.save();
-        ctx.translate(origin.x, origin.y);
-        ctx.rotate(p.aimAngle);
-        ctx.scale(1.24, 1.24);
-        ctx.fillStyle = p.color;
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.roundRect(-14, -14, 34, 28, 10);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = '#0F172A';
-        ctx.beginPath();
-        ctx.arc(4, 0, 7, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
+        drawHarvesterLauncher(p, origin.x, origin.y);
 
-        // Player 5-Fruit Recipe Mini Slots
-        const slotStartX = origin.x - 36;
-        const slotY = origin.y > CENTER_Y ? origin.y - 34 : origin.y + 34;
+        // Player 5-Fruit Recipe Mini Slots (placed inward so corner pads never hide them)
+        const slotStartX = origin.x - 38;
+        const slotY = origin.y > m.centerY ? origin.y - 36 : origin.y + 36;
         for (let s = 0; s < 5; s++) {
-          const sx = slotStartX + s * 18;
+          const sx = slotStartX + s * 19;
           const filledKind = p.collectedKinds[s];
           const def = TARGET_FRUITS.find((t) => t.kind === filledKind);
-          ctx.fillStyle = def ? def.accent : 'rgba(15, 23, 42, 0.85)';
-          ctx.strokeStyle = def ? '#FFFFFF' : 'rgba(255,255,255,0.28)';
-          ctx.lineWidth = 1.6;
+          ctx.fillStyle = def ? def.accent : 'rgba(15, 23, 42, 0.88)';
+          ctx.strokeStyle = def ? '#FFFFFF' : 'rgba(255,255,255,0.34)';
+          ctx.lineWidth = 1.8;
           ctx.beginPath();
-          ctx.arc(sx, slotY, 6.5, 0, Math.PI * 2);
+          ctx.arc(sx, slotY, 7.2, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
         }
@@ -1007,10 +1115,10 @@ export const FiveFruitsGame: React.FC<ActiveGameProps> = ({
       for (const c of callouts) {
         ctx.save();
         ctx.globalAlpha = Math.min(1, c.life * 1.4);
-        ctx.font = '900 20px "Outfit", sans-serif';
+        ctx.font = '900 22px "Outfit", sans-serif';
         ctx.textAlign = 'center';
         ctx.strokeStyle = '#09040D';
-        ctx.lineWidth = 5;
+        ctx.lineWidth = 5.5;
         ctx.strokeText(c.text, c.x, c.y);
         ctx.fillStyle = c.color;
         ctx.fillText(c.text, c.x, c.y);
@@ -1023,7 +1131,10 @@ export const FiveFruitsGame: React.FC<ActiveGameProps> = ({
     };
 
     rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
+    return () => {
+      cancelAnimationFrame(rafId);
+      if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
+    };
   }, [matchSeed, onMatchComplete, playerCount, selectedMode]);
 
   useEffect(() => {
@@ -1104,7 +1215,7 @@ export const FiveFruitsGame: React.FC<ActiveGameProps> = ({
         </div>
         <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-1">
           <Hand className="h-3 w-3" aria-hidden="true" />
-          Slice!
+          {`${hud.score} pts · ${hud.collectedKinds.length}/5`}
         </span>
       </button>
     );
@@ -1168,6 +1279,11 @@ export const FiveFruitsGame: React.FC<ActiveGameProps> = ({
 
         {playerCount === 1 ? (
           renderRoundCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : playerCount === 2 ? (
+          <>
+            {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
+            {renderRoundCorner(2, 'absolute top-2.5 right-2.5')}
+          </>
         ) : (
           <>
             {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}

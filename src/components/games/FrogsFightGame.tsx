@@ -181,6 +181,7 @@ export const FrogsFightGame: React.FC<ActiveGameProps> = ({
     let hudSyncTimer = 0;
     let finished = false;
     let rafId = 0;
+    let countdownClearTimer: number | null = null;
     let lastTime = performance.now();
 
     const syncHud = () => setHudPlayers(players.map((p) => ({ ...p })));
@@ -189,6 +190,7 @@ export const FrogsFightGame: React.FC<ActiveGameProps> = ({
 
     const spawnBurst = (x: number, y: number, color: string, count = 16) => {
       for (let i = 0; i < count; i++) {
+        if (particles.length >= 90) particles.shift();
         const a = Math.random() * Math.PI * 2;
         const spd = 60 + Math.random() * 195;
         particles.push({
@@ -211,6 +213,7 @@ export const FrogsFightGame: React.FC<ActiveGameProps> = ({
       const mult = isFinalTen ? 2 : 1;
 
       soundEngine.playFrogTongue();
+      if (ripples.length >= 18) ripples.shift();
       ripples.push({ x: p.x, y: p.y, r: 22, color: 'rgba(134, 239, 172, 0.7)', life: 0.4 });
 
       const tipMax = 148;
@@ -231,6 +234,7 @@ export const FrogsFightGame: React.FC<ActiveGameProps> = ({
           p.streak += 1;
           soundEngine.playOrbEat(f.golden ? 'gold' : 'pearl');
           spawnBurst(f.x, f.y, f.golden ? '#FACC15' : '#4ADE80', 14);
+          if (callouts.length >= 14) callouts.shift();
           callouts.push({
             x: f.x,
             y: f.y - 20,
@@ -258,8 +262,10 @@ export const FrogsFightGame: React.FC<ActiveGameProps> = ({
           const pts = 10 * mult;
           p.score += pts;
           soundEngine.playClash(1.1);
+          if (ripples.length >= 18) ripples.shift();
           ripples.push({ x: other.x, y: other.y, r: 18, color: '#FB7185', life: 0.45 });
           spawnBurst(other.x, other.y, '#FB7185', 14);
+          if (callouts.length >= 14) callouts.shift();
           callouts.push({
             x: other.x,
             y: other.y - 26,
@@ -277,6 +283,7 @@ export const FrogsFightGame: React.FC<ActiveGameProps> = ({
             other.respawnTimer = 1.25;
             soundEngine.playFrogSplash();
             spawnBurst(other.x, other.y, '#38BDF8', 22);
+            if (callouts.length >= 14) callouts.shift();
             callouts.push({
               x: other.x,
               y: other.y - 44,
@@ -619,7 +626,7 @@ export const FrogsFightGame: React.FC<ActiveGameProps> = ({
     };
 
     const tick = (now: number) => {
-      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      const dt = Math.min(0.032, (now - lastTime) / 1000);
       lastTime = now;
 
       if (!isPausedRef.current && !finished) {
@@ -656,7 +663,8 @@ export const FrogsFightGame: React.FC<ActiveGameProps> = ({
           if (countdownTimer <= 0) {
             setCountdownText('GO!');
             soundEngine.playCountdownTick(true);
-            setTimeout(() => setCountdownText(''), 500);
+            if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
+            countdownClearTimer = window.setTimeout(() => setCountdownText(''), 500);
           }
         } else {
           remaining = Math.max(0, remaining - dt);
@@ -691,6 +699,7 @@ export const FrogsFightGame: React.FC<ActiveGameProps> = ({
                 p.y = sp.y;
                 p.vx = 0;
                 p.vy = 0;
+                if (ripples.length >= 18) ripples.shift();
                 ripples.push({ x: p.x, y: p.y, r: 16, color: p.color, life: 0.45 });
               }
               return;
@@ -778,8 +787,10 @@ export const FrogsFightGame: React.FC<ActiveGameProps> = ({
               p.respawnTimer = 1.2;
               p.score = Math.max(0, p.score - 10);
               soundEngine.playFrogSplash();
+              if (ripples.length >= 18) ripples.shift();
               ripples.push({ x: p.x, y: p.y, r: 20, color: '#38BDF8', life: 0.5 });
               spawnBurst(p.x, p.y, '#38BDF8', 18);
+              if (callouts.length >= 14) callouts.shift();
               callouts.push({
                 x: p.x,
                 y: p.y - 24,
@@ -837,6 +848,7 @@ export const FrogsFightGame: React.FC<ActiveGameProps> = ({
 
     return () => {
       cancelAnimationFrame(rafId);
+      if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
       window.removeEventListener('keydown', keyDown);
       window.removeEventListener('keyup', keyUp);
     };
@@ -898,7 +910,7 @@ export const FrogsFightGame: React.FC<ActiveGameProps> = ({
         </div>
         <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5">
           <Hand className="h-3 w-3" aria-hidden="true" />
-          Snap!
+          {`${hud.score} pts`}
         </span>
       </button>
     );
@@ -965,6 +977,11 @@ export const FrogsFightGame: React.FC<ActiveGameProps> = ({
 
         {playerCount === 1 ? (
           renderRoundCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : playerCount === 2 ? (
+          <>
+            {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
+            {renderRoundCorner(2, 'absolute top-2.5 right-2.5')}
+          </>
         ) : (
           <>
             {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}

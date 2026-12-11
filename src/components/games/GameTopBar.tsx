@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowLeft, Pause, Play, RotateCcw, Volume2, VolumeX } from 'lucide-react';
+import { Pause, Play, RotateCcw, Volume2, VolumeX, X } from 'lucide-react';
 
 interface GameTopBarProps {
   title: string;
@@ -25,15 +25,16 @@ export const GameTopBar: React.FC<GameTopBarProps> = ({
   centerHud,
 }) => {
   return (
-    <header className="relative z-20 flex w-full items-center justify-between gap-2 border-b border-stone-900/12 bg-[#FAF7F0]/92 px-3 py-1.5 sm:px-5 shadow-[0_4px_16px_rgba(20,24,36,0.06)] backdrop-blur-md">
-      <div className="flex items-center gap-2.5 min-w-0">
+    <header className="relative z-20 flex w-full items-center justify-between gap-2 border-b border-stone-900/12 bg-[#FAF7F0]/92 px-2.5 py-1 sm:px-4 shadow-[0_4px_16px_rgba(20,24,36,0.06)] backdrop-blur-md">
+      <div className="flex items-center gap-2 min-w-0">
         <button
           type="button"
           onClick={onExit}
-          aria-label="Back to game lobby"
-          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-stone-900/15 bg-white px-3 py-1 text-xs sm:text-sm font-bold text-[#141824] shadow-xs transition-colors hover:border-amber-500 hover:bg-amber-50/70 whitespace-nowrap shrink-0 cursor-pointer"
+          aria-label="Exit to game lobby"
+          title="Exit to Lobby"
+          className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center gap-1 rounded-xl border border-stone-900/15 bg-white px-2.5 py-1 text-xs sm:text-sm font-bold text-[#141824] shadow-xs transition-colors hover:border-rose-500 hover:bg-rose-50 hover:text-rose-700 whitespace-nowrap shrink-0 cursor-pointer"
         >
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          <X className="h-4 w-4 stroke-[2.6]" aria-hidden="true" />
           <span className="hidden sm:inline">Lobby</span>
         </button>
 
@@ -42,7 +43,7 @@ export const GameTopBar: React.FC<GameTopBarProps> = ({
             {title}
           </div>
           {subtitle && (
-            <div className="hidden md:block text-[11px] font-medium text-slate-600 truncate">
+            <div className="hidden lg:block text-[11px] font-medium text-slate-600 truncate">
               {subtitle}
             </div>
           )}

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Dices, Flame, Hand, Landmark, Sparkles } from 'lucide-react';
+import { AlertTriangle, Check, Dices, Flame, Hand, Landmark, Sparkles } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
 import { soundEngine } from '../../utils/sound';
 import { GamePauseOverlay } from './GamePauseOverlay';
@@ -34,17 +34,14 @@ function scoreDiceSelection(values: number[]): { points: number; allUsed: boolea
   const counts = [0, 0, 0, 0, 0, 0, 0];
   for (const v of values) counts[v] += 1;
 
-  // Check Straight 1-6
   if (values.length === 6 && counts.slice(1).every((c) => c === 1)) {
     return { points: 1500, allUsed: true, label: 'Straight 1-6!' };
   }
 
-  // Check Three Pairs
   if (values.length === 6 && counts.filter((c) => c === 2).length === 3) {
     return { points: 1500, allUsed: true, label: 'Three Pairs!' };
   }
 
-  // Check Two Triplets
   if (values.length === 6 && counts.filter((c) => c === 3).length === 2) {
     return { points: 2500, allUsed: true, label: 'Double Triplets!' };
   }
@@ -165,8 +162,15 @@ export const FarkleGame: React.FC<ActiveGameProps> = ({
   const isPausedRef = useRef(false);
   const resultRef = useRef<MatchResult | null>(null);
   resultRef.current = result;
+  const timersRef = useRef<number[]>([]);
 
-  // Initialize roster on match start / restart
+  const clearAllTimers = useCallback(() => {
+    timersRef.current.forEach((id) => window.clearTimeout(id));
+    timersRef.current = [];
+  }, []);
+
+  useEffect(() => clearAllTimers, [clearAllTimers]);
+
   useEffect(() => {
     const totalParticipants = playerCount === 1 ? 2 : playerCount;
     const roster: FarklePlayer[] = [];
@@ -205,6 +209,22 @@ export const FarkleGame: React.FC<ActiveGameProps> = ({
 
   const pendingTurnTotal = turnBank + (selectionEval.allUsed ? selectionEval.points : 0);
 
+  const remainingAfterSelection = useMemo(() => {
+    const freeTotal = dice.filter((d) => !d.locked).length;
+    const selectedCount = selectionEval.allUsed
+      ? dice.filter((d) => !d.locked && d.selected).length
+      : 0;
+    const left = freeTotal - selectedCount;
+    return left === 0 ? 6 : left;
+  }, [dice, selectionEval.allUsed]);
+
+  const isWillTriggerHotDice = useMemo(() => {
+    if (!hasRolledThisTurn || !selectionEval.allUsed) return false;
+    const unlockedCount = dice.filter((d) => !d.locked).length;
+    const selectedCount = dice.filter((d) => !d.locked && d.selected).length;
+    return unlockedCount > 0 && selectedCount === unlockedCount;
+  }, [dice, hasRolledThisTurn, selectionEval.allUsed]);
+
   const finishGameWithWinner = useCallback(
     (finalPlayers: FarklePlayer[]) => {
       const topScore = Math.max(...finalPlayers.map((p) => p.totalScore));
@@ -242,7 +262,10 @@ export const FarkleGame: React.FC<ActiveGameProps> = ({
         winningHumanIds,
         entries: finalPlayers.map((p) => ({
           slotId: p.id,
-          name: p.name,
+          name:
+            selectedMode === '2v2'
+              ? `${p.name} · Team ${p.id === 1 || p.id === 3 ? 'A' : 'B'}`
+              : p.name,
           isAi: p.isAi,
           colorHex: p.color,
           scoreLabel: `${p.totalScore.toLocaleString()} PTS`,
@@ -291,7 +314,6 @@ export const FarkleGame: React.FC<ActiveGameProps> = ({
   const handleRoll = useCallback(() => {
     if (isPausedRef.current || isRollingAnim || resultRef.current || !activePlayer) return;
 
-    // If mid-turn, require at least one valid scoring selection before rolling remaining dice
     let nextBank = turnBank;
     let nextDice = dice.map((d) => ({ ...d }));
 
@@ -306,11 +328,12 @@ export const FarkleGame: React.FC<ActiveGameProps> = ({
       nextBank += evalRes.points;
       nextDice = nextDice.map((d) => (d.selected ? { ...d, locked: true, selected: false } : d));
 
-      // Hot Dice! All 6 dice scored -> unlock all 6 fresh!
       if (nextDice.every((d) => d.locked)) {
         nextDice = nextDice.map((d) => ({ ...d, locked: false, selected: false }));
         setHotDiceFlash(true);
         soundEngine.playPowerUp();
+      } else {
+        setHotDiceFlash(false);
       }
     }
 
@@ -320,7 +343,8 @@ export const FarkleGame: React.FC<ActiveGameProps> = ({
     setStatusBanner(`${activePlayer.name} rolling...`);
     soundEngine.playDiceRoll();
 
-    window.setTimeout(() => {
+    const rollTid = window.setTimeout(() => {
+      if (resultRef.current) return;
       const rolledDice = nextDice.map((d) =>
         d.locked
           ? d
@@ -343,9 +367,11 @@ export const FarkleGame: React.FC<ActiveGameProps> = ({
         setTurnBank(0);
         setStatusBanner('FARKLE! No scoring dice — Turn Lost!');
         soundEngine.playFarkleBust();
-        window.setTimeout(() => {
+        const bustTid = window.setTimeout(() => {
+          if (resultRef.current) return;
           advanceTurn();
         }, 1250);
+        timersRef.current.push(bustTid);
       } else {
         setStatusBanner(
           nextBank > 0
@@ -354,6 +380,7 @@ export const FarkleGame: React.FC<ActiveGameProps> = ({
         );
       }
     }, 340);
+    timersRef.current.push(rollTid);
   }, [activePlayer, advanceTurn, dice, hasRolledThisTurn, isRollingAnim, turnBank]);
 
   const handleBank = useCallback(() => {
@@ -386,9 +413,11 @@ export const FarkleGame: React.FC<ActiveGameProps> = ({
       finishGameWithWinner(updatedPlayers);
     } else {
       setStatusBanner(`${activePlayer.name} banked +${bankAmount} pts!`);
-      window.setTimeout(() => {
+      const bankTid = window.setTimeout(() => {
+        if (resultRef.current) return;
         advanceTurn(updatedPlayers);
       }, 650);
+      timersRef.current.push(bankTid);
     }
   }, [
     activeIdx,
@@ -410,7 +439,6 @@ export const FarkleGame: React.FC<ActiveGameProps> = ({
     const counts = [0, 0, 0, 0, 0, 0, 0];
     for (const d of free) counts[d.value] += 1;
 
-    // Check full-6 combos first
     const fullCheck = scoreDiceSelection(free.map((d) => d.value));
     if (fullCheck.allUsed) {
       soundEngine.playDiceLock(true);
@@ -428,7 +456,6 @@ export const FarkleGame: React.FC<ActiveGameProps> = ({
     );
   }, [activePlayer?.isAi, dice, hasRolledThisTurn, isRollingAnim]);
 
-  // AI Turn Driver (1P Mode)
   useEffect(() => {
     if (!activePlayer || !activePlayer.isAi || result || isPaused || isRollingAnim || farkleBustFlash) {
       return;
@@ -444,7 +471,6 @@ export const FarkleGame: React.FC<ActiveGameProps> = ({
       const selected = free.filter((d) => d.selected);
 
       if (selected.length === 0) {
-        // AI selects all scoring dice cleanly
         const fullEval = scoreDiceSelection(free.map((d) => d.value));
         const counts = [0, 0, 0, 0, 0, 0, 0];
         for (const d of free) counts[d.value] += 1;
@@ -501,11 +527,12 @@ export const FarkleGame: React.FC<ActiveGameProps> = ({
   }, []);
 
   const handleRestart = useCallback(() => {
+    clearAllTimers();
     soundEngine.playClick();
     isPausedRef.current = false;
     setIsPaused(false);
     setMatchSeed((s) => s + 1);
-  }, []);
+  }, [clearAllTimers]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -586,11 +613,13 @@ export const FarkleGame: React.FC<ActiveGameProps> = ({
         </div>
         <span className="mt-1 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5">
           <Hand className="h-3 w-3" aria-hidden="true" />
-          {!isMyTurn
-            ? 'Wait'
-            : hasRolledThisTurn && !selectionEval.allUsed
-              ? 'Pick Best'
-              : 'Roll!'}
+          {`${p.totalScore} pts · ${
+            !isMyTurn
+              ? 'Wait'
+              : hasRolledThisTurn && !selectionEval.allUsed
+                ? 'Pick'
+                : 'Roll!'
+          }`}
         </span>
       </button>
     );
@@ -632,17 +661,17 @@ export const FarkleGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      {/* Full-Viewport Emerald Velvet & Mahogany Tabletop */}
+      {/* Full-Viewport Emerald Velvet & Mahogany Tabletop with safe corner clearance */}
       <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <div
-          className="relative flex h-full w-full flex-col items-center justify-between px-4 sm:px-28 pt-4 pb-28 sm:py-6 shadow-[inset_0_0_90px_rgba(0,0,0,0.68)]"
+          className="relative flex h-full w-full flex-col items-center justify-between px-4 sm:px-32 pt-5 pb-32 sm:py-7 shadow-[inset_0_0_96px_rgba(0,0,0,0.72)]"
           style={{
             background:
-              'radial-gradient(circle at 50% 42%, #155E3D 0%, #0E3F29 58%, #072216 100%)',
+              'radial-gradient(circle at 50% 42%, #176A45 0%, #0D3F29 58%, #062115 100%)',
           }}
         >
-          {/* Active Turn & Pot Banner */}
-          <div className="flex flex-col items-center text-center">
+          {/* Active Turn, Pot & Risk Banner */}
+          <div className="flex max-w-2xl flex-col items-center text-center px-2">
             <div className="flex flex-wrap items-center justify-center gap-2">
               {activePlayer && (
                 <span
@@ -657,17 +686,25 @@ export const FarkleGame: React.FC<ActiveGameProps> = ({
                 </span>
               )}
 
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/50 bg-black/45 px-3.5 py-1 font-mono text-xs sm:text-sm font-extrabold text-amber-300 tabular-nums">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/55 bg-black/45 px-3.5 py-1 font-mono text-xs sm:text-sm font-extrabold text-amber-300 tabular-nums">
                 <Flame className="h-3.5 w-3.5 text-amber-400" />
                 Turn Pot: {pendingTurnTotal.toLocaleString()} pts
               </span>
+
+              {selectionEval.allUsed && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/60 bg-emerald-500/20 px-3 py-1 font-display text-xs font-extrabold text-emerald-200">
+                  {isWillTriggerHotDice
+                    ? `HOT DICE! +${selectionEval.points} (${selectionEval.label})`
+                    : `+${selectionEval.points} (${selectionEval.label})`}
+                </span>
+              )}
             </div>
 
             <p
               className={`mt-2 font-display text-sm sm:text-base font-bold ${
                 farkleBustFlash
                   ? 'text-rose-400'
-                  : hotDiceFlash
+                  : hotDiceFlash || isWillTriggerHotDice
                     ? 'text-amber-300'
                     : 'text-emerald-100'
               }`}
@@ -676,7 +713,7 @@ export const FarkleGame: React.FC<ActiveGameProps> = ({
             </p>
           </div>
 
-          {/* 6 Rich 3D-Beveled Dice Tray */}
+          {/* 6 Rich 3D-Beveled Tactile Arcade Dice */}
           <div className="grid grid-cols-3 gap-3 sm:gap-5 md:grid-cols-6">
             {dice.map((die) => {
               const pips = PIP_POSITIONS[die.value];
@@ -690,31 +727,31 @@ export const FarkleGame: React.FC<ActiveGameProps> = ({
                   disabled={isLocked || !hasRolledThisTurn || isRollingAnim || activePlayer?.isAi}
                   onClick={() => handleToggleDie(die.id)}
                   style={{
-                    transform: isRollingAnim && !isLocked
-                      ? `rotate(${die.angle * 9}deg) scale(1.06)`
-                      : `rotate(${isLocked ? 0 : die.angle}deg) translateY(${isSelected ? '-8px' : '0px'})`,
+                    transform:
+                      isRollingAnim && !isLocked
+                        ? `rotate(${die.angle * 9}deg) scale(1.06)`
+                        : `rotate(${isLocked ? 0 : die.angle}deg) translateY(${isSelected ? '-10px' : '0px'})`,
                   }}
                   aria-label={`Die ${die.id + 1}: value ${die.value}`}
-                  className={`group relative flex h-20 w-20 sm:h-28 sm:w-28 items-center justify-center rounded-2xl transition-all duration-150 select-none ${
+                  className={`group relative flex h-[84px] w-[84px] sm:h-28 sm:w-28 lg:h-[120px] lg:w-[120px] items-center justify-center rounded-2xl transition-all duration-150 select-none ${
                     isLocked
                       ? 'cursor-default opacity-45 ring-2 ring-emerald-400/60'
                       : isSelected
-                        ? 'cursor-pointer ring-4 ring-amber-300 shadow-[0_14px_30px_rgba(251,191,36,0.48)]'
+                        ? 'cursor-pointer ring-4 ring-amber-300 shadow-[0_16px_34px_rgba(251,191,36,0.52)]'
                         : hasRolledThisTurn && !activePlayer?.isAi
-                          ? 'cursor-pointer hover:-translate-y-1 shadow-[0_10px_24px_rgba(0,0,0,0.55)]'
-                          : 'cursor-default shadow-[0_10px_24px_rgba(0,0,0,0.45)]'
+                          ? 'cursor-pointer hover:-translate-y-1.5 shadow-[0_12px_28px_rgba(0,0,0,0.58)]'
+                          : 'cursor-default shadow-[0_12px_28px_rgba(0,0,0,0.48)]'
                   }`}
                 >
-                  {/* 3D Beveled Ivory Cube */}
                   <div
-                    className="relative h-full w-full rounded-2xl border-2 p-2"
+                    className="relative h-full w-full rounded-2xl border-2 p-2.5"
                     style={{
                       background: isSelected
                         ? 'linear-gradient(145deg, #FEF9C3 0%, #FDE047 65%, #D97706 100%)'
                         : 'linear-gradient(145deg, #FFFFFF 0%, #F1F5F9 65%, #CBD5E1 100%)',
-                      borderColor: isSelected ? '#FEF08A' : '#E2E8F0',
+                      borderColor: isSelected ? '#FEF08A' : '#090514',
                       boxShadow:
-                        'inset 0 3px 6px rgba(255,255,255,0.95), inset 0 -5px 8px rgba(15,23,42,0.22)',
+                        'inset 0 4px 8px rgba(255,255,255,0.95), inset 0 -6px 10px rgba(15,23,42,0.24)',
                     }}
                   >
                     {pips.map(([px, py], i) => (
@@ -732,14 +769,16 @@ export const FarkleGame: React.FC<ActiveGameProps> = ({
                                 : 'radial-gradient(circle at 35% 35%, #334155, #090D16)',
                         }}
                         className={`absolute rounded-full shadow-[inset_0_2px_3px_rgba(0,0,0,0.65)] ${
-                          die.value === 1 ? 'h-4 w-4 sm:h-5 sm:w-5' : 'h-3 w-3 sm:h-3.5 sm:w-3.5'
+                          die.value === 1
+                            ? 'h-4 w-4 sm:h-5 sm:w-5 lg:h-6 lg:w-6'
+                            : 'h-3 w-3 sm:h-4 sm:w-4'
                         }`}
                       />
                     ))}
 
                     {isLocked && (
-                      <span className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-emerald-500 text-white shadow">
-                        <Check className="h-3 w-3" />
+                      <span className="absolute -right-1.5 -top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500 text-white shadow">
+                        <Check className="h-3.5 w-3.5" />
                       </span>
                     )}
                   </div>
@@ -748,8 +787,25 @@ export const FarkleGame: React.FC<ActiveGameProps> = ({
             })}
           </div>
 
-          {/* Center Tray Action Buttons + Scoring Quick Reference */}
+          {/* Center Tray Action Buttons + Risk & Scoring Reference */}
           <div className="flex w-full max-w-xl flex-col items-center gap-2.5">
+            {hasRolledThisTurn && !farkleBustFlash && !activePlayer?.isAi && (
+              <div className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-100/90">
+                {remainingAfterSelection <= 2 && !isWillTriggerHotDice ? (
+                  <AlertTriangle className="h-3.5 w-3.5 text-amber-300" />
+                ) : (
+                  <Sparkles className="h-3.5 w-3.5 text-emerald-300" />
+                )}
+                <span>
+                  {isWillTriggerHotDice
+                    ? 'Hot Dice Ready! Rolling grants 6 fresh dice!'
+                    : remainingAfterSelection <= 2
+                      ? `${remainingAfterSelection} free ${remainingAfterSelection === 1 ? 'die' : 'dice'} left (High Risk!)`
+                      : `${remainingAfterSelection} free dice available to roll`}
+                </span>
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center justify-center gap-2.5">
               <button
                 type="button"
@@ -758,7 +814,13 @@ export const FarkleGame: React.FC<ActiveGameProps> = ({
                 className="inline-flex min-h-[48px] items-center gap-2 rounded-xl border border-amber-300/70 bg-gradient-to-r from-[#F59E0B] via-[#FACC15] to-[#FB923C] px-5 py-2.5 font-display text-sm sm:text-base font-extrabold text-slate-950 shadow-[0_8px_24px_rgba(250,204,21,0.4)] transition-transform hover:scale-[1.03] active:scale-[0.98] disabled:opacity-45 cursor-pointer"
               >
                 <Dices className="h-4 w-4" />
-                <span>{hasRolledThisTurn ? 'Roll Remaining' : 'Roll 6 Dice'}</span>
+                <span>
+                  {!hasRolledThisTurn
+                    ? 'Roll 6 Dice'
+                    : isWillTriggerHotDice
+                      ? 'Hot Dice! Roll 6'
+                      : `Roll ${remainingAfterSelection}`}
+                </span>
               </button>
 
               {hasRolledThisTurn && !selectionEval.allUsed && !activePlayer?.isAi && (
@@ -804,6 +866,11 @@ export const FarkleGame: React.FC<ActiveGameProps> = ({
 
         {playerCount === 1 ? (
           renderRoundCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : playerCount === 2 ? (
+          <>
+            {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
+            {renderRoundCorner(2, 'absolute top-2.5 right-2.5')}
+          </>
         ) : (
           <>
             {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}

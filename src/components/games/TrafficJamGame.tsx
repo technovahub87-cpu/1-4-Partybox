@@ -195,8 +195,8 @@ function findBestAiSlide(vehicles: VehicleState[]): { idx: number; delta: -1 | 1
   };
 
   let visitedCount = 0;
-  while (queue.length > 0 && visitedCount < 700) {
-    const cur = queue.shift()!;
+  for (let head = 0; head < queue.length && visitedCount < 700; head++) {
+    const cur = queue[head];
     visitedCount++;
 
     // Check if hero is clear to exit
@@ -375,6 +375,7 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
     let hudSyncTimer = 0;
     let finished = false;
     let rafId = 0;
+    let countdownClearTimer: number | null = null;
     let lastTime = performance.now();
 
     const syncHud = () => {
@@ -387,6 +388,7 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
 
     const spawnBurst = (x: number, y: number, color: string, count = 16) => {
       for (let i = 0; i < count; i++) {
+        if (particles.length >= 90) particles.shift();
         const a = Math.random() * Math.PI * 2;
         const spd = 65 + Math.random() * 210;
         particles.push({
@@ -443,6 +445,7 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
           const ex = bx0 + GRID_N * CELL;
           const ey = by0 + EXIT_ROW * CELL + CELL / 2;
           spawnBurst(ex, ey, p.color, 26);
+          if (callouts.length >= 14) callouts.shift();
           callouts.push({
             x: ex - 40,
             y: ey - 28,
@@ -480,6 +483,7 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
       const cx = bx0 + (v.col + (v.horiz ? v.len / 2 : 0.5)) * CELL;
       const cy = by0 + (v.row + (v.horiz ? 0.5 : v.len / 2)) * CELL;
       spawnBurst(cx, cy, p.color, 7);
+      if (callouts.length >= 14) callouts.shift();
       callouts.push({
         x: cx,
         y: cy - 24,
@@ -722,8 +726,10 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
       // Hero Sports Car racing stripes + arrow
       if (v.isHero) {
         ctx.fillStyle = '#FEF08A';
-        ctx.fillRect(x + 8, y + h * 0.36, w - 16, 4);
-        ctx.fillRect(x + 8, y + h * 0.64 - 4, w - 16, 4);
+        ctx.beginPath();
+        ctx.roundRect(x + 8, y + h * 0.36, w - 16, 4, 2);
+        ctx.roundRect(x + 8, y + h * 0.64 - 4, w - 16, 4, 2);
+        ctx.fill();
       }
 
       // Shaded cabin roof + glossy front/rear windshields
@@ -766,19 +772,27 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
       ctx.shadowColor = '#FEF08A';
       ctx.shadowBlur = 8;
       if (v.horiz) {
-        ctx.fillRect(x + w - 4, y + 9, 3, 9);
-        ctx.fillRect(x + w - 4, y + h - 18, 3, 9);
+        ctx.beginPath();
+        ctx.roundRect(x + w - 4, y + 9, 3, 9, 1.5);
+        ctx.roundRect(x + w - 4, y + h - 18, 3, 9, 1.5);
+        ctx.fill();
         ctx.fillStyle = '#F43F5E';
         ctx.shadowColor = '#F43F5E';
-        ctx.fillRect(x + 1, y + 9, 3, 8);
-        ctx.fillRect(x + 1, y + h - 17, 3, 8);
+        ctx.beginPath();
+        ctx.roundRect(x + 1, y + 9, 3, 8, 1.5);
+        ctx.roundRect(x + 1, y + h - 17, 3, 8, 1.5);
+        ctx.fill();
       } else {
-        ctx.fillRect(x + 9, y + 1, 9, 3);
-        ctx.fillRect(x + w - 18, y + 1, 9, 3);
+        ctx.beginPath();
+        ctx.roundRect(x + 9, y + 1, 9, 3, 1.5);
+        ctx.roundRect(x + w - 18, y + 1, 9, 3, 1.5);
+        ctx.fill();
         ctx.fillStyle = '#F43F5E';
         ctx.shadowColor = '#F43F5E';
-        ctx.fillRect(x + 9, y + h - 4, 8, 3);
-        ctx.fillRect(x + w - 17, y + h - 4, 8, 3);
+        ctx.beginPath();
+        ctx.roundRect(x + 9, y + h - 4, 8, 3, 1.5);
+        ctx.roundRect(x + w - 17, y + h - 4, 8, 3, 1.5);
+        ctx.fill();
       }
       ctx.shadowBlur = 0;
 
@@ -834,11 +848,17 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
       ];
       for (const [sx, sw, sh] of skyline) {
         const sy = stage.visibleBottom - sh;
-        ctx.fillRect(sx, sy, sw, sh);
+        ctx.beginPath();
+        ctx.roundRect(sx, sy, sw, sh, [6, 6, 0, 0]);
+        ctx.fill();
         ctx.fillStyle = 'rgba(253, 224, 71, 0.25)';
         for (let wy = sy + 16; wy < stage.visibleBottom - 35; wy += 22) {
           for (let wx = sx + 10; wx < sx + sw - 12; wx += 16) {
-            if (((wx + wy) % 3) !== 0) ctx.fillRect(wx, wy, 7, 10);
+            if (((wx + wy) % 3) !== 0) {
+              ctx.beginPath();
+              ctx.roundRect(wx, wy, 7, 10, 2);
+              ctx.fill();
+            }
           }
         }
         ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
@@ -903,7 +923,9 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
       laneGrad.addColorStop(0, 'rgba(34, 197, 94, 0.04)');
       laneGrad.addColorStop(1, 'rgba(34, 197, 94, 0.24)');
       ctx.fillStyle = laneGrad;
-      ctx.fillRect(bx0, by0 + EXIT_ROW * CELL, boardSize + 56, CELL);
+      ctx.beginPath();
+      ctx.roundRect(bx0, by0 + EXIT_ROW * CELL, boardSize + 56, CELL, 8);
+      ctx.fill();
 
       // Exit Ramp Chevrons + Sign
       const exitX = bx0 + boardSize;
@@ -1038,7 +1060,7 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
     };
 
     const tick = (now: number) => {
-      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      const dt = Math.min(0.032, (now - lastTime) / 1000);
       lastTime = now;
 
       if (!isPausedRef.current && !finished) {
@@ -1078,7 +1100,7 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
           if (countdownTimer <= 0) {
             setCountdownText('GO!');
             soundEngine.playCountdownTick(true);
-            setTimeout(() => setCountdownText(''), 500);
+            countdownClearTimer = window.setTimeout(() => setCountdownText(''), 500);
           }
         } else {
           remaining = Math.max(0, remaining - dt);
@@ -1183,6 +1205,7 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
 
     return () => {
       cancelAnimationFrame(rafId);
+      if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
       window.removeEventListener('keydown', keyHandler);
       canvas.removeEventListener('pointerdown', onCanvasPointerDown);
       window.removeEventListener('pointermove', onCanvasPointerMove);
@@ -1253,7 +1276,7 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
         </div>
         <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5">
           <Hand className="h-3 w-3" aria-hidden="true" />
-          {hud.grabbed ? 'Slide!' : 'Grab'}
+          {hud.score} pts · {hud.grabbed ? 'Slide!' : 'Grab'}
         </span>
       </button>
     );
@@ -1322,6 +1345,11 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
 
         {playerCount === 1 ? (
           renderRoundCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : playerCount === 2 ? (
+          <>
+            {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
+            {renderRoundCorner(2, 'absolute top-2.5 right-2.5')}
+          </>
         ) : (
           <>
             {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}

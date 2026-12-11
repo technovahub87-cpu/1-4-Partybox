@@ -200,6 +200,7 @@ export const WrestleGame: React.FC<ActiveGameProps> = ({
     let hudSyncTimer = 0;
     let finished = false;
     let rafId = 0;
+    let countdownClearTimer: number | null = null;
     let lastTime = performance.now();
 
     const syncHud = () => setHudWrestlers(wrestlers.map((w) => ({ ...w })));
@@ -208,6 +209,7 @@ export const WrestleGame: React.FC<ActiveGameProps> = ({
 
     const spawnBurst = (x: number, y: number, color: string, count = 14) => {
       for (let i = 0; i < count; i++) {
+        if (particles.length >= 90) particles.shift();
         const a = Math.random() * Math.PI * 2;
         const spd = 65 + Math.random() * 230;
         particles.push({
@@ -657,7 +659,7 @@ export const WrestleGame: React.FC<ActiveGameProps> = ({
         if (countdownTimer <= 0) {
           setCountdownText('FIGHT!');
           soundEngine.playCountdownTick(true);
-          window.setTimeout(() => setCountdownText(''), 520);
+          countdownClearTimer = window.setTimeout(() => setCountdownText(''), 520);
         }
       } else if (!finished) {
         remaining = Math.max(0, remaining - dt);
@@ -1059,7 +1061,10 @@ export const WrestleGame: React.FC<ActiveGameProps> = ({
     };
 
     rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
+    return () => {
+      cancelAnimationFrame(rafId);
+      if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
+    };
   }, [matchSeed, onMatchComplete, playerCount, selectedMode]);
 
   useEffect(() => {
@@ -1144,7 +1149,10 @@ export const WrestleGame: React.FC<ActiveGameProps> = ({
           <ShieldAlert className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5">
+        <span className="mt-0.5 font-mono text-[11px] font-extrabold tabular-nums opacity-95">
+          {hud.score} pts
+        </span>
+        <span className="text-[10px] sm:text-[11px] font-bold opacity-90 inline-flex items-center gap-0.5">
           <Hand className="h-3 w-3" aria-hidden="true" />
           Slam!
         </span>
@@ -1213,6 +1221,11 @@ export const WrestleGame: React.FC<ActiveGameProps> = ({
 
         {playerCount === 1 ? (
           renderRoundCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : playerCount === 2 ? (
+          <>
+            {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
+            {renderRoundCorner(2, 'absolute top-2.5 right-2.5')}
+          </>
         ) : (
           <>
             {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}

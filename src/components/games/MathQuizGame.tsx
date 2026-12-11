@@ -82,17 +82,19 @@ function generateMathQuestion(round: number): MathQuestion {
 
   const distractors = new Set<number>([answer]);
   const offsets = [-10, -4, -3, -2, -1, 1, 2, 3, 4, 10];
-  let safety = 0;
-  while (distractors.size < 4 && safety < 40) {
-    safety++;
-    const delta = offsets[Math.floor(Math.random() * offsets.length)];
+  for (let i = offsets.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [offsets[i], offsets[j]] = [offsets[j], offsets[i]];
+  }
+  for (const delta of offsets) {
+    if (distractors.size >= 4) break;
     const candidate = answer + delta;
-    if (candidate >= 0 && !distractors.has(candidate)) {
+    if (candidate >= 0) {
       distractors.add(candidate);
     }
   }
-  while (distractors.size < 4) {
-    distractors.add(answer + distractors.size + 1);
+  for (let k = 1; k <= 12 && distractors.size < 4; k++) {
+    distractors.add(answer + k);
   }
 
   const options = Array.from(distractors);
@@ -198,6 +200,7 @@ export const MathQuizGame: React.FC<ActiveGameProps> = ({
 
     const addBurst = (x: number, y: number, color: string, count = 16) => {
       for (let i = 0; i < count; i++) {
+        if (particles.length >= 90) particles.shift();
         const a = (Math.PI * 2 * i) / count + Math.random() * 0.3;
         const s = 80 + Math.random() * 170;
         particles.push({
@@ -554,7 +557,7 @@ export const MathQuizGame: React.FC<ActiveGameProps> = ({
     };
 
     const tick = (now: number) => {
-      const dt = Math.min(0.05, (now - prevTime) / 1000);
+      const dt = Math.min(0.032, (now - prevTime) / 1000);
       prevTime = now;
 
       if (!isPausedRef.current && !finished) {
@@ -723,7 +726,7 @@ export const MathQuizGame: React.FC<ActiveGameProps> = ({
         </div>
         <span className="mt-0.5 inline-flex items-center gap-0.5 text-[11px] sm:text-xs font-bold opacity-95">
           <Hand className="h-3 w-3" aria-hidden="true" />
-          Buzz [{letters[hud.selectedOption] ?? 'A'}]
+          {`${hud.score} pts · [${letters[hud.selectedOption] ?? 'A'}]`}
         </span>
       </button>
     );
@@ -790,6 +793,11 @@ export const MathQuizGame: React.FC<ActiveGameProps> = ({
 
         {playerCount === 1 ? (
           renderRoundCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : playerCount === 2 ? (
+          <>
+            {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
+            {renderRoundCorner(2, 'absolute top-2.5 right-2.5')}
+          </>
         ) : (
           <>
             {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}

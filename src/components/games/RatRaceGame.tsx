@@ -176,6 +176,7 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
 
     const addBurst = (x: number, y: number, color: string, count = 10) => {
       for (let i = 0; i < count; i++) {
+        if (particles.length >= 90) particles.shift();
         const a = (Math.PI * 2 * i) / count + Math.random() * 0.3;
         const s = 55 + Math.random() * 135;
         particles.push({
@@ -518,7 +519,9 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
       // Finish line strip
       for (let row = 0; row < 24; row++) {
         ctx.fillStyle = row % 2 === 0 ? '#FFFFFF' : '#0F172A';
-        ctx.fillRect(FINISH_X - 6, 56 + row * 21, 14, 21);
+        ctx.beginPath();
+        ctx.roundRect(FINISH_X - 6, 56 + row * 21, 14, 21, 2);
+        ctx.fill();
       }
 
       drawGiantCheeseWheel(nowSec);
@@ -595,7 +598,7 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
     };
 
     const tick = (now: number) => {
-      const dt = Math.min(0.05, (now - prevTime) / 1000);
+      const dt = Math.min(0.032, (now - prevTime) / 1000);
       prevTime = now;
       const nowSec = now / 1000;
 
@@ -619,6 +622,7 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
           if (isFinalTen && !frenzyAnnounced) {
             frenzyAnnounced = true;
             soundEngine.playPowerUp();
+            if (callouts.length >= 14) callouts.shift();
             callouts.push({
               x: ARENA_W / 2,
               y: ARENA_H / 2 - 20,
@@ -702,6 +706,7 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
                   p.score += 15;
                   soundEngine.playCheeseCrunch();
                   addBurst(it.x, p.laneY + it.yOffset, '#FACC15', 10);
+                  if (callouts.length >= 14) callouts.shift();
                   callouts.push({
                     x: p.x,
                     y: p.laneY + p.yOffset - 22,
@@ -715,6 +720,7 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
                   p.x = Math.max(START_X, p.x - 42);
                   soundEngine.playRimBounce();
                   addBurst(it.x, p.laneY + it.yOffset, '#FB7185', 10);
+                  if (callouts.length >= 14) callouts.shift();
                   callouts.push({
                     x: p.x,
                     y: p.laneY + p.yOffset - 22,
@@ -739,6 +745,7 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
             heatWinner.heatsWon += 1;
             soundEngine.playCheeseCrunch();
             addBurst(FINISH_X, heatWinner.laneY, '#FDE047', 22);
+            if (callouts.length >= 14) callouts.shift();
             callouts.push({
               x: ARENA_W / 2,
               y: ARENA_H / 2 - 24,
@@ -850,9 +857,9 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
           <Award className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 inline-flex items-center gap-0.5 text-[11px] sm:text-xs font-bold opacity-95">
+        <span className="mt-0.5 inline-flex items-center gap-0.5 text-[11px] sm:text-xs font-bold opacity-95 tabular-nums">
           <Hand className="h-3 w-3" aria-hidden="true" />
-          Scurry!
+          {`${hud.score} pts`}
         </span>
       </button>
     );
@@ -919,6 +926,11 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
 
         {playerCount === 1 ? (
           renderRoundCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : playerCount === 2 ? (
+          <>
+            {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
+            {renderRoundCorner(2, 'absolute top-2.5 right-2.5')}
+          </>
         ) : (
           <>
             {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}

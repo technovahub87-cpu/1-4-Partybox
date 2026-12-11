@@ -1,5 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Compass, Hand, Leaf, Sparkles, Timer } from 'lucide-react';
+import { Camera, Compass, Hand, Leaf, Sparkles, Timer } from 'lucide-react';
+import lionImg from '../../assets/images/wildlife_savanna_lion_1796987702359.jpg';
+import penguinImg from '../../assets/images/wildlife_emperor_penguin_1796987702760.jpg';
+import pandaImg from '../../assets/images/wildlife_giant_panda_1796987700936.jpg';
+import foxImg from '../../assets/images/wildlife_red_fox_1796987703240.jpg';
+import elephantImg from '../../assets/images/wildlife_african_elephant_1796987702543.jpg';
+import owlImg from '../../assets/images/wildlife_horned_owl_1796987701979.jpg';
 import { PLAYER_SLOTS } from '../../data/games';
 import { soundEngine } from '../../utils/sound';
 import { GamePauseOverlay } from './GamePauseOverlay';
@@ -11,9 +17,11 @@ import { ActiveGameProps, MatchResult } from './types';
 interface WildlifeDef {
   id: string;
   name: string;
+  scientific: string;
   habitat: string;
   clue: string;
   accent: string;
+  imageSrc: string;
   bgGradient: string;
 }
 
@@ -21,207 +29,92 @@ const WILDLIFE: WildlifeDef[] = [
   {
     id: 'lion',
     name: 'Savanna Lion',
-    habitat: 'Golden Grasslands',
-    clue: 'Crowned with a thick amber mane & mighty roar',
+    scientific: 'Panthera leo',
+    habitat: 'African Grasslands',
+    clue: 'Apex feline crowned with a thick golden-brown mane',
     accent: '#FACC15',
+    imageSrc: lionImg,
     bgGradient: 'linear-gradient(145deg, #422006 0%, #78350F 100%)',
   },
   {
     id: 'penguin',
-    name: 'Arctic Penguin',
-    habitat: 'Glacier Coast',
-    clue: 'Tuxedo swimmer gliding across icy waters',
+    name: 'Emperor Penguin',
+    scientific: 'Aptenodytes forsteri',
+    habitat: 'Antarctic Sea Ice',
+    clue: 'Sleek polar swimmer with golden-amber throat plumage',
     accent: '#38BDF8',
+    imageSrc: penguinImg,
     bgGradient: 'linear-gradient(145deg, #082F49 0%, #0E7490 100%)',
   },
   {
     id: 'panda',
-    name: 'Bamboo Panda',
-    habitat: 'Misty Highlands',
-    clue: 'Black-and-white climber munching fresh bamboo',
+    name: 'Giant Panda',
+    scientific: 'Ailuropoda melanoleuca',
+    habitat: 'Misty Bamboo Forest',
+    clue: 'Thick black-and-cream mountain bear gripping bamboo stalks',
     accent: '#4ADE80',
+    imageSrc: pandaImg,
     bgGradient: 'linear-gradient(145deg, #052E16 0%, #166534 100%)',
   },
   {
     id: 'fox',
-    name: 'Scarlet Fox',
-    habitat: 'Autumn Woods',
-    clue: 'Pointed ears, bright muzzle & clever sprint',
+    name: 'Red Fox',
+    scientific: 'Vulpes vulpes',
+    habitat: 'Autumn Woodlands',
+    clue: 'Sharp-eyed russet hunter with white chest & dark ear tips',
     accent: '#FB923C',
+    imageSrc: foxImg,
     bgGradient: 'linear-gradient(145deg, #431407 0%, #9A3412 100%)',
   },
   {
-    id: 'frog',
-    name: 'Emerald Frog',
-    habitat: 'Lotus Pond',
-    clue: 'Golden-eyed leaper resting on lily pads',
-    accent: '#84CC16',
-    bgGradient: 'linear-gradient(145deg, #1A2E05 0%, #3F6212 100%)',
-  },
-  {
     id: 'elephant',
-    name: 'Royal Elephant',
-    habitat: 'River Valley',
-    clue: 'Curved ivory tusks & sweeping ears',
+    name: 'African Elephant',
+    scientific: 'Loxodonta africana',
+    habitat: 'Savanna Riverbank',
+    clue: 'Towering giant with curved ivory tusks & sweeping ears',
     accent: '#C084FC',
-    bgGradient: 'linear-gradient(145deg, #2E1065 0%, #581C87 100%)',
+    imageSrc: elephantImg,
+    bgGradient: 'linear-gradient(145deg, #1E1B4B 0%, #4338CA 100%)',
   },
   {
     id: 'owl',
-    name: 'Golden Owl',
-    habitat: 'Moonlit Pines',
-    clue: 'Giant amber night-vision eyes & feathered tufts',
+    name: 'Great Horned Owl',
+    scientific: 'Bubo virginianus',
+    habitat: 'Twilight Pine Canopy',
+    clue: 'Silent nocturnal raptor with piercing amber eyes & ear tufts',
     accent: '#FBBF24',
+    imageSrc: owlImg,
     bgGradient: 'linear-gradient(145deg, #271A0C 0%, #573B1A 100%)',
-  },
-  {
-    id: 'octopus',
-    name: 'Coral Octopus',
-    habitat: 'Deep Reef',
-    clue: 'Clever sea dweller with curling suctioned arms',
-    accent: '#FB7185',
-    bgGradient: 'linear-gradient(145deg, #4C0519 0%, #9F1239 100%)',
   },
 ];
 
-const AnimalArt: React.FC<{ animal: WildlifeDef }> = ({ animal }) => {
+const RealisticWildlifePhoto: React.FC<{ animal: WildlifeDef; className?: string }> = ({
+  animal,
+  className = '',
+}) => {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  if (imgFailed) {
+    return (
+      <div
+        style={{ background: animal.bgGradient }}
+        className={`flex h-full w-full flex-col items-center justify-center p-2 text-center ${className}`}
+      >
+        <Camera className="h-7 w-7 text-amber-300/85" aria-hidden="true" />
+        <span className="mt-1 font-display text-xs font-extrabold text-white">{animal.name}</span>
+      </div>
+    );
+  }
+
   return (
-    <svg viewBox="0 0 120 120" className="h-full w-full" aria-hidden="true">
-      {animal.id === 'lion' && (
-        <>
-          <circle cx="60" cy="60" r="44" fill="#B45309" stroke="#451A03" strokeWidth="2.5" />
-          {[0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330].map((deg) => (
-            <circle
-              key={deg}
-              cx={60 + Math.cos((deg * Math.PI) / 180) * 38}
-              cy={60 + Math.sin((deg * Math.PI) / 180) * 38}
-              r="11"
-              fill="#D97706"
-            />
-          ))}
-          <circle cx="60" cy="62" r="28" fill="#FBBF24" stroke="#78350F" strokeWidth="2" />
-          <ellipse cx="60" cy="70" rx="14" ry="11" fill="#FEF3C7" />
-          <polygon points="54,64 66,64 60,72" fill="#7C2D12" />
-          <circle cx="49" cy="54" r="3.5" fill="#0F172A" />
-          <circle cx="71" cy="54" r="3.5" fill="#0F172A" />
-          <path d="M52 75 Q60 80 68 75" fill="none" stroke="#7C2D12" strokeWidth="2.2" strokeLinecap="round" />
-        </>
-      )}
-
-      {animal.id === 'penguin' && (
-        <>
-          <ellipse cx="60" cy="66" rx="34" ry="40" fill="#0F172A" stroke="#38BDF8" strokeWidth="2" />
-          <ellipse cx="60" cy="74" rx="24" ry="30" fill="#F8FAFC" />
-          <path d="M40 30 Q48 20 55 28" fill="none" stroke="#FACC15" strokeWidth="3.5" strokeLinecap="round" />
-          <path d="M80 30 Q72 20 65 28" fill="none" stroke="#FACC15" strokeWidth="3.5" strokeLinecap="round" />
-          <circle cx="49" cy="48" r="4" fill="#0F172A" />
-          <circle cx="71" cy="48" r="4" fill="#0F172A" />
-          <circle cx="50" cy="47" r="1.4" fill="#FFFFFF" />
-          <circle cx="72" cy="47" r="1.4" fill="#FFFFFF" />
-          <polygon points="52,55 68,55 60,67" fill="#FB923C" stroke="#9A3412" strokeWidth="1.8" />
-          <circle cx="41" cy="57" r="4.5" fill="#FB7185" opacity="0.65" />
-          <circle cx="79" cy="57" r="4.5" fill="#FB7185" opacity="0.65" />
-        </>
-      )}
-
-      {animal.id === 'panda' && (
-        <>
-          <circle cx="34" cy="34" r="14" fill="#18181B" />
-          <circle cx="86" cy="34" r="14" fill="#18181B" />
-          <ellipse cx="60" cy="64" rx="36" ry="33" fill="#F8FAFC" stroke="#18181B" strokeWidth="2.5" />
-          <ellipse cx="45" cy="57" rx="10" ry="12" transform="rotate(-18 45 57)" fill="#18181B" />
-          <ellipse cx="75" cy="57" rx="10" ry="12" transform="rotate(18 75 57)" fill="#18181B" />
-          <circle cx="46" cy="56" r="3" fill="#FFFFFF" />
-          <circle cx="74" cy="56" r="3" fill="#FFFFFF" />
-          <ellipse cx="60" cy="70" rx="6" ry="4" fill="#18181B" />
-          <path d="M53 77 Q60 82 67 77" fill="none" stroke="#18181B" strokeWidth="2.2" strokeLinecap="round" />
-          <rect x="86" y="64" width="6" height="34" rx="3" fill="#22C55E" transform="rotate(14 86 64)" />
-        </>
-      )}
-
-      {animal.id === 'fox' && (
-        <>
-          <polygon points="28,22 50,40 30,56" fill="#EA580C" stroke="#7C2D12" strokeWidth="2" />
-          <polygon points="92,22 70,40 90,56" fill="#EA580C" stroke="#7C2D12" strokeWidth="2" />
-          <polygon points="32,27 45,38 34,47" fill="#FEF3C7" />
-          <polygon points="88,27 75,38 86,47" fill="#FEF3C7" />
-          <path d="M26 56 Q60 28 94 56 L78 88 Q60 96 42 88 Z" fill="#F97316" stroke="#7C2D12" strokeWidth="2" />
-          <path d="M30 63 Q46 72 60 91 Q74 72 90 63 L78 88 Q60 96 42 88 Z" fill="#FFF7ED" />
-          <circle cx="48" cy="58" r="3.5" fill="#0F172A" />
-          <circle cx="72" cy="58" r="3.5" fill="#0F172A" />
-          <circle cx="60" cy="78" r="5" fill="#0F172A" />
-        </>
-      )}
-
-      {animal.id === 'frog' && (
-        <>
-          <ellipse cx="60" cy="96" rx="44" ry="12" fill="#15803D" />
-          <circle cx="40" cy="40" r="14" fill="#4ADE80" stroke="#14532D" strokeWidth="2" />
-          <circle cx="80" cy="40" r="14" fill="#4ADE80" stroke="#14532D" strokeWidth="2" />
-          <ellipse cx="60" cy="68" rx="36" ry="26" fill="#22C55E" stroke="#14532D" strokeWidth="2.5" />
-          <ellipse cx="60" cy="78" rx="24" ry="14" fill="#DCFCE7" />
-          <circle cx="40" cy="40" r="7" fill="#FACC15" />
-          <circle cx="80" cy="40" r="7" fill="#FACC15" />
-          <circle cx="40" cy="40" r="3.5" fill="#0F172A" />
-          <circle cx="80" cy="40" r="3.5" fill="#0F172A" />
-          <path d="M40 66 Q60 76 80 66" fill="none" stroke="#14532D" strokeWidth="2.8" strokeLinecap="round" />
-        </>
-      )}
-
-      {animal.id === 'elephant' && (
-        <>
-          <ellipse cx="28" cy="56" rx="22" ry="30" fill="#94A3B8" stroke="#334155" strokeWidth="2.5" />
-          <ellipse cx="92" cy="56" rx="22" ry="30" fill="#94A3B8" stroke="#334155" strokeWidth="2.5" />
-          <ellipse cx="28" cy="56" rx="13" ry="20" fill="#FBCFE8" opacity="0.65" />
-          <ellipse cx="92" cy="56" rx="13" ry="20" fill="#FBCFE8" opacity="0.65" />
-          <circle cx="60" cy="56" r="28" fill="#CBD5E1" stroke="#334155" strokeWidth="2.5" />
-          <path d="M42 68 Q34 86 48 90" fill="none" stroke="#FEF9C3" strokeWidth="6" strokeLinecap="round" />
-          <path d="M78 68 Q86 86 72 90" fill="none" stroke="#FEF9C3" strokeWidth="6" strokeLinecap="round" />
-          <path d="M53 60 Q52 96 68 96 Q74 96 72 86" fill="none" stroke="#94A3B8" strokeWidth="12" strokeLinecap="round" />
-          <circle cx="48" cy="48" r="3.5" fill="#0F172A" />
-          <circle cx="72" cy="48" r="3.5" fill="#0F172A" />
-          <circle cx="60" cy="36" r="4" fill="#38BDF8" />
-        </>
-      )}
-
-      {animal.id === 'owl' && (
-        <>
-          <polygon points="30,24 48,38 34,48" fill="#92400E" />
-          <polygon points="90,24 72,38 86,48" fill="#92400E" />
-          <ellipse cx="60" cy="64" rx="34" ry="36" fill="#B45309" stroke="#451A03" strokeWidth="2.5" />
-          <ellipse cx="60" cy="78" rx="22" ry="18" fill="#FEF3C7" />
-          <circle cx="46" cy="52" r="14" fill="#FEF3C7" stroke="#78350F" strokeWidth="2" />
-          <circle cx="74" cy="52" r="14" fill="#FEF3C7" stroke="#78350F" strokeWidth="2" />
-          <circle cx="46" cy="52" r="8" fill="#FACC15" />
-          <circle cx="74" cy="52" r="8" fill="#FACC15" />
-          <circle cx="46" cy="52" r="4" fill="#0F172A" />
-          <circle cx="74" cy="52" r="4" fill="#0F172A" />
-          <polygon points="55,58 65,58 60,69" fill="#F59E0B" />
-        </>
-      )}
-
-      {animal.id === 'octopus' && (
-        <>
-          {[24, 42, 60, 78, 96].map((tx, i) => (
-            <path
-              key={tx}
-              d={`M ${tx} 72 Q ${tx + (i % 2 === 0 ? -10 : 10)} 94 ${tx + (i - 2) * 4} 104`}
-              fill="none"
-              stroke="#FB7185"
-              strokeWidth="9"
-              strokeLinecap="round"
-            />
-          ))}
-          <circle cx="60" cy="50" r="30" fill="#F43F5E" stroke="#881337" strokeWidth="2.5" />
-          <ellipse cx="48" cy="36" rx="7" ry="4" fill="rgba(255,255,255,0.35)" transform="rotate(-24 48 36)" />
-          <circle cx="49" cy="54" r="5" fill="#FFFFFF" />
-          <circle cx="71" cy="54" r="5" fill="#FFFFFF" />
-          <circle cx="49" cy="54" r="2.5" fill="#0F172A" />
-          <circle cx="71" cy="54" r="2.5" fill="#0F172A" />
-          <path d="M53 65 Q60 70 67 65" fill="none" stroke="#881337" strokeWidth="2.2" strokeLinecap="round" />
-        </>
-      )}
-    </svg>
+    <img
+      src={animal.imageSrc}
+      alt={animal.name}
+      referrerPolicy="no-referrer"
+      onError={() => setImgFailed(true)}
+      className={`h-full w-full object-cover select-none ${className}`}
+      draggable={false}
+    />
   );
 };
 
@@ -257,7 +150,8 @@ export const GuessAnimalGame: React.FC<ActiveGameProps> = ({
   const [peeledTiles, setPeeledTiles] = useState<number[]>([]);
   const [buzzedId, setBuzzedId] = useState<1 | 2 | 3 | 4 | null>(null);
   const [roundRevealed, setRoundRevealed] = useState(false);
-  const [statusLine, setStatusLine] = useState('Spot the hidden animal as leaves peel away!');
+  const [roundTimer, setRoundTimer] = useState(12);
+  const [statusLine, setStatusLine] = useState('Spot the hidden wildlife as the shutter opens!');
   const [result, setResult] = useState<MatchResult | null>(null);
   const [isPaused, setIsPaused] = useState(false);
   const [pressedPad, setPressedPad] = useState<number | null>(null);
@@ -267,24 +161,52 @@ export const GuessAnimalGame: React.FC<ActiveGameProps> = ({
   resultRef.current = result;
   const playersRef = useRef(players);
   playersRef.current = players;
+  const pendingTimeoutsRef = useRef<Set<number>>(new Set());
 
-  const setupRound = useCallback((nextRound: number, roster: SafariPlayer[]) => {
-    const shuffled = [...WILDLIFE].sort(() => Math.random() - 0.5);
-    const four = shuffled.slice(0, 4);
-    const target = four[Math.floor(Math.random() * four.length)];
+  const scheduleSafeTimeout = useCallback((fn: () => void, ms: number) => {
+    const id = window.setTimeout(() => {
+      pendingTimeoutsRef.current.delete(id);
+      fn();
+    }, ms);
+    pendingTimeoutsRef.current.add(id);
+  }, []);
+
+  const clearAllTimeouts = useCallback(() => {
+    pendingTimeoutsRef.current.forEach((id) => window.clearTimeout(id));
+    pendingTimeoutsRef.current.clear();
+  }, []);
+
+  useEffect(() => () => clearAllTimeouts(), [clearAllTimeouts]);
+
+  const setupRound = useCallback((nextRound: number, roster: SafariPlayer[], usedIds?: string[]) => {
+    const remainingPool = usedIds
+      ? WILDLIFE.filter((w) => !usedIds.includes(w.id))
+      : WILDLIFE;
+    const targetPool = remainingPool.length > 0 ? remainingPool : WILDLIFE;
+    const target = targetPool[Math.floor(Math.random() * targetPool.length)];
+    const decoys = WILDLIFE.filter((w) => w.id !== target.id)
+      .sort(() => Math.random() - 0.5)
+      .slice(0, 3);
+    const four = [target, ...decoys].sort(() => Math.random() - 0.5);
     const firstTile = Math.floor(Math.random() * TILE_COUNT);
+
     setRoundNum(nextRound);
     setChoices(four);
     setSecret(target);
     setPeeledTiles([firstTile]);
     setBuzzedId(null);
     setRoundRevealed(false);
+    setRoundTimer(12);
     setPlayers(roster.map((p) => ({ ...p, lockedOut: false })));
-    setStatusLine(`Safari #${nextRound}/${TOTAL_ROUNDS} · Habitat: ${target.habitat}`);
+    setStatusLine(`Field Log #${nextRound}/${TOTAL_ROUNDS} · Habitat: ${target.habitat}`);
     soundEngine.playClueReveal();
   }, []);
 
+  const usedSecretsRef = useRef<string[]>([]);
+
   useEffect(() => {
+    clearAllTimeouts();
+    usedSecretsRef.current = [];
     const total = playerCount === 1 ? 2 : playerCount;
     const roster: SafariPlayer[] = PLAYER_SLOTS.slice(0, total).map((slot) => {
       const isAi = playerCount === 1 && slot.id > 1;
@@ -301,8 +223,14 @@ export const GuessAnimalGame: React.FC<ActiveGameProps> = ({
       };
     });
     setResult(null);
-    setupRound(1, roster);
-  }, [matchSeed, playerCount, setupRound]);
+    setupRound(1, roster, usedSecretsRef.current);
+  }, [clearAllTimeouts, matchSeed, playerCount, setupRound]);
+
+  useEffect(() => {
+    if (!usedSecretsRef.current.includes(secret.id)) {
+      usedSecretsRef.current.push(secret.id);
+    }
+  }, [secret.id]);
 
   const concludeMatch = useCallback(
     (finalPlayers: SafariPlayer[]) => {
@@ -358,7 +286,30 @@ export const GuessAnimalGame: React.FC<ActiveGameProps> = ({
     [onMatchComplete, selectedMode]
   );
 
-  // Progressive leaf tile peel every 1.25s
+  // Round countdown timer (12s)
+  useEffect(() => {
+    if (result || isPaused || roundRevealed) return;
+    const interval = window.setInterval(() => {
+      setRoundTimer((prev) => {
+        if (prev <= 1) {
+          setRoundRevealed(true);
+          setBuzzedId(null);
+          setStatusLine(`Time's up! Sighted: ${secret.name}!`);
+          soundEngine.playBuzzWrong();
+          scheduleSafeTimeout(() => {
+            if (roundNum >= TOTAL_ROUNDS) concludeMatch(playersRef.current);
+            else setupRound(roundNum + 1, playersRef.current, usedSecretsRef.current);
+          }, 1450);
+          return 0;
+        }
+        if (prev <= 4) soundEngine.playCountdownTick(false);
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(interval);
+  }, [concludeMatch, isPaused, result, roundNum, roundRevealed, scheduleSafeTimeout, secret.name, setupRound]);
+
+  // Progressive foliage shutter peel every 1.05s
   useEffect(() => {
     if (result || isPaused || roundRevealed || buzzedId !== null) return;
     if (peeledTiles.length >= TILE_COUNT) return;
@@ -372,11 +323,11 @@ export const GuessAnimalGame: React.FC<ActiveGameProps> = ({
         setPeeledTiles((prev) => [...prev, pick]);
         soundEngine.playClueReveal();
       }
-    }, 1250);
+    }, 1050);
     return () => window.clearTimeout(t);
   }, [buzzedId, isPaused, peeledTiles, result, roundRevealed]);
 
-  // AI rival in 1P
+  // Smart 1P AI Challenger
   useEffect(() => {
     if (playerCount !== 1 || result || isPaused || roundRevealed || buzzedId !== null) return;
     const ai = players.find((p) => p.isAi);
@@ -393,17 +344,17 @@ export const GuessAnimalGame: React.FC<ActiveGameProps> = ({
         );
         setPlayers(nextPlayers);
         setRoundRevealed(true);
-        setStatusLine(`AI spotted the ${secret.name} (+${pts})!`);
-        window.setTimeout(() => {
+        setStatusLine(`AI spotted ${secret.name} (+${pts})!`);
+        scheduleSafeTimeout(() => {
           if (roundNum >= TOTAL_ROUNDS) concludeMatch(nextPlayers);
-          else setupRound(roundNum + 1, nextPlayers);
-        }, 1600);
+          else setupRound(roundNum + 1, nextPlayers, usedSecretsRef.current);
+        }, 1500);
       } else {
         soundEngine.playBuzzWrong();
         setPlayers((prev) =>
           prev.map((p) => (p.id === ai.id ? { ...p, lockedOut: true } : p))
         );
-        setStatusLine('AI picked the wrong tracks! Your chance!');
+        setStatusLine('AI missed the tracks! Buzz in & claim it!');
       }
     }, 1450);
 
@@ -418,6 +369,7 @@ export const GuessAnimalGame: React.FC<ActiveGameProps> = ({
     result,
     roundNum,
     roundRevealed,
+    scheduleSafeTimeout,
     secret.name,
     setupRound,
   ]);
@@ -429,7 +381,7 @@ export const GuessAnimalGame: React.FC<ActiveGameProps> = ({
       if (!pl || pl.isAi || pl.lockedOut) return;
       soundEngine.playCornerPing(slotId);
       setBuzzedId(slotId);
-      setStatusLine(`${pl.name} BUZZED IN! Tap the matching animal card!`);
+      setStatusLine(`${pl.name} BUZZED IN! Tap the matching wildlife photo!`);
     },
     [buzzedId, roundRevealed]
   );
@@ -440,7 +392,7 @@ export const GuessAnimalGame: React.FC<ActiveGameProps> = ({
       const actorId: 1 | 2 | 3 | 4 | null = buzzedId ?? (playerCount === 1 ? 1 : null);
       if (!actorId) {
         soundEngine.playLocked();
-        setStatusLine('Buzz your corner pad FIRST before choosing an animal!');
+        setStatusLine('Buzz your corner pad FIRST before choosing!');
         return;
       }
 
@@ -448,7 +400,8 @@ export const GuessAnimalGame: React.FC<ActiveGameProps> = ({
       if (!actor || actor.lockedOut) return;
 
       if (picked.id === secret.id) {
-        const pts = peeledTiles.length <= 3 ? 4 : peeledTiles.length <= 6 ? 3 : 2;
+        const speedBonus = roundTimer >= 8 ? 2 : roundTimer >= 4 ? 1 : 0;
+        const pts = (peeledTiles.length <= 3 ? 4 : peeledTiles.length <= 6 ? 3 : 2) + speedBonus;
         soundEngine.playBuzzCorrect();
         const nextPlayers = playersRef.current.map((p) =>
           p.id === actorId ? { ...p, score: p.score + pts } : p
@@ -456,11 +409,13 @@ export const GuessAnimalGame: React.FC<ActiveGameProps> = ({
         setPlayers(nextPlayers);
         setRoundRevealed(true);
         setBuzzedId(null);
-        setStatusLine(`${actor.name}: ${secret.name}! (+${pts} pts)`);
-        window.setTimeout(() => {
+        setStatusLine(
+          `${actor.name}: ${secret.name}! (+${pts}${speedBonus > 0 ? ' Speed Bonus!' : ''})`
+        );
+        scheduleSafeTimeout(() => {
           if (roundNum >= TOTAL_ROUNDS) concludeMatch(nextPlayers);
-          else setupRound(roundNum + 1, nextPlayers);
-        }, 1600);
+          else setupRound(roundNum + 1, nextPlayers, usedSecretsRef.current);
+        }, 1500);
       } else {
         soundEngine.playBuzzWrong();
         const nextPlayers = playersRef.current.map((p) =>
@@ -472,11 +427,11 @@ export const GuessAnimalGame: React.FC<ActiveGameProps> = ({
         setBuzzedId(null);
         if (nextPlayers.every((p) => p.lockedOut)) {
           setRoundRevealed(true);
-          setStatusLine(`No match! The hidden wildlife was ${secret.name}!`);
-          window.setTimeout(() => {
+          setStatusLine(`No match! The wildlife was ${secret.name}!`);
+          scheduleSafeTimeout(() => {
             if (roundNum >= TOTAL_ROUNDS) concludeMatch(nextPlayers);
-            else setupRound(roundNum + 1, nextPlayers);
-          }, 1600);
+            else setupRound(roundNum + 1, nextPlayers, usedSecretsRef.current);
+          }, 1500);
         } else {
           setStatusLine(`${actor.name} missed (-1)! Rivals can buzz in!`);
         }
@@ -489,6 +444,8 @@ export const GuessAnimalGame: React.FC<ActiveGameProps> = ({
       playerCount,
       roundNum,
       roundRevealed,
+      roundTimer,
+      scheduleSafeTimeout,
       secret.id,
       secret.name,
       setupRound,
@@ -584,7 +541,10 @@ export const GuessAnimalGame: React.FC<ActiveGameProps> = ({
           <Compass className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-1 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5">
+        <div className="font-mono text-xs font-extrabold tabular-nums opacity-95">
+          {p.score} pts
+        </div>
+        <span className="text-[10px] sm:text-[11px] font-bold opacity-90 inline-flex items-center gap-0.5">
           <Hand className="h-3 w-3" aria-hidden="true" />
           {p.lockedOut ? 'Locked' : isBuzzed ? 'Pick!' : 'Buzz!'}
         </span>
@@ -596,7 +556,7 @@ export const GuessAnimalGame: React.FC<ActiveGameProps> = ({
     <div className="relative z-10 flex h-[100dvh] w-full flex-col overflow-hidden bg-transparent">
       <GameTopBar
         title="Guess The Animal"
-        subtitle="Watch the canopy peel back, buzz in early, and pick the matching wildlife card!"
+        subtitle="Watch the real wildlife trail-cam peel open & buzz fast!"
         soundEnabled={soundEnabled}
         isPaused={isPaused}
         onToggleSound={onToggleSound}
@@ -605,9 +565,15 @@ export const GuessAnimalGame: React.FC<ActiveGameProps> = ({
         onExit={onExitLobby}
         centerHud={
           <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
-            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/45 bg-[#141824] px-2.5 py-0.5 font-mono text-xs font-extrabold tabular-nums text-emerald-200 shadow-xs">
+            <span
+              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-xs font-extrabold tabular-nums shadow-xs ${
+                roundTimer <= 4
+                  ? 'border-rose-400 bg-rose-950 text-amber-300 animate-pulse'
+                  : 'border-emerald-500/45 bg-[#141824] text-emerald-200'
+              }`}
+            >
               <Timer className="h-3 w-3 text-emerald-400" />
-              Safari {roundNum}/{TOTAL_ROUNDS}
+              Field {roundNum}/{TOTAL_ROUNDS} · {roundTimer}s
             </span>
             {players.map((p) => (
               <div
@@ -632,24 +598,23 @@ export const GuessAnimalGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      {/* Full-Viewport Lush Safari Expedition Stage */}
       <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <div
-          className="flex h-full w-full flex-col items-center justify-between px-4 sm:px-28 pt-3 pb-28 sm:py-5"
+          className={`flex h-full w-full flex-col items-center justify-evenly gap-2.5 sm:gap-4 overflow-hidden ${
+            playerCount === 1
+              ? 'px-3 pt-2.5 pb-[132px] sm:px-8 sm:pt-3 sm:pb-[136px]'
+              : 'px-3 pt-[122px] pb-[124px] sm:px-[140px] sm:pt-4 sm:pb-5'
+          }`}
           style={{
             background:
-              'radial-gradient(circle at 50% 25%, #16331F 0%, #0D1E13 65%, #07100A 100%)',
+              'radial-gradient(circle at 50% 25%, #16331F 0%, #0C1A11 65%, #060D08 100%)',
           }}
         >
-          {/* Secret Wildlife Canopy Window + Clue Box */}
-          <div className="flex w-full flex-col items-center gap-3 sm:flex-row sm:justify-center">
-            <div
-              style={{ background: secret.bgGradient }}
-              className="relative h-32 w-32 sm:h-36 sm:w-36 shrink-0 overflow-hidden rounded-2xl border-2 border-amber-300/65 shadow-[0_10px_28px_rgba(0,0,0,0.6)]"
-            >
-              <AnimalArt animal={secret} />
+          {/* Trail-Cam Photorealistic Wildlife Monitor + Clue */}
+          <div className="flex w-full max-w-4xl shrink-0 flex-row items-center justify-center gap-3 sm:gap-5">
+            <div className="relative h-24 w-24 sm:h-32 sm:w-32 lg:h-36 lg:w-36 shrink-0 overflow-hidden rounded-2xl border-3 border-amber-300/70 bg-black shadow-[0_12px_32px_rgba(0,0,0,0.65)]">
+              <RealisticWildlifePhoto animal={secret} />
 
-              {/* 3x3 Frosted Leaf Cover Grid */}
               {!roundRevealed && (
                 <div className="absolute inset-0 grid grid-cols-3 grid-rows-3">
                   {Array.from({ length: TILE_COUNT }, (_, idx) => {
@@ -657,8 +622,8 @@ export const GuessAnimalGame: React.FC<ActiveGameProps> = ({
                     return (
                       <div
                         key={idx}
-                        className={`flex items-center justify-center border border-emerald-950/50 transition-all duration-300 ${
-                          peeled ? 'scale-75 opacity-0' : 'bg-[#14301D] opacity-95'
+                        className={`flex items-center justify-center border border-emerald-950/60 transition-all duration-300 ${
+                          peeled ? 'scale-75 opacity-0' : 'bg-[#0F2417] opacity-98'
                         }`}
                       >
                         <Leaf className="h-4 w-4 text-emerald-500/45" />
@@ -668,36 +633,36 @@ export const GuessAnimalGame: React.FC<ActiveGameProps> = ({
                 </div>
               )}
 
-              <span className="absolute bottom-1 right-1 rounded bg-black/75 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-300">
+              <span className="absolute bottom-1 right-1 rounded bg-black/80 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-300">
                 +{currentPts} PTS
               </span>
             </div>
 
-            <div className="flex flex-1 flex-col gap-2 text-center sm:text-left">
-              <div className="font-display text-sm sm:text-base font-extrabold text-emerald-200">
+            <div className="flex min-w-0 flex-1 flex-col gap-1.5 text-left">
+              <div className="font-display text-xs sm:text-base lg:text-lg font-extrabold text-emerald-200 truncate">
                 {statusLine}
               </div>
 
-              <div className="rounded-xl border border-amber-300/35 bg-black/40 px-3.5 py-2 text-xs sm:text-sm font-semibold text-amber-50">
-                <span className="mr-2 font-mono text-[11px] font-bold text-amber-300">
+              <div className="rounded-xl border border-amber-300/35 bg-black/45 px-3 py-1.5 sm:px-3.5 sm:py-2 text-[11px] sm:text-sm font-semibold text-amber-50 leading-snug">
+                <span className="mr-1.5 font-mono text-[10px] sm:text-[11px] font-bold text-amber-300">
                   FIELD CLUE:
                 </span>
                 {peeledTiles.length >= 2 || roundRevealed
                   ? secret.clue
-                  : `Spotted in ${secret.habitat} — clue unlocking...`}
+                  : `Habitat: ${secret.habitat} — focusing...`}
               </div>
 
               {buzzedId !== null && !roundRevealed && (
-                <div className="inline-flex items-center justify-center sm:justify-start gap-1.5 text-xs font-extrabold text-amber-300">
-                  <Sparkles className="h-3.5 w-3.5" />
-                  <span>Pick the matching wildlife card below (or press 1–4)!</span>
+                <div className="inline-flex items-center gap-1.5 text-[11px] sm:text-sm font-extrabold text-amber-300 truncate">
+                  <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">Select matching wildlife card below (1–4)!</span>
                 </div>
               )}
             </div>
           </div>
 
-          {/* 4 Wildlife Cards */}
-          <div className="mt-2 grid w-full grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3.5">
+          {/* 4 Photorealistic Specimen Cards — Full Height & Clear of Corner Pads */}
+          <div className="grid w-full max-w-4xl flex-1 min-h-0 max-h-[340px] sm:max-h-[310px] grid-cols-2 grid-rows-2 sm:grid-cols-4 sm:grid-rows-1 gap-2.5 sm:gap-4">
             {choices.map((animal, idx) => {
               const isWinnerCard = roundRevealed && animal.id === secret.id;
               const canPick = !roundRevealed && (buzzedId !== null || playerCount === 1);
@@ -711,34 +676,37 @@ export const GuessAnimalGame: React.FC<ActiveGameProps> = ({
                     handlePickAnimal(animal);
                   }}
                   style={{
-                    background: animal.bgGradient,
                     borderColor: isWinnerCard
                       ? '#4ADE80'
                       : canPick
                         ? animal.accent
-                        : 'rgba(255,255,255,0.16)',
+                        : 'rgba(255,255,255,0.18)',
                     boxShadow: isWinnerCard
                       ? '0 0 28px rgba(74, 222, 128, 0.55)'
-                      : '0 8px 20px rgba(0,0,0,0.55)',
+                      : '0 10px 24px rgba(0,0,0,0.6)',
                   }}
-                  className={`flex flex-col items-center rounded-2xl border-2 p-2.5 transition-all ${
+                  className={`group flex h-full w-full flex-col overflow-hidden rounded-2xl border-2 bg-[#0D1410] transition-all ${
                     canPick ? 'hover:-translate-y-1 active:scale-[0.97] cursor-pointer' : 'cursor-default opacity-90'
                   }`}
                 >
-                  <div className="h-20 w-20 sm:h-24 sm:w-24 overflow-hidden rounded-xl border border-white/15 bg-black/20 p-1">
-                    <AnimalArt animal={animal} />
-                  </div>
-                  <div className="mt-1.5 flex items-center gap-1.5">
-                    <span className="rounded bg-black/50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-200">
+                  <div className="relative h-full w-full overflow-hidden bg-black">
+                    <RealisticWildlifePhoto
+                      animal={animal}
+                      className={canPick ? 'transition-transform duration-300 group-hover:scale-105' : ''}
+                    />
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/85 via-black/30 to-transparent" />
+                    <span className="absolute top-2 left-2 rounded bg-black/75 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-200">
                       #{idx + 1}
                     </span>
-                    <span className="font-display text-xs sm:text-sm font-extrabold text-white">
-                      {animal.name}
-                    </span>
+                    <div className="absolute inset-x-2 bottom-2 text-left">
+                      <div className="font-display text-xs sm:text-sm font-extrabold text-white leading-tight truncate">
+                        {animal.name}
+                      </div>
+                      <div className="text-[10px] italic text-emerald-200/85 truncate">
+                        {animal.habitat}
+                      </div>
+                    </div>
                   </div>
-                  <span className="text-[10px] font-semibold text-emerald-200/85">
-                    {animal.habitat}
-                  </span>
                 </button>
               );
             })}
@@ -747,6 +715,11 @@ export const GuessAnimalGame: React.FC<ActiveGameProps> = ({
 
         {playerCount === 1 ? (
           renderRoundCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : playerCount === 2 ? (
+          <>
+            {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
+            {renderRoundCorner(2, 'absolute top-2.5 right-2.5')}
+          </>
         ) : (
           <>
             {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}

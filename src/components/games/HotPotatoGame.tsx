@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Flame, Hand, Timer } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
-import { beginFullStage, endFullStage } from '../../utils/canvasStage';
+import { syncCanvasBitmap } from '../../utils/canvasStage';
 import { soundEngine } from '../../utils/sound';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
@@ -24,7 +24,10 @@ interface FoundryRunner {
   dashCooldown: number;
   stunTimer: number;
   score: number;
+  streak: number;
+  bestStreak: number;
   passes: number;
+  closeCalls: number;
   blastsSurvived: number;
   orbs: number;
   trail: Array<{ x: number; y: number }>;
@@ -37,11 +40,22 @@ interface CoolantOrb {
   phase: number;
 }
 
+interface SmokePuff {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  r: number;
+  life: number;
+  maxLife: number;
+}
+
 const ARENA_W = 1040;
 const ARENA_H = 600;
 const MATCH_DURATION = 48;
-const DECK_PAD_X = 110;
-const DECK_PAD_Y = 74;
+const DECK_PAD_X = 115;
+const DECK_PAD_Y = 72;
+const SURGE_THRESHOLD = 12;
 
 export const HotPotatoGame: React.FC<ActiveGameProps> = ({
   playerCount,
@@ -112,10 +126,10 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
 
     const total = playerCount === 1 ? 2 : playerCount;
     const spawns = [
-      { x: deckL + 135, y: deckB - 105 },
-      { x: deckR - 135, y: deckT + 105 },
-      { x: deckL + 135, y: deckT + 105 },
-      { x: deckR - 135, y: deckB - 105 },
+      { x: deckL + 150, y: deckB - 110 },
+      { x: deckR - 150, y: deckT + 110 },
+      { x: deckL + 150, y: deckT + 110 },
+      { x: deckR - 150, y: deckB - 110 },
     ];
 
     const players: FoundryRunner[] = PLAYER_SLOTS.slice(0, total).map((slot, idx) => {
@@ -136,7 +150,10 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
         dashCooldown: 0,
         stunTimer: 0,
         score: 0,
+        streak: 1,
+        bestStreak: 1,
         passes: 0,
+        closeCalls: 0,
         blastsSurvived: 0,
         orbs: 0,
         trail: [],
@@ -148,25 +165,34 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
       return (a.id === 1 || a.id === 3) === (b.id === 1 || b.id === 3);
     };
 
+    const nextMultiplier = (cur: number) => {
+      if (cur < 2) return 2;
+      if (cur < 3) return 3;
+      return 5;
+    };
+
     let currentHolderIdx = Math.floor(Math.random() * players.length);
     let fuseMax = 6.8;
     let fuseLeft = fuseMax;
     let passImmunity = 0;
     let tickAccum = 0;
+    let smokeAccum = 0;
     let screenShake = 0;
+    let surgeAnnounced = false;
 
     const orbs: CoolantOrb[] = [];
-    let orbSpawnTimer = 2.0;
+    let orbSpawnTimer = 1.8;
     let nextOrbId = 1;
 
-    const embers = Array.from({ length: 28 }, (_, i) => ({
-      x: ((i * 137) % ARENA_W),
-      y: ((i * 89) % ARENA_H),
-      r: 1.5 + (i % 3) * 0.9,
-      vy: 18 + (i % 4) * 9,
+    const embers = Array.from({ length: 34 }, (_, i) => ({
+      x: (i * 137) % ARENA_W,
+      y: (i * 89) % ARENA_H,
+      r: 1.6 + (i % 3) * 1.0,
+      vy: 22 + (i % 4) * 10,
       phase: i * 0.7,
     }));
 
+    const smokePuffs: SmokePuff[] = [];
     const particles: Array<{
       x: number;
       y: number;
@@ -174,6 +200,7 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
       vy: number;
       color: string;
       life: number;
+      maxLife: number;
       size: number;
     }> = [];
     const shockwaves: Array<{ x: number; y: number; r: number; color: string; life: number }> = [];
@@ -186,6 +213,7 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
     let hudSyncTimer = 0;
     let finished = false;
     let rafId = 0;
+    let countdownClearTimer: number | null = null;
     let lastTime = performance.now();
 
     const syncHud = () => {
@@ -197,29 +225,39 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
 
     const spawnBurst = (x: number, y: number, color: string, count = 18) => {
       for (let i = 0; i < count; i++) {
+        if (particles.length >= 110) particles.shift();
         const a = Math.random() * Math.PI * 2;
-        const spd = 70 + Math.random() * 240;
+        const spd = 75 + Math.random() * 250;
+        const life = 0.38 + Math.random() * 0.35;
         particles.push({
           x,
           y,
           vx: Math.cos(a) * spd,
           vy: Math.sin(a) * spd,
           color: i % 3 === 0 ? '#FEF08A' : color,
-          life: 0.4 + Math.random() * 0.35,
-          size: 3 + Math.random() * 4.5,
+          life,
+          maxLife: life,
+          size: 3.2 + Math.random() * 4.5,
         });
       }
     };
 
     const triggerDash = (p: FoundryRunner) => {
       if (p.dashCooldown > 0 || p.stunTimer > 0) return;
-      p.dashTimer = 0.24;
-      p.dashCooldown = 1.1;
-      soundEngine.playJump();
-      spawnBurst(p.x, p.y, p.color, 8);
+      p.dashTimer = 0.25;
+      p.dashCooldown = 1.05;
+      soundEngine.playDash();
+      if (shockwaves.length >= 18) shockwaves.shift();
+      shockwaves.push({ x: p.x, y: p.y, r: 8, color: p.color, life: 0.3 });
+      spawnBurst(p.x, p.y, p.color, 9);
     };
 
     const keyDown = (e: KeyboardEvent) => {
+      const k = e.key.toLowerCase();
+      if ((k === 'escape' || k === 'p') && !e.repeat) {
+        togglePause();
+        return;
+      }
       keysHeldRef.current.add(e.code);
       if (e.repeat || isPausedRef.current || finished || countdownTimer > 0) return;
       const code = e.code;
@@ -247,191 +285,364 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
     window.addEventListener('keydown', keyDown);
     window.addEventListener('keyup', keyUp);
 
+    const traceCalderaArenaPath = (inset = 0) => {
+      const cx = ARENA_W / 2;
+      const cy = ARENA_H / 2;
+      const rx = deckW * 0.5 - inset;
+      const ry = deckH * 0.5 - inset;
+      const c = 0.58;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - ry);
+      ctx.bezierCurveTo(cx + rx * c, cy - ry, cx + rx, cy - ry * c, cx + rx, cy);
+      ctx.bezierCurveTo(cx + rx, cy + ry * c, cx + rx * c, cy + ry, cx, cy + ry);
+      ctx.bezierCurveTo(cx - rx * c, cy + ry, cx - rx, cy + ry * c, cx - rx, cy);
+      ctx.bezierCurveTo(cx - rx, cy - ry * c, cx - rx * c, cy - ry, cx, cy - ry);
+      ctx.closePath();
+    };
+
+    const clampInsideCaldera = (px: number, py: number) => {
+      const cx = ARENA_W / 2;
+      const cy = ARENA_H / 2;
+      const rx = deckW * 0.5 - 32;
+      const ry = deckH * 0.5 - 32;
+      const nx = (px - cx) / rx;
+      const ny = (py - cy) / ry;
+      const d = Math.hypot(nx, ny);
+      if (d > 1) {
+        return { x: cx + (nx / d) * rx, y: cy + (ny / d) * ry };
+      }
+      return { x: px, y: py };
+    };
+
     const drawRunner = (p: FoundryRunner, hasPotato: boolean) => {
       ctx.save();
 
-      // Cape / dash scarf trail
-      if (p.trail.length > 1) {
-        for (let i = 0; i < p.trail.length - 1; i++) {
-          const alpha = ((i + 1) / p.trail.length) * (p.dashTimer > 0 ? 0.55 : 0.28);
-          ctx.fillStyle = p.color;
-          ctx.globalAlpha = alpha;
-          ctx.beginPath();
-          ctx.arc(p.trail[i].x, p.trail[i].y, 6 + i * 1.4, 0, Math.PI * 2);
-          ctx.fill();
+      // Flowing tapered scarf trail
+      if (p.trail.length >= 2) {
+        const tg = ctx.createLinearGradient(p.trail[0].x, p.trail[0].y, p.x, p.y);
+        tg.addColorStop(0, 'rgba(255,255,255,0)');
+        tg.addColorStop(1, p.dashTimer > 0 ? '#FEF08A' : p.color);
+        ctx.fillStyle = tg;
+        ctx.beginPath();
+        ctx.moveTo(p.trail[0].x, p.trail[0].y);
+        for (let i = 1; i < p.trail.length; i++) {
+          const w = (i / p.trail.length) * 10;
+          ctx.lineTo(p.trail[i].x, p.trail[i].y - w);
         }
-        ctx.globalAlpha = 1;
+        ctx.lineTo(p.x, p.y - 10);
+        ctx.lineTo(p.x, p.y + 10);
+        for (let i = p.trail.length - 1; i >= 0; i--) {
+          const w = (i / p.trail.length) * 10;
+          ctx.lineTo(p.trail[i].x, p.trail[i].y + w);
+        }
+        ctx.closePath();
+        ctx.fill();
       }
 
       // Ground shadow
-      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      ctx.fillStyle = 'rgba(0,0,0,0.48)';
       ctx.beginPath();
-      ctx.ellipse(p.x, p.y + 16, 18, 8, 0, 0, Math.PI * 2);
+      ctx.ellipse(p.x, p.y + 18, 20, 9, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Holder warning halo under feet
+      // Urgent pulsed danger ring under holder
       if (hasPotato) {
-        const urgency = 1 - fuseLeft / fuseMax;
-        const pulse = 28 + Math.sin(elapsed * (10 + urgency * 16)) * 5;
-        ctx.strokeStyle = urgency > 0.68 ? '#EF4444' : '#F59E0B';
-        ctx.lineWidth = 3;
+        const urgency = Math.max(0, Math.min(1, 1 - fuseLeft / fuseMax));
+        const pulse = 32 + Math.sin(elapsed * (12 + urgency * 18)) * 6;
+        ctx.strokeStyle = urgency > 0.65 ? '#EF4444' : '#F97316';
+        ctx.lineWidth = 4;
         ctx.beginPath();
         ctx.arc(p.x, p.y + 4, pulse, 0, Math.PI * 2);
         ctx.stroke();
       }
 
       ctx.translate(p.x, p.y);
-      ctx.scale(1.32, 1.32);
+      ctx.scale(1.42, 1.42);
       if (p.stunTimer > 0) {
-        ctx.globalAlpha = 0.65;
+        ctx.globalAlpha = 0.68;
         ctx.rotate(Math.sin(elapsed * 28) * 0.2);
       }
 
-      // Articulated boots stepping with stride
-      const stepOffset = Math.sin(p.stride) * 5;
+      const step = Math.sin(p.stride) * 5;
+      const dirX = Math.cos(p.facing);
+      const dirY = Math.sin(p.facing);
+
+      // Sculpted armored boots
       ctx.fillStyle = '#1E293B';
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.ellipse(-7, 11 + stepOffset * 0.5, 6.5, 4.5, 0, 0, Math.PI * 2);
-      ctx.ellipse(7, 11 - stepOffset * 0.5, 6.5, 4.5, 0, 0, Math.PI * 2);
+      ctx.ellipse(-7, 12 + step * 0.45, 6.5, 4.5, 0, 0, Math.PI * 2);
       ctx.fill();
-
-      // Shaded armored torso / helmet dome
-      const bodyGrad = ctx.createRadialGradient(-5, -8, 3, 0, 0, 20);
-      bodyGrad.addColorStop(0, '#FFFFFF');
-      bodyGrad.addColorStop(0.28, p.color);
-      bodyGrad.addColorStop(1, '#0F172A');
-      ctx.fillStyle = bodyGrad;
+      ctx.stroke();
       ctx.beginPath();
-      ctx.arc(0, -1, 17, 0, Math.PI * 2);
+      ctx.ellipse(7, 12 - step * 0.45, 6.5, 4.5, 0, 0, Math.PI * 2);
       ctx.fill();
-
-      ctx.strokeStyle = hasPotato ? '#FDE047' : 'rgba(255,255,255,0.5)';
-      ctx.lineWidth = hasPotato ? 2.5 : 1.5;
       ctx.stroke();
 
-      // Visor aligned to facing direction
-      const vx = Math.cos(p.facing) * 6;
-      const vy = Math.sin(p.facing) * 5;
-      ctx.fillStyle = '#0F172A';
+      // Sculpted Gladiator Pauldrons & Chestplate
+      const chestGrad = ctx.createLinearGradient(-15, -8, 15, 12);
+      chestGrad.addColorStop(0, '#FFFFFF');
+      chestGrad.addColorStop(0.32, p.color);
+      chestGrad.addColorStop(1, '#0F172A');
+      ctx.fillStyle = chestGrad;
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.ellipse(vx, vy - 2, 10, 6.5, p.facing, 0, Math.PI * 2);
+      ctx.moveTo(-14, 6);
+      ctx.quadraticCurveTo(-18, -5, -11, -11);
+      ctx.quadraticCurveTo(0, -14, 11, -11);
+      ctx.quadraticCurveTo(18, -5, 14, 6);
+      ctx.quadraticCurveTo(0, 11, -14, 6);
+      ctx.closePath();
       ctx.fill();
+      ctx.stroke();
 
-      ctx.fillStyle = hasPotato ? '#FCA5A5' : '#E0F2FE';
+      // Articulated Reaching Arms (reaching forward along facing vector)
+      for (const side of [-1, 1]) {
+        const perpX = -dirY * side * 11;
+        const perpY = dirX * side * 11;
+        ctx.fillStyle = '#E2E8F0';
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.ellipse(
+          perpX + dirX * 9,
+          perpY + dirY * 6 - 1,
+          5.8,
+          4.2,
+          p.facing,
+          0,
+          Math.PI * 2
+        );
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Sculpted Helmet Dome + Curved Visor
+      const helmGrad = ctx.createRadialGradient(-4, -15, 2, 0, -11, 14);
+      helmGrad.addColorStop(0, '#FFFFFF');
+      helmGrad.addColorStop(0.36, p.color);
+      helmGrad.addColorStop(1, '#0F172A');
+      ctx.fillStyle = helmGrad;
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.arc(vx - 2, vy - 3, 2.2, 0, Math.PI * 2);
-      ctx.arc(vx + 3, vy - 1, 2.2, 0, Math.PI * 2);
+      ctx.arc(0, -11, 12.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      const vx = dirX * 5.2;
+      const vy = dirY * 3.8;
+      ctx.fillStyle = '#090514';
+      ctx.strokeStyle = hasPotato ? '#FDE047' : '#FFFFFF';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.ellipse(vx, -11 + vy, 8, 4.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = hasPotato ? '#FCA5A5' : '#7DD3FC';
+      ctx.beginPath();
+      ctx.arc(vx - 2.6, -11.5 + vy, 2.1, 0, Math.PI * 2);
+      ctx.arc(vx + 2.6, -10.5 + vy, 2.1, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.restore();
 
-      // Floating tag label
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = '800 12px sans-serif';
+      // Outlined Player Tag
+      ctx.save();
+      ctx.font = '900 13px "Outfit", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(p.isAi ? 'AI' : `P${p.id}`, p.x, p.y + 37);
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 4;
+      const tag = p.isAi ? 'AI' : `P${p.id}`;
+      ctx.strokeText(tag, p.x, p.y + 42);
+      ctx.fillStyle = p.color;
+      ctx.fillText(tag, p.x, p.y + 42);
+      ctx.restore();
 
-      // Draw Molten Hot Potato right overhead if holder!
+      // Draw Large, Glowing, Smoking Molten Hot Potato right overhead if holder!
       if (hasPotato) {
         const urgency = Math.max(0, Math.min(1, 1 - fuseLeft / fuseMax));
         const px = p.x;
-        const py = p.y - 42 + Math.sin(elapsed * 14) * 3;
+        const py = p.y - 48 + Math.sin(elapsed * 16) * 3.5;
 
         ctx.save();
         ctx.translate(px, py);
-        ctx.scale(1.22, 1.22);
-        ctx.translate(-px, -py);
-        // Radial heat glow
-        const glow = ctx.createRadialGradient(px, py, 4, px, py, 34);
-        glow.addColorStop(0, urgency > 0.65 ? 'rgba(239,68,68,0.85)' : 'rgba(249,115,22,0.7)');
+        const pulseScale = 1.32 + Math.sin(elapsed * (12 + urgency * 18)) * 0.08;
+        ctx.scale(pulseScale, pulseScale);
+
+        const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, 38);
+        glow.addColorStop(0, urgency > 0.65 ? 'rgba(239,68,68,0.9)' : 'rgba(249,115,22,0.75)');
         glow.addColorStop(1, 'rgba(239,68,68,0)');
         ctx.fillStyle = glow;
         ctx.beginPath();
-        ctx.arc(px, py, 34, 0, Math.PI * 2);
+        ctx.arc(0, 0, 38, 0, Math.PI * 2);
         ctx.fill();
 
-        // Potato body
-        const potGrad = ctx.createRadialGradient(px - 4, py - 5, 3, px, py, 16);
-        potGrad.addColorStop(0, urgency > 0.7 ? '#FECACA' : '#FDE047');
-        potGrad.addColorStop(0.5, urgency > 0.55 ? '#EF4444' : '#EA580C');
-        potGrad.addColorStop(1, '#7C2D12');
+        // Sculpted lumpy potato / bomb contour with bold ink outline
+        const potGrad = ctx.createRadialGradient(-4, -5, 3, 0, 0, 18);
+        potGrad.addColorStop(0, urgency > 0.65 ? '#FECACA' : '#FEF08A');
+        potGrad.addColorStop(0.52, urgency > 0.5 ? '#EF4444' : '#EA580C');
+        potGrad.addColorStop(1, '#451A03');
         ctx.fillStyle = potGrad;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 2.8;
+        ctx.rotate(Math.sin(elapsed * 14) * 0.14);
         ctx.beginPath();
-        ctx.ellipse(px, py, 16, 13, Math.sin(elapsed * 12) * 0.14, 0, Math.PI * 2);
+        ctx.moveTo(-16, -2);
+        ctx.quadraticCurveTo(-15, -15, 0, -14);
+        ctx.quadraticCurveTo(17, -14, 17, 0);
+        ctx.quadraticCurveTo(16, 14, -1, 13);
+        ctx.quadraticCurveTo(-16, 13, -16, -2);
+        ctx.closePath();
         ctx.fill();
+        ctx.stroke();
+
+        // Glowing magma fissure veins on potato shell
         ctx.strokeStyle = '#FEF08A';
         ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(-10, 6);
+        ctx.lineTo(-4, 2);
+        ctx.lineTo(1, 8);
+        ctx.moveTo(7, -8);
+        ctx.lineTo(11, -3);
         ctx.stroke();
 
-        // Braided fuse + spark tip
+        // Braided fuse + bright sputtering spark star
         ctx.strokeStyle = '#D97706';
-        ctx.lineWidth = 2.6;
+        ctx.lineWidth = 3;
         ctx.beginPath();
-        ctx.moveTo(px + 2, py - 12);
-        ctx.quadraticCurveTo(px + 8, py - 21, px + 14, py - 18);
+        ctx.moveTo(2, -13);
+        ctx.quadraticCurveTo(9, -22, 16, -18);
         ctx.stroke();
 
-        ctx.fillStyle = Math.sin(elapsed * 30) > 0 ? '#FEF08A' : '#F97316';
+        ctx.fillStyle = Math.sin(elapsed * 32) > 0 ? '#FFFFFF' : '#FACC15';
+        ctx.strokeStyle = '#EF4444';
+        ctx.lineWidth = 1.6;
         ctx.beginPath();
-        ctx.arc(px + 14, py - 18, 4.5 + urgency * 2.5, 0, Math.PI * 2);
+        ctx.arc(16, -18, 4.8 + urgency * 2.8, 0, Math.PI * 2);
         ctx.fill();
+        ctx.stroke();
 
-        // Panicked eyes
+        // Panicked wide eyes
         ctx.fillStyle = '#FFFFFF';
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 1.4;
         ctx.beginPath();
-        ctx.arc(px - 4.5, py - 1, 3.2, 0, Math.PI * 2);
-        ctx.arc(px + 4.5, py - 1, 3.2, 0, Math.PI * 2);
+        ctx.arc(-5, -1, 3.6, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = '#0F172A';
+        ctx.stroke();
         ctx.beginPath();
-        ctx.arc(px - 4.5, py - 1, 1.5, 0, Math.PI * 2);
-        ctx.arc(px + 4.5, py - 1, 1.5, 0, Math.PI * 2);
+        ctx.arc(5, -1, 3.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#090514';
+        ctx.beginPath();
+        ctx.arc(-5, -1, 1.6, 0, Math.PI * 2);
+        ctx.arc(5, -1, 1.6, 0, Math.PI * 2);
         ctx.fill();
 
-        // Fuse countdown ring badge
-        ctx.fillStyle = urgency > 0.65 ? '#FCA5A5' : '#FEF08A';
-        ctx.font = '900 12px monospace';
+        ctx.restore();
+
+        // Outlined Fuse Countdown
+        ctx.save();
+        ctx.font = '900 14px "JetBrains Mono", monospace';
         ctx.textAlign = 'center';
-        ctx.fillText(`${fuseLeft.toFixed(1)}s`, px, py - 24);
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 4;
+        const fuseLabel = `${fuseLeft.toFixed(1)}s`;
+        ctx.strokeText(fuseLabel, px, py - 34);
+        ctx.fillStyle = urgency > 0.65 ? '#FCA5A5' : '#FEF08A';
+        ctx.fillText(fuseLabel, px, py - 34);
         ctx.restore();
       }
     };
 
-    const renderScene = () => {
-      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, {
-        top: '#431407',
-        mid: '#7C2D12',
-        bottom: '#1C0A05',
-      });
-      const vl = stage.visibleLeft;
-      const vt = stage.visibleTop;
-      const vw = stage.visibleW;
-      const vh = stage.visibleH;
+    const renderScene = (surge: boolean) => {
+      const { cssW, cssH, dpr } = syncCanvasBitmap(canvas);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      let padSide = 12;
+      let padTop = 10;
+      let padBot = cssW >= 640 ? 132 : 122;
+      if (playerCount >= 2) {
+        const wingW = Math.max(1, cssW - 268);
+        const wingH = Math.max(1, cssH - 20);
+        const sWing = Math.min(wingW / ARENA_W, wingH / ARENA_H);
+        const bandTop = cssW >= 640 ? 128 : 120;
+        const bandW = Math.max(1, cssW - 24);
+        const bandH = Math.max(1, cssH - bandTop * 2);
+        const sBand = Math.min(bandW / ARENA_W, bandH / ARENA_H);
+        if (wingW >= 340 && sWing >= sBand) {
+          padSide = 134;
+          padTop = 10;
+          padBot = 10;
+        } else {
+          padSide = 12;
+          padTop = bandTop;
+          padBot = bandTop;
+        }
+      }
+
+      const availW = Math.max(1, cssW - padSide * 2);
+      const availH = Math.max(1, cssH - padTop - padBot);
+      const scaleView = Math.min(availW / ARENA_W, availH / ARENA_H);
+      const offsetX = padSide + (availW - ARENA_W * scaleView) * 0.5;
+      const offsetY = padTop + (availH - ARENA_H * scaleView) * 0.5;
+
+      const vl = -offsetX / scaleView - 20;
+      const vt = -offsetY / scaleView - 20;
+      const vw = cssW / scaleView + 40;
+      const vh = cssH / scaleView + 40;
 
       ctx.save();
+      ctx.translate(offsetX, offsetY);
+      ctx.scale(scaleView, scaleView);
       if (screenShake > 0) {
         const mag = screenShake * 11;
         ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
       }
 
-      // Volcanic Magma Moat backdrop
+      // Full-bleed Volcanic Magma Moat backdrop
       const magma = ctx.createRadialGradient(
         ARENA_W / 2,
         ARENA_H / 2,
         120,
         ARENA_W / 2,
         ARENA_H / 2,
-        Math.max(vw, vh) * 0.68
+        Math.max(vw, vh) * 0.72
       );
-      magma.addColorStop(0, '#431407');
-      magma.addColorStop(0.55, '#7C2D12');
+      magma.addColorStop(0, surge ? '#7F1D1D' : '#431407');
+      magma.addColorStop(0.55, surge ? '#991B1B' : '#7C2D12');
       magma.addColorStop(1, '#1C0A05');
       ctx.fillStyle = magma;
       ctx.fillRect(vl, vt, vw, vh);
 
+      // Flowing curved magma veins around outer moat
+      ctx.strokeStyle = surge ? 'rgba(253, 224, 71, 0.35)' : 'rgba(251, 146, 60, 0.28)';
+      ctx.lineWidth = 6;
+      for (let i = 0; i < 4; i++) {
+        const yy = vt + (vh / 5) * (i + 1);
+        ctx.beginPath();
+        ctx.moveTo(vl, yy);
+        ctx.bezierCurveTo(
+          vl + vw * 0.33,
+          yy + Math.sin(elapsed * 2 + i) * 40,
+          vl + vw * 0.66,
+          yy - Math.cos(elapsed * 2 + i) * 40,
+          vl + vw,
+          yy
+        );
+        ctx.stroke();
+      }
+
       // Rising volcanic embers in outer moat
       for (const em of embers) {
-        ctx.fillStyle = 'rgba(251, 146, 60, 0.45)';
+        ctx.fillStyle = 'rgba(253, 224, 71, 0.5)';
         ctx.beginPath();
         ctx.arc(
           vl + (((em.x + Math.sin(elapsed * 2 + em.phase) * 14) % vw + vw) % vw),
@@ -443,71 +654,78 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
         ctx.fill();
       }
 
-      // Foundry Steel-Trimmed Stone Platform
+      // Curved Caldera Stone Colosseum Rim (zero rectangular roundRect!)
       ctx.save();
-      ctx.fillStyle = 'rgba(0,0,0,0.65)';
-      ctx.shadowColor = 'rgba(249, 115, 22, 0.45)';
+      ctx.shadowColor = surge ? 'rgba(239, 68, 68, 0.7)' : 'rgba(249, 115, 22, 0.5)';
       ctx.shadowBlur = 32;
-      ctx.beginPath();
-      ctx.roundRect(deckL - 10, deckT - 10, deckW + 20, deckH + 20, 34);
+      ctx.fillStyle = '#090514';
+      traceCalderaArenaPath(-12);
       ctx.fill();
       ctx.restore();
 
-      const deckGrad = ctx.createLinearGradient(deckL, deckT, deckR, deckB);
-      deckGrad.addColorStop(0, '#1E293B');
-      deckGrad.addColorStop(0.5, '#0F172A');
-      deckGrad.addColorStop(1, '#1E1B4B');
+      const deckGrad = ctx.createRadialGradient(
+        ARENA_W / 2,
+        ARENA_H / 2,
+        40,
+        ARENA_W / 2,
+        ARENA_H / 2,
+        deckW * 0.55
+      );
+      deckGrad.addColorStop(0, surge ? '#31102F' : '#1E293B');
+      deckGrad.addColorStop(0.7, '#0F172A');
+      deckGrad.addColorStop(1, '#090D16');
       ctx.fillStyle = deckGrad;
-      ctx.beginPath();
-      ctx.roundRect(deckL, deckT, deckW, deckH, 28);
+      traceCalderaArenaPath(0);
       ctx.fill();
 
-      // Beveled industrial hazard rim
-      ctx.strokeStyle = '#F97316';
-      ctx.lineWidth = 4;
+      ctx.strokeStyle = surge ? '#FDE047' : '#F97316';
+      ctx.lineWidth = 4.5;
       ctx.stroke();
 
-      // Floor plate seams & corner vents
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
-      ctx.lineWidth = 1.5;
-      for (let x = deckL + 100; x < deckR; x += 100) {
-        ctx.beginPath();
-        ctx.moveTo(x, deckT + 14);
-        ctx.lineTo(x, deckB - 14);
-        ctx.stroke();
-      }
-      for (let y = deckT + 90; y < deckB; y += 90) {
-        ctx.beginPath();
-        ctx.moveTo(deckL + 14, y);
-        ctx.lineTo(deckR - 14, y);
-        ctx.stroke();
-      }
+      ctx.strokeStyle = 'rgba(254, 215, 170, 0.16)';
+      ctx.lineWidth = 2;
+      traceCalderaArenaPath(18);
+      ctx.stroke();
 
-      // Center forge emblem
-      ctx.strokeStyle = 'rgba(249, 115, 22, 0.25)';
+      // Concentric runic ring inside caldera floor
+      ctx.strokeStyle = 'rgba(249, 115, 22, 0.26)';
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.arc(ARENA_W / 2, ARENA_H / 2, 74, 0, Math.PI * 2);
+      ctx.arc(ARENA_W / 2, ARENA_H / 2, 130, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(ARENA_W / 2, ARENA_H / 2, 68, 0, Math.PI * 2);
       ctx.stroke();
 
       // Coolant Orbs
       for (const orb of orbs) {
-        const bob = Math.sin(elapsed * 4 + orb.phase) * 4;
-        const glow = ctx.createRadialGradient(orb.x, orb.y + bob, 2, orb.x, orb.y + bob, 20);
+        const bob = Math.sin(elapsed * 4 + orb.phase) * 4.5;
+        const glow = ctx.createRadialGradient(orb.x, orb.y + bob, 2, orb.x, orb.y + bob, 24);
         glow.addColorStop(0, '#E0F2FE');
         glow.addColorStop(0.45, '#38BDF8');
         glow.addColorStop(1, 'rgba(56,189,248,0)');
         ctx.fillStyle = glow;
         ctx.beginPath();
-        ctx.arc(orb.x, orb.y + bob, 20, 0, Math.PI * 2);
+        ctx.arc(orb.x, orb.y + bob, 24, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.fillStyle = '#7DD3FC';
+        const og = ctx.createRadialGradient(
+          orb.x - 3,
+          orb.y + bob - 3,
+          2,
+          orb.x,
+          orb.y + bob,
+          11
+        );
+        og.addColorStop(0, '#FFFFFF');
+        og.addColorStop(0.5, '#38BDF8');
+        og.addColorStop(1, '#0369A1');
+        ctx.fillStyle = og;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 2.4;
         ctx.beginPath();
-        ctx.arc(orb.x, orb.y + bob, 8.5, 0, Math.PI * 2);
+        ctx.arc(orb.x, orb.y + bob, 11, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 1.5;
         ctx.stroke();
       }
 
@@ -523,33 +741,58 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
         ctx.restore();
       }
 
+      // Smoke puffs rising from molten potato
+      for (const sm of smokePuffs) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, (sm.life / sm.maxLife) * 0.45);
+        ctx.fillStyle = '#CBD5E1';
+        ctx.beginPath();
+        ctx.arc(sm.x, sm.y, sm.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
       // Players
       players.forEach((p, idx) => drawRunner(p, idx === currentHolderIdx));
 
       // Sparks & floating callouts
       for (const pt of particles) {
-        ctx.globalAlpha = Math.max(0, pt.life * 1.5);
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
         ctx.fillStyle = pt.color;
         ctx.beginPath();
         ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
         ctx.fill();
+        ctx.restore();
       }
-      ctx.globalAlpha = 1;
 
       for (const c of callouts) {
         ctx.save();
         ctx.globalAlpha = Math.min(1, c.life * 1.4);
-        ctx.fillStyle = c.color;
-        ctx.font = '900 16px sans-serif';
+        ctx.font = '900 18px "Outfit", sans-serif';
         ctx.textAlign = 'center';
-        ctx.shadowColor = 'rgba(0,0,0,0.85)';
-        ctx.shadowBlur = 8;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 5;
+        ctx.strokeText(c.text, c.x, c.y);
+        ctx.fillStyle = c.color;
         ctx.fillText(c.text, c.x, c.y);
         ctx.restore();
       }
 
+      if (surge && !finished) {
+        ctx.save();
+        ctx.font = '900 16px "Outfit", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 4;
+        const msg = '🔥 MOLTEN OVERDRIVE · 2X POINTS! 🔥';
+        ctx.strokeText(msg, ARENA_W / 2, 36);
+        ctx.fillStyle = '#FDE047';
+        ctx.fillText(msg, ARENA_W / 2, 36);
+        ctx.restore();
+      }
+
       ctx.restore();
-      endFullStage(ctx);
     };
 
     const finalizeMatch = () => {
@@ -579,8 +822,8 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
           teamA === teamB
             ? '2v2 Foundry Tie!'
             : aWins
-            ? 'Team A (P1 + P3) Keeps Cool!'
-            : 'Team B (P2 + P4) Keeps Cool!';
+              ? 'Team A (P1 + P3) Keeps Cool!'
+              : 'Team B (P2 + P4) Keeps Cool!';
         subline = `Team A ${teamA} pts vs Team B ${teamB} pts`;
         entries = entries.map((e) => {
           const isA = e.slotId === 1 || e.slotId === 3;
@@ -598,17 +841,17 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
       }
 
       const totalPasses = players.reduce((acc, p) => acc + p.passes, 0);
-      const maxSurvived = Math.max(...players.map((p) => p.blastsSurvived), 0);
-      const totalOrbs = players.reduce((acc, p) => acc + p.orbs, 0);
+      const totalCloseCalls = players.reduce((acc, p) => acc + p.closeCalls, 0);
+      const peakStreak = Math.max(...players.map((p) => p.bestStreak), 1);
 
       soundEngine.playVictory();
       const matchResult: MatchResult = {
         headline,
         subline,
         highlights: [
+          `Peak Streak: x${peakStreak}`,
           `Hot Passes: ${totalPasses}`,
-          `Blasts Survived: ${maxSurvived}`,
-          `Coolant Orbs: ${totalOrbs}`,
+          `Close-Call Saves: ${totalCloseCalls}`,
         ],
         winningHumanIds,
         entries,
@@ -618,12 +861,21 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
     };
 
     const tick = (now: number) => {
-      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      const dt = Math.min(0.032, (now - lastTime) / 1000);
       lastTime = now;
 
       if (!isPausedRef.current && !finished) {
         elapsed += dt;
         if (screenShake > 0) screenShake = Math.max(0, screenShake - dt * 2.5);
+
+        for (let i = smokePuffs.length - 1; i >= 0; i--) {
+          const sm = smokePuffs[i];
+          sm.x += sm.vx * dt;
+          sm.y += sm.vy * dt;
+          sm.r += 14 * dt;
+          sm.life -= dt;
+          if (sm.life <= 0) smokePuffs.splice(i, 1);
+        }
 
         for (let i = particles.length - 1; i >= 0; i--) {
           const pt = particles[i];
@@ -656,71 +908,110 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
           if (countdownTimer <= 0) {
             setCountdownText('GO!');
             soundEngine.playCountdownTick(true);
-            setTimeout(() => setCountdownText(''), 500);
+            if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
+            countdownClearTimer = window.setTimeout(() => setCountdownText(''), 500);
           }
         } else {
           remaining = Math.max(0, remaining - dt);
-          const isFinalTen = remaining <= 10;
-          const mult = isFinalTen ? 2 : 1;
+          const isFinalSurge = remaining <= SURGE_THRESHOLD;
+          const mult = isFinalSurge ? 2 : 1;
 
-          // Spawn Coolant Orbs
+          if (isFinalSurge && !surgeAnnounced) {
+            surgeAnnounced = true;
+            soundEngine.playFrenzyAlert();
+            screenShake = 0.45;
+            if (callouts.length >= 16) callouts.shift();
+            callouts.push({
+              x: ARENA_W / 2,
+              y: ARENA_H / 2 - 20,
+              text: 'MOLTEN OVERDRIVE · 2X POINTS!',
+              color: '#FDE047',
+              life: 1.2,
+            });
+          }
+
           orbSpawnTimer -= dt;
           if (orbSpawnTimer <= 0 && orbs.length < 3) {
-            orbSpawnTimer = 3.1;
+            orbSpawnTimer = isFinalSurge ? 2.2 : 3.0;
+            const ang = Math.random() * Math.PI * 2;
+            const rad = 0.25 + Math.random() * 0.5;
             orbs.push({
               id: nextOrbId++,
-              x: deckL + 60 + Math.random() * (deckW - 120),
-              y: deckT + 60 + Math.random() * (deckH - 120),
+              x: ARENA_W / 2 + Math.cos(ang) * (deckW * 0.45) * rad,
+              y: ARENA_H / 2 + Math.sin(ang) * (deckH * 0.45) * rad,
               phase: Math.random() * Math.PI * 2,
             });
           }
 
           if (passImmunity > 0) passImmunity = Math.max(0, passImmunity - dt);
 
-          // Update Potato Fuse
+          // Emit rising smoke puffs & sparks from active potato holder
+          const activeHolder = players[currentHolderIdx];
+          smokeAccum += dt;
+          const urgency = Math.max(0, Math.min(1, 1 - fuseLeft / fuseMax));
+          if (smokeAccum >= (urgency > 0.6 ? 0.06 : 0.11)) {
+            smokeAccum = 0;
+            if (smokePuffs.length >= 30) smokePuffs.shift();
+            smokePuffs.push({
+              x: activeHolder.x + (Math.random() - 0.5) * 14,
+              y: activeHolder.y - 62,
+              vx: (Math.random() - 0.5) * 26,
+              vy: -36 - Math.random() * 24,
+              r: 5 + Math.random() * 4,
+              life: 0.55,
+              maxLife: 0.55,
+            });
+            if (urgency > 0.55) {
+              spawnBurst(activeHolder.x + 12, activeHolder.y - 60, '#FDE047', 2);
+            }
+          }
+
           fuseLeft -= dt;
           tickAccum += dt;
-          const tickInterval = fuseLeft < 2.2 ? 0.24 : 0.6;
+          const tickInterval = fuseLeft < 2.2 ? 0.22 : 0.58;
           if (tickAccum >= tickInterval && fuseLeft > 0.1) {
             tickAccum = 0;
-            soundEngine.playPotatoTick(fuseLeft < 2.5);
+            soundEngine.playPotatoTick(fuseLeft < 2.4);
           }
 
           if (fuseLeft <= 0) {
             const holder = players[currentHolderIdx];
             soundEngine.playPotatoBoom();
-            screenShake = 0.65;
+            screenShake = 0.72;
             holder.score = Math.max(0, holder.score - 20);
-            holder.stunTimer = 1.1;
-            spawnBurst(holder.x, holder.y, '#EF4444', 32);
-            shockwaves.push({ x: holder.x, y: holder.y, r: 22, color: '#F97316', life: 0.6 });
+            holder.streak = 1;
+            holder.stunTimer = 1.05;
+            spawnBurst(holder.x, holder.y, '#EF4444', 36);
+            if (shockwaves.length >= 18) shockwaves.shift();
+            shockwaves.push({ x: holder.x, y: holder.y, r: 24, color: '#F97316', life: 0.65 });
+            if (callouts.length >= 16) callouts.shift();
             callouts.push({
               x: holder.x,
-              y: holder.y - 34,
+              y: holder.y - 38,
               text: 'BOOM! -20',
               color: '#FCA5A5',
               life: 1.1,
             });
 
-            // Non-teammate survivors earn survivor bonus
             for (const other of players) {
-              if (other.id === holder.id) continue;
-              if (isTeammate(other, holder)) continue;
-              const bonus = 25 * mult;
+              if (other.id === holder.id || isTeammate(other, holder)) continue;
+              other.streak = nextMultiplier(other.streak);
+              other.bestStreak = Math.max(other.bestStreak, other.streak);
+              const bonus = 18 * other.streak * mult;
               other.score += bonus;
               other.blastsSurvived += 1;
+              if (callouts.length >= 16) callouts.shift();
               callouts.push({
                 x: other.x,
-                y: other.y - 26,
-                text: isFinalTen ? `+${bonus} OVERHEAT!` : `+${bonus} SURVIVED!`,
+                y: other.y - 28,
+                text: `+${bonus}${other.streak >= 2 ? ` x${other.streak}` : ''} SURVIVED!`,
                 color: '#4ADE80',
                 life: 1.0,
               });
             }
 
-            // Pick next random holder
             currentHolderIdx = Math.floor(Math.random() * players.length);
-            fuseMax = Math.max(5.2, 7.2 - (MATCH_DURATION - remaining) * 0.03);
+            fuseMax = Math.max(5.0, 7.0 - (MATCH_DURATION - remaining) * 0.03);
             fuseLeft = fuseMax;
             passImmunity = 0.7;
             syncHud();
@@ -729,7 +1020,6 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
           const keys = keysHeldRef.current;
           const holder = players[currentHolderIdx];
 
-          // Update each player movement
           players.forEach((p, idx) => {
             if (p.dashCooldown > 0) p.dashCooldown = Math.max(0, p.dashCooldown - dt);
             if (p.dashTimer > 0) p.dashTimer = Math.max(0, p.dashTimer - dt);
@@ -745,7 +1035,6 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
 
             if (p.isAi) {
               if (idx === currentHolderIdx) {
-                // Chase nearest non-teammate target
                 let bestTarget: FoundryRunner | null = null;
                 let bestDist = Infinity;
                 for (const o of players) {
@@ -759,25 +1048,21 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
                 if (bestTarget) {
                   ix = bestTarget.x - p.x;
                   iy = bestTarget.y - p.y;
-                  if (bestDist < 145 && bestDist > 48 && p.dashCooldown <= 0) {
+                  if (bestDist < 155 && bestDist > 48 && p.dashCooldown <= 0) {
                     triggerDash(p);
                   }
                 }
               } else {
-                // Evade current holder + grab nearby coolant orbs
                 const dx = p.x - holder.x;
                 const dy = p.y - holder.y;
                 const distToHolder = Math.hypot(dx, dy);
-                if (distToHolder < 240) {
-                  ix = dx;
-                  iy = dy;
-                  // Keep off walls with gentle center steer
-                  ix += (ARENA_W / 2 - p.x) * 0.35;
-                  iy += (ARENA_H / 2 - p.y) * 0.35;
+                if (distToHolder < 250) {
+                  ix = dx + (ARENA_W / 2 - p.x) * 0.42;
+                  iy = dy + (ARENA_H / 2 - p.y) * 0.42;
+                  if (distToHolder < 120 && p.dashCooldown <= 0) triggerDash(p);
                 } else if (orbs.length > 0) {
-                  const orb = orbs[0];
-                  ix = orb.x - p.x;
-                  iy = orb.y - p.y;
+                  ix = orbs[0].x - p.x;
+                  iy = orbs[0].y - p.y;
                 } else {
                   ix = Math.cos(elapsed * 1.4 + p.id) * 0.6;
                   iy = Math.sin(elapsed * 1.7 + p.id) * 0.6;
@@ -814,35 +1099,38 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
             if (mag > 0.08 && p.stunTimer <= 0) {
               const nx = ix / mag;
               const ny = iy / mag;
-              const holderBoost = idx === currentHolderIdx ? 1.18 : 1;
-              const dashBoost = p.dashTimer > 0 ? 1.72 : 1;
-              const spd = 245 * holderBoost * dashBoost;
+              const holderBoost = idx === currentHolderIdx ? 1.2 : 1;
+              const dashBoost = p.dashTimer > 0 ? 1.78 : 1;
+              const spd = 250 * holderBoost * dashBoost;
               p.vx = nx * spd;
               p.vy = ny * spd;
               p.facing = Math.atan2(ny, nx);
-              p.stride += dt * 15;
+              p.stride += dt * 16;
             } else {
               p.vx *= 0.82;
               p.vy *= 0.82;
             }
 
-            p.x = Math.max(deckL + 22, Math.min(deckR - 22, p.x + p.vx * dt));
-            p.y = Math.max(deckT + 22, Math.min(deckB - 22, p.y + p.vy * dt));
+            const clamped = clampInsideCaldera(p.x + p.vx * dt, p.y + p.vy * dt);
+            p.x = clamped.x;
+            p.y = clamped.y;
 
             p.trail.push({ x: p.x, y: p.y });
-            if (p.trail.length > 7) p.trail.shift();
+            if (p.trail.length > 8) p.trail.shift();
 
-            // Collect Coolant Orbs
             for (let oi = orbs.length - 1; oi >= 0; oi--) {
-              if (Math.hypot(p.x - orbs[oi].x, p.y - orbs[oi].y) < 28) {
-                const pts = 10 * mult;
-                p.score += pts;
+              if (Math.hypot(p.x - orbs[oi].x, p.y - orbs[oi].y) < 30) {
                 p.orbs += 1;
-                soundEngine.playOrbEat();
-                spawnBurst(orbs[oi].x, orbs[oi].y, '#38BDF8', 12);
+                p.streak = nextMultiplier(p.streak);
+                p.bestStreak = Math.max(p.bestStreak, p.streak);
+                const pts = 10 * p.streak * mult;
+                p.score += pts;
+                soundEngine.playOrbEat('pearl');
+                spawnBurst(orbs[oi].x, orbs[oi].y, '#38BDF8', 14);
+                if (callouts.length >= 16) callouts.shift();
                 callouts.push({
                   x: orbs[oi].x,
-                  y: orbs[oi].y - 16,
+                  y: orbs[oi].y - 18,
                   text: `+${pts} COOLANT!`,
                   color: '#7DD3FC',
                   life: 0.85,
@@ -852,7 +1140,6 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
             }
           });
 
-          // Check Hot Potato pass collision
           if (passImmunity <= 0) {
             const h = players[currentHolderIdx];
             for (let i = 0; i < players.length; i++) {
@@ -860,26 +1147,49 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
               const target = players[i];
               if (isTeammate(h, target)) continue;
               const dist = Math.hypot(h.x - target.x, h.y - target.y);
-              if (dist < 38) {
-                const pts = 8 * mult;
+              if (dist < 42) {
+                const isCloseCall = fuseLeft < 1.5;
+                h.streak = nextMultiplier(h.streak);
+                h.bestStreak = Math.max(h.bestStreak, h.streak);
+                const base = isCloseCall ? 20 : 10;
+                const pts = base * h.streak * mult;
                 h.score += pts;
                 h.passes += 1;
+                if (isCloseCall) h.closeCalls += 1;
                 currentHolderIdx = i;
-                passImmunity = 0.58;
-                soundEngine.playPotatoTick(true);
-                spawnBurst(target.x, target.y, '#FB923C', 14);
-                shockwaves.push({ x: target.x, y: target.y, r: 16, color: '#FDE047', life: 0.35 });
+                passImmunity = 0.56;
+
+                if (isCloseCall) {
+                  soundEngine.playStreakChime(h.streak);
+                  screenShake = 0.28;
+                } else {
+                  soundEngine.playPotatoTick(true);
+                }
+
+                spawnBurst(target.x, target.y, isCloseCall ? '#FDE047' : '#FB923C', 18);
+                if (shockwaves.length >= 18) shockwaves.shift();
+                shockwaves.push({
+                  x: target.x,
+                  y: target.y,
+                  r: 16,
+                  color: isCloseCall ? '#FEF08A' : '#F97316',
+                  life: 0.38,
+                });
+                if (callouts.length >= 16) callouts.shift();
                 callouts.push({
                   x: target.x,
-                  y: target.y - 34,
-                  text: `HOT PASS! +${pts}`,
+                  y: target.y - 36,
+                  text: isCloseCall ? `CLOSE CALL! +${pts} x${h.streak}` : `HOT PASS! +${pts}`,
                   color: '#FDE047',
-                  life: 0.85,
+                  life: 0.9,
                 });
-                // Knockback push apart
                 const ang = Math.atan2(target.y - h.y, target.x - h.x);
-                target.x = Math.max(deckL + 22, Math.min(deckR - 22, target.x + Math.cos(ang) * 20));
-                target.y = Math.max(deckT + 22, Math.min(deckB - 22, target.y + Math.sin(ang) * 20));
+                const pushed = clampInsideCaldera(
+                  target.x + Math.cos(ang) * 24,
+                  target.y + Math.sin(ang) * 24
+                );
+                target.x = pushed.x;
+                target.y = pushed.y;
                 syncHud();
                 break;
               }
@@ -900,7 +1210,7 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
         }
       }
 
-      renderScene();
+      renderScene(remaining <= SURGE_THRESHOLD && countdownTimer <= 0);
       if (!finished) rafId = requestAnimationFrame(tick);
     };
 
@@ -908,12 +1218,14 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
 
     return () => {
       cancelAnimationFrame(rafId);
+      if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
       window.removeEventListener('keydown', keyDown);
       window.removeEventListener('keyup', keyUp);
     };
-  }, [matchSeed, onMatchComplete, playerCount, selectedMode]);
+  }, [matchSeed, onMatchComplete, playerCount, selectedMode, togglePause]);
 
   const startRoundPad = (slotId: 1 | 2 | 3 | 4, e: React.PointerEvent<HTMLButtonElement>) => {
+    soundEngine.unlockNow();
     e.currentTarget.setPointerCapture(e.pointerId);
     padOriginRef.current[slotId] = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
     padSteerRef.current[slotId] = { x: 0, y: 0 };
@@ -970,8 +1282,11 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
         </div>
         <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-1">
           <Hand className="h-3 w-3" aria-hidden="true" />
-          {isHot ? 'Pass!' : 'Dash'}
+          {isHot ? `Pass · ${hud.score}` : `${hud.score} pts`}
         </span>
+        {hud.streak >= 2 && (
+          <span className="text-[10px] font-black text-amber-200">{`x${hud.streak} STREAK`}</span>
+        )}
       </button>
     );
   };
@@ -980,7 +1295,7 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
     <div className="relative z-10 flex h-[100dvh] w-full flex-col overflow-hidden bg-transparent">
       <GameTopBar
         title="Hot Potato"
-        subtitle="Drag pad / steer keys to run · Tap corner / Space to Dash · Pass the molten core before BOOM!"
+        subtitle="Drag pad / steer keys to run · Tap corner / Space to Dash & pull off Close-Call passes!"
         soundEnabled={soundEnabled}
         isPaused={isPaused}
         onToggleSound={onToggleSound}
@@ -991,7 +1306,7 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
           <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
             <span
               className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-xs font-extrabold tabular-nums shadow-xs ${
-                timeLeft <= 10
+                timeLeft <= SURGE_THRESHOLD
                   ? 'border-amber-400 bg-rose-950 text-amber-300 animate-pulse'
                   : 'border-orange-400/50 bg-[#141824] text-orange-200'
               }`}
@@ -1016,6 +1331,9 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
                   {p.isAi ? 'AI' : `P${p.id}`}
                 </span>
                 <span>{p.score}</span>
+                {p.streak >= 2 && (
+                  <span className="text-[10px] font-black text-amber-300">x{p.streak}</span>
+                )}
                 {holderId === p.id && <Flame className="h-3 w-3 text-red-400" />}
               </div>
             ))}
@@ -1024,10 +1342,7 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
       />
 
       <div className="relative flex flex-1 w-full h-full overflow-hidden">
-        <canvas
-          ref={canvasRef}
-          className="block h-full w-full"
-        />
+        <canvas ref={canvasRef} className="block h-full w-full" />
 
         {countdownText && (
           <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">
@@ -1039,6 +1354,11 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
 
         {playerCount === 1 ? (
           renderRoundCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : playerCount === 2 ? (
+          <>
+            {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
+            {renderRoundCorner(2, 'absolute top-2.5 right-2.5')}
+          </>
         ) : (
           <>
             {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}

@@ -1,57 +1,47 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Gem, Hand, Sparkles, Timer } from 'lucide-react';
+import { Gem, Hand, ShieldAlert, Sparkles, Timer } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
 import { soundEngine } from '../../utils/sound';
-import { beginFullStage, clientToArena, endFullStage } from '../../utils/canvasStage';
+import { beginFullStage, endFullStage } from '../../utils/canvasStage';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
 import { GameTopBar } from './GameTopBar';
 import { useGameModeContext } from './modeContext';
 import { ActiveGameProps, MatchResult } from './types';
 
-interface ThiefRunner {
+interface GlovePlayer {
   id: 1 | 2 | 3 | 4;
   name: string;
   isAi: boolean;
   color: string;
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  angle: number;
-  blinkTimer: number;
-  blinkCooldown: number;
-  stunTimer: number;
-  invulnTimer: number;
-  score: number;
-  prisms: number;
-  diamonds: number;
-  trail: Array<{ x: number; y: number }>;
-}
-
-interface CrystalPrism {
-  id: number;
-  tier: 'sapphire' | 'emerald' | 'diamond';
-  x: number;
-  y: number;
-  rot: number;
-  points: number;
-  radius: number;
-}
-
-interface LaserBeam {
-  x1: number;
-  y1: number;
-  x2: number;
-  y2: number;
-  phase: number;
-  speed: number;
+  darkColor: string;
   baseX: number;
   baseY: number;
-  length: number;
+  angleToCenter: number;
+  reach: number; // 0 = retracted, 1 = pedestal snatch
+  recoilVel: number;
+  lungingOut: boolean;
+  stunTimer: number;
+  cooldown: number;
+  streak: number;
+  score: number;
+  snatches: number;
+  domeHits: number;
+  aiReactTimer: number;
 }
 
-interface VaultParticle {
+type DomeState = 'OPEN' | 'WARNING' | 'CLOSED';
+type RelicTier = 'sapphire' | 'emerald' | 'diamond' | 'trap';
+
+interface CenterRelic {
+  tier: RelicTier;
+  points: number;
+  rot: number;
+  bob: number;
+  claimed: boolean;
+}
+
+interface SparkParticle {
   x: number;
   y: number;
   vx: number;
@@ -62,7 +52,7 @@ interface VaultParticle {
   maxLife: number;
 }
 
-interface FloatBadge {
+interface FloatCallout {
   x: number;
   y: number;
   vy: number;
@@ -71,18 +61,12 @@ interface FloatBadge {
   life: number;
 }
 
-const ARENA_W = 1040;
-const ARENA_H = 600;
-const MATCH_DURATION = 45;
-
-function distPointToSegment(px: number, py: number, x1: number, y1: number, x2: number, y2: number): number {
-  const dx = x2 - x1;
-  const dy = y2 - y1;
-  const lenSq = dx * dx + dy * dy;
-  if (lenSq === 0) return Math.hypot(px - x1, py - y1);
-  const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
-  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
-}
+const ARENA_W = 720;
+const ARENA_H = 720;
+const CX = ARENA_W / 2;
+const CY = ARENA_H / 2;
+const DOME_RADIUS = 136;
+const MATCH_DURATION = 35;
 
 export const LightFingersGame: React.FC<ActiveGameProps> = ({
   playerCount,
@@ -97,7 +81,8 @@ export const LightFingersGame: React.FC<ActiveGameProps> = ({
   const [matchSeed, setMatchSeed] = useState(0);
   const [countdownText, setCountdownText] = useState('3');
   const [timeLeft, setTimeLeft] = useState(MATCH_DURATION);
-  const [hudPlayers, setHudPlayers] = useState<ThiefRunner[]>([]);
+  const [domeBadge, setDomeBadge] = useState<DomeState>('CLOSED');
+  const [hudPlayers, setHudPlayers] = useState<GlovePlayer[]>([]);
   const [result, setResult] = useState<MatchResult | null>(null);
   const [isPaused, setIsPaused] = useState(false);
   const [pressedPads, setPressedPads] = useState<Record<number, boolean>>({});
@@ -106,16 +91,7 @@ export const LightFingersGame: React.FC<ActiveGameProps> = ({
   const resultRef = useRef<MatchResult | null>(null);
   resultRef.current = result;
 
-  const keysHeldRef = useRef<Set<string>>(new Set());
-  const padSteerRef = useRef<Record<number, { x: number; y: number }>>({});
-  const padOriginRef = useRef<Record<number, { x: number; y: number; pointerId: number } | null>>({});
-  const padBlinkQueueRef = useRef<Record<number, boolean>>({});
-  const canvasTargetRef = useRef<{ active: boolean; x: number; y: number; blink: boolean }>({
-    active: false,
-    x: ARENA_W / 2,
-    y: ARENA_H / 2,
-    blink: false,
-  });
+  const lungeReqRef = useRef<Record<number, boolean>>({});
 
   const togglePause = useCallback(() => {
     if (resultRef.current) return;
@@ -140,6 +116,7 @@ export const LightFingersGame: React.FC<ActiveGameProps> = ({
     setResult(null);
     setCountdownText('3');
     setTimeLeft(MATCH_DURATION);
+    lungeReqRef.current = {};
     setMatchSeed((s) => s + 1);
   }, []);
 
@@ -149,110 +126,640 @@ export const LightFingersGame: React.FC<ActiveGameProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const total = playerCount === 1 ? 2 : playerCount;
-    const spawns = [
-      { x: 185, y: 455 },
-      { x: ARENA_W - 185, y: 455 },
-      { x: 185, y: 150 },
-      { x: ARENA_W - 185, y: 150 },
-    ];
+    const darkColors: Record<number, string> = {
+      1: '#991B1B',
+      2: '#1E40AF',
+      3: '#166534',
+      4: '#A16207',
+    };
 
-    const players: ThiefRunner[] = PLAYER_SLOTS.slice(0, total).map((slot, idx) => {
+    const total = playerCount === 1 ? 4 : playerCount;
+    const cornerAngles: Record<1 | 2 | 3 | 4, number> = {
+      1: Math.PI * 0.75,
+      2: playerCount === 2 ? -Math.PI * 0.25 : Math.PI * 0.25,
+      3: -Math.PI * 0.75,
+      4: -Math.PI * 0.25,
+    };
+
+    const stageBounds = {
+      left: 0,
+      top: 0,
+      right: ARENA_W,
+      bottom: ARENA_H,
+      w: ARENA_W,
+      h: ARENA_H,
+    };
+
+    const getCornerAnchor = (slotId: 1 | 2 | 3 | 4) => {
+      const padX = 24;
+      const padY = 24;
+      if (slotId === 1) return { x: stageBounds.left + padX, y: stageBounds.bottom - padY };
+      if (slotId === 2)
+        return playerCount === 2
+          ? { x: stageBounds.right - padX, y: stageBounds.top + padY }
+          : { x: stageBounds.right - padX, y: stageBounds.bottom - padY };
+      if (slotId === 3) return { x: stageBounds.left + padX, y: stageBounds.top + padY };
+      return { x: stageBounds.right - padX, y: stageBounds.top + padY };
+    };
+
+    const handDist = 278;
+    const players: GlovePlayer[] = PLAYER_SLOTS.slice(0, total).map((slot) => {
       const isAi = playerCount === 1 && slot.id > 1;
-      const sp = spawns[idx % spawns.length];
+      const ang = cornerAngles[slot.id];
+      const bx = CX + Math.cos(ang) * handDist;
+      const by = CY + Math.sin(ang) * handDist;
       return {
         id: slot.id,
         name: isAi ? `AI ${slot.colorName}` : `${slot.label} ${slot.colorName}`,
         isAi,
         color: slot.hex,
-        x: sp.x,
-        y: sp.y,
-        vx: 0,
-        vy: 0,
-        angle: 0,
-        blinkTimer: 0,
-        blinkCooldown: 0,
+        darkColor: darkColors[slot.id],
+        baseX: bx,
+        baseY: by,
+        angleToCenter: ang + Math.PI,
+        reach: 0,
+        recoilVel: 0,
+        lungingOut: false,
         stunTimer: 0,
-        invulnTimer: 0,
+        cooldown: 0,
+        streak: 0,
         score: 0,
-        prisms: 0,
-        diamonds: 0,
-        trail: [],
+        snatches: 0,
+        domeHits: 0,
+        aiReactTimer: 0.28 + Math.random() * 0.28,
       };
     });
 
-    let prismIdCounter = 1;
-    const prisms: CrystalPrism[] = [];
-    const lasers: LaserBeam[] = [
-      { x1: 0, y1: 0, x2: 0, y2: 0, phase: 0, speed: 0.95, baseX: 330, baseY: 220, length: 145 },
-      { x1: 0, y1: 0, x2: 0, y2: 0, phase: 1.6, speed: -0.9, baseX: 710, baseY: 380, length: 145 },
-      { x1: 0, y1: 0, x2: 0, y2: 0, phase: 0.8, speed: 1.15, baseX: 520, baseY: 300, length: 130 },
-    ];
-    const particles: VaultParticle[] = [];
-    const badges: FloatBadge[] = [];
+    let domeState: DomeState = 'CLOSED';
+    let domeTimer = 1.1;
+    let domeLift = 0; // 0 = fully closed down, 1 = wide open
+    let domeFlash = 0;
+    let frenzyTriggered = false;
 
-    const spawnPrism = (forceDiamond = false) => {
+    const rollRelic = (): CenterRelic => {
       const r = Math.random();
-      const tier: CrystalPrism['tier'] = forceDiamond
-        ? 'diamond'
-        : r < 0.18
-        ? 'diamond'
-        : r < 0.52
-        ? 'emerald'
-        : 'sapphire';
-      prisms.push({
-        id: prismIdCounter++,
-        tier,
-        x: 105 + Math.random() * (ARENA_W - 210),
-        y: 95 + Math.random() * (ARENA_H - 190),
-        rot: Math.random() * Math.PI * 2,
-        points: tier === 'diamond' ? 55 : tier === 'emerald' ? 30 : 20,
-        radius: tier === 'diamond' ? 28 : 23,
-      });
+      const tier: RelicTier =
+        r < 0.14 ? 'trap' : r < 0.42 ? 'diamond' : r < 0.74 ? 'emerald' : 'sapphire';
+      const points = tier === 'trap' ? -2 : tier === 'diamond' ? 3 : tier === 'emerald' ? 2 : 1;
+      return { tier, points, rot: 0, bob: 0, claimed: false };
     };
 
-    for (let i = 0; i < 8; i++) spawnPrism(i === 0);
+    let relic: CenterRelic = rollRelic();
+    const particles: SparkParticle[] = [];
+    const callouts: FloatCallout[] = [];
 
-    const addBurst = (x: number, y: number, color: string, count = 14) => {
-      for (let i = 0; i < count; i++) {
+    const addBurst = (x: number, y: number, color: string, count = 16) => {
+      for (let i = 0; i < count && particles.length < 90; i++) {
         const a = (Math.PI * 2 * i) / count + Math.random() * 0.3;
-        const s = 70 + Math.random() * 165;
+        const s = 80 + Math.random() * 210;
         particles.push({
           x,
           y,
           vx: Math.cos(a) * s,
           vy: Math.sin(a) * s,
-          r: 2.5 + Math.random() * 3.8,
+          r: 2.5 + Math.random() * 4,
           color,
-          life: 0.4 + Math.random() * 0.25,
-          maxLife: 0.65,
+          life: 0.42 + Math.random() * 0.28,
+          maxLife: 0.7,
         });
       }
     };
 
-    const triggerBlink = (p: ThiefRunner) => {
-      if (p.blinkCooldown > 0 || p.stunTimer > 0) return;
-      p.blinkTimer = 0.26;
-      p.blinkCooldown = 1.0;
-      const spd = 610;
-      p.vx = Math.cos(p.angle) * spd;
-      p.vy = Math.sin(p.angle) * spd;
-      soundEngine.playPrismBeam();
-      addBurst(p.x, p.y, '#C4B5FD', 10);
+    const addCallout = (x: number, y: number, text: string, color: string) => {
+      if (callouts.length >= 12) callouts.shift();
+      callouts.push({ x, y, vy: -34, text, color, life: 1.0 });
     };
 
-    const syncHud = () => setHudPlayers(players.map((p) => ({ ...p })));
+    const syncHud = () => {
+      setHudPlayers(players.map((p) => ({ ...p })));
+      setDomeBadge(domeState);
+    };
     syncHud();
+    soundEngine.playCountdownTick(false);
 
+    let countdownRemaining = 2.2;
     let lastCountdown = 3;
-    let countdownRemaining = 2.6;
     let timeRemaining = MATCH_DURATION;
-    let prismSpawnTimer = 0.65;
-    let hudTimer = 0;
-    let vaultSurge = false;
+    let lastSecondTick = MATCH_DURATION;
+    let hudSyncTimer = 0;
+    let shake = 0;
     let finished = false;
     let rafId = 0;
+    let clearCountdownTimeoutId: number | null = null;
     let prevTime = performance.now();
+
+    const triggerSnatch = (p: GlovePlayer) => {
+      if (p.cooldown > 0 || p.stunTimer > 0 || p.lungingOut) return;
+      p.lungingOut = true;
+      p.recoilVel = 7.4;
+      p.cooldown = 0.28;
+      soundEngine.playDash();
+    };
+
+    const drawDiamondRelic = (nowSec: number) => {
+      if (relic.claimed) return;
+      ctx.save();
+      ctx.translate(CX, CY + Math.sin(relic.bob) * 5);
+
+      const glowColors =
+        relic.tier === 'trap'
+          ? ['rgba(244,63,94,0.72)', '#FDA4AF', '#E11D48', '#4C0519']
+          : relic.tier === 'diamond'
+            ? ['rgba(56,189,248,0.75)', '#FFFFFF', '#38BDF8', '#1D4ED8']
+            : relic.tier === 'emerald'
+              ? ['rgba(52,211,153,0.68)', '#ECFDF5', '#10B981', '#047857']
+              : ['rgba(192,132,252,0.68)', '#FAF5FF', '#A855F7', '#581C87'];
+
+      const aura = ctx.createRadialGradient(0, 0, 10, 0, 0, 92);
+      aura.addColorStop(0, glowColors[0]);
+      aura.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(0, 0, 92, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Rotating light rays
+      if (relic.tier !== 'trap') {
+        ctx.save();
+        ctx.rotate(relic.rot * 0.45);
+        for (let r = 0; r < 6; r++) {
+          ctx.rotate(Math.PI / 3);
+          const rayGrad = ctx.createLinearGradient(0, 0, 106, 0);
+          rayGrad.addColorStop(0, 'rgba(255,255,255,0.48)');
+          rayGrad.addColorStop(1, 'rgba(255,255,255,0)');
+          ctx.fillStyle = rayGrad;
+          ctx.beginPath();
+          ctx.moveTo(0, -4);
+          ctx.lineTo(106, -15);
+          ctx.lineTo(106, 15);
+          ctx.lineTo(0, 4);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      if (relic.tier === 'trap') {
+        // Sizzling Crimson Trap Bomb
+        const bombGrad = ctx.createRadialGradient(-10, -10, 5, 0, 0, 42);
+        bombGrad.addColorStop(0, '#FDA4AF');
+        bombGrad.addColorStop(0.45, '#DC2626');
+        bombGrad.addColorStop(1, '#18181B');
+        ctx.fillStyle = bombGrad;
+        ctx.strokeStyle = '#FECDD3';
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, 40, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.strokeStyle = '#FEF08A';
+        ctx.lineWidth = 5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-14, -14);
+        ctx.lineTo(14, 14);
+        ctx.moveTo(14, -14);
+        ctx.lineTo(-14, 14);
+        ctx.stroke();
+      } else {
+        // Brilliant Cut Crown Gem
+        const scale = relic.tier === 'diamond' ? 1.52 : 1.32;
+        ctx.save();
+        ctx.scale(scale, scale);
+        ctx.rotate(Math.sin(nowSec * 2.2) * 0.14);
+
+        const bodyGrad = ctx.createLinearGradient(-32, -32, 32, 32);
+        bodyGrad.addColorStop(0, glowColors[1]);
+        bodyGrad.addColorStop(0.45, glowColors[2]);
+        bodyGrad.addColorStop(1, glowColors[3]);
+        ctx.fillStyle = bodyGrad;
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 2.8;
+
+        ctx.beginPath();
+        ctx.moveTo(-22, -26);
+        ctx.lineTo(22, -26);
+        ctx.lineTo(36, -6);
+        ctx.lineTo(0, 36);
+        ctx.lineTo(-36, -6);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Facet lines
+        ctx.strokeStyle = 'rgba(255,255,255,0.82)';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(-36, -6);
+        ctx.lineTo(36, -6);
+        ctx.moveTo(-22, -26);
+        ctx.lineTo(-12, -6);
+        ctx.lineTo(0, 36);
+        ctx.moveTo(22, -26);
+        ctx.lineTo(12, -6);
+        ctx.lineTo(0, 36);
+        ctx.moveTo(-12, -6);
+        ctx.lineTo(0, -26);
+        ctx.lineTo(12, -6);
+        ctx.stroke();
+
+        ctx.restore();
+      }
+
+      // Floating Value Tag
+      ctx.font = '900 18px "Outfit", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = relic.tier === 'trap' ? '#FDA4AF' : '#FEF08A';
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 4.5;
+      const lbl =
+        relic.tier === 'trap'
+          ? 'TRAP -2!'
+          : `${relic.tier === 'diamond' ? '+3 DIAMOND' : relic.tier === 'emerald' ? '+2 EMERALD' : '+1 GEM'}`;
+      ctx.strokeText(lbl, 0, -68);
+      ctx.fillText(lbl, 0, -68);
+
+      ctx.restore();
+    };
+
+    const drawGlassDome = (nowSec: number) => {
+      // Closed = solid domed shield over pedestal; Open = raised luminous glass hood
+      const shieldRadius = DOME_RADIUS * (1 - domeLift * 0.28);
+      const liftY = -domeLift * 46;
+      const domeAlpha = domeState === 'CLOSED' ? 0.92 : domeState === 'WARNING' ? 0.72 : 0.24;
+
+      ctx.save();
+      ctx.translate(CX, CY + liftY);
+
+      // Motorized Brass & Steel Collar Ring
+      const ringRadius = DOME_RADIUS + 6;
+      ctx.strokeStyle =
+        domeState === 'CLOSED'
+          ? '#38BDF8'
+          : domeState === 'WARNING'
+            ? Math.floor(nowSec * 14) % 2 === 0
+              ? '#FACC15'
+              : '#FB7185'
+            : '#4ADE80';
+      ctx.lineWidth = domeState === 'CLOSED' ? 6 : 3.5;
+      ctx.shadowColor = ctx.strokeStyle;
+      ctx.shadowBlur = domeState === 'CLOSED' ? 18 : 10;
+      ctx.beginPath();
+      ctx.arc(0, 0, ringRadius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      // Armored Bolts around Collar
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI) / 4 + nowSec * 0.25;
+        ctx.fillStyle = '#CBD5E1';
+        ctx.beginPath();
+        ctx.arc(Math.cos(a) * ringRadius, Math.sin(a) * ringRadius, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Hemispherical Glass Dome Shell
+      ctx.globalAlpha = domeAlpha;
+      const glassGrad = ctx.createRadialGradient(-28, -34, 8, 0, 0, shieldRadius);
+      glassGrad.addColorStop(0, 'rgba(255,255,255,0.68)');
+      glassGrad.addColorStop(0.35, 'rgba(125,211,252,0.34)');
+      glassGrad.addColorStop(0.85, 'rgba(14,165,233,0.45)');
+      glassGrad.addColorStop(1, 'rgba(2,132,199,0.78)');
+      ctx.fillStyle = glassGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, shieldRadius, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Glossy Specular Curved Highlight Arc
+      ctx.strokeStyle = 'rgba(255,255,255,0.72)';
+      ctx.lineWidth = 5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(0, 0, shieldRadius - 18, -2.55, -1.55);
+      ctx.stroke();
+
+      if (domeFlash > 0) {
+        ctx.globalAlpha = domeFlash;
+        ctx.strokeStyle = '#BAE6FD';
+        ctx.lineWidth = 8;
+        ctx.beginPath();
+        ctx.arc(0, 0, shieldRadius + 4, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      ctx.restore();
+
+      // Status Pill below Pedestal
+      ctx.save();
+      ctx.font = '900 17px "Outfit", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle =
+        domeState === 'OPEN'
+          ? '#4ADE80'
+          : domeState === 'WARNING'
+            ? '#FDE047'
+            : '#7DD3FC';
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 4.5;
+      const msg =
+        domeState === 'OPEN'
+          ? 'DOME OPEN · SNATCH NOW!'
+          : domeState === 'WARNING'
+            ? 'LOCKING DOWN!'
+            : 'SHIELD LOCKED · WAIT!';
+      ctx.strokeText(msg, CX, CY + DOME_RADIUS + 42);
+      ctx.fillText(msg, CX, CY + DOME_RADIUS + 42);
+      ctx.restore();
+    };
+
+    const drawGlovedHand = (p: GlovePlayer) => {
+      const origin = getCornerAnchor(p.id);
+      const dxCorner = origin.x - CX;
+      const dyCorner = origin.y - CY;
+      const cornerDist = Math.max(200, Math.hypot(dxCorner, dyCorner));
+      const angFromCenter = Math.atan2(dyCorner, dxCorner);
+      p.angleToCenter = angFromCenter + Math.PI;
+
+      // Poise the big hand well inside the arena clear of corner HUD buttons
+      const poiseDist = Math.min(cornerDist * 0.66, DOME_RADIUS + 148);
+      const poisedX = CX + Math.cos(angFromCenter) * poiseDist;
+      const poisedY = CY + Math.sin(angFromCenter) * poiseDist;
+      const targetX = CX + Math.cos(angFromCenter) * 30;
+      const targetY = CY + Math.sin(angFromCenter) * 30;
+
+      const recoilShake = p.stunTimer > 0 ? Math.sin(performance.now() * 0.055 + p.id) * 10 : 0;
+      const perpX = -Math.sin(p.angleToCenter);
+      const perpY = Math.cos(p.angleToCenter);
+
+      const hx = poisedX + (targetX - poisedX) * p.reach + perpX * recoilShake;
+      const hy = poisedY + (targetY - poisedY) * p.reach + perpY * recoilShake;
+      p.baseX = poisedX;
+      p.baseY = poisedY;
+
+      // Long Shaded Cartoon Arm extending all the way from the player's side/corner
+      const armStartX = origin.x - Math.cos(p.angleToCenter) * 40;
+      const armStartY = origin.y - Math.sin(p.angleToCenter) * 40;
+      const totalArmLen = Math.hypot(hx - armStartX, hy - armStartY);
+
+      ctx.save();
+      ctx.translate(armStartX, armStartY);
+      ctx.rotate(p.angleToCenter);
+
+      // Arm drop shadow
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+      ctx.beginPath();
+      ctx.roundRect(0, -20, totalArmLen + 8, 48, 22);
+      ctx.fill();
+
+      // Thick-outlined cylindrical sleeve + forearm
+      const sleeveGrad = ctx.createLinearGradient(0, -24, 0, 24);
+      sleeveGrad.addColorStop(0, '#FFFFFF');
+      sleeveGrad.addColorStop(0.18, p.color);
+      sleeveGrad.addColorStop(0.75, p.darkColor);
+      sleeveGrad.addColorStop(1, '#090D16');
+      ctx.fillStyle = sleeveGrad;
+      ctx.strokeStyle = '#090D16';
+      ctx.lineWidth = 4.5;
+      ctx.beginPath();
+      ctx.roundRect(0, -24, totalArmLen + 6, 48, 22);
+      ctx.fill();
+      ctx.stroke();
+
+      // Specular sleeve stripe highlight
+      ctx.fillStyle = 'rgba(255,255,255,0.28)';
+      ctx.beginPath();
+      ctx.roundRect(14, -15, Math.max(20, totalArmLen - 28), 9, 5);
+      ctx.fill();
+      ctx.restore();
+
+      // Huge Bold Thick-Outlined Thief Glove (+X points toward center diamond)
+      ctx.save();
+      ctx.translate(hx, hy);
+      ctx.rotate(p.angleToCenter);
+      ctx.scale(1.86, 1.86);
+
+      if (p.stunTimer > 0 && Math.floor(performance.now() * 0.024) % 2 === 0) {
+        ctx.globalAlpha = 0.72;
+      }
+
+      // Drop Shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.48)';
+      ctx.beginPath();
+      ctx.ellipse(4, 6, 26, 20, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Chunky Colored Wristband Cuff
+      const cuffGrad = ctx.createLinearGradient(-24, -18, -8, 18);
+      cuffGrad.addColorStop(0, '#FFFFFF');
+      cuffGrad.addColorStop(0.32, p.color);
+      cuffGrad.addColorStop(1, p.darkColor);
+      ctx.fillStyle = cuffGrad;
+      ctx.strokeStyle = '#090D16';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.roundRect(-24, -16, 17, 32, 7);
+      ctx.fill();
+      ctx.stroke();
+
+      // Bold Shaded White Glove Palm + Expressive Fingers
+      const gloveGrad = ctx.createRadialGradient(2, -5, 3, 6, 0, 28);
+      gloveGrad.addColorStop(0, '#FFFFFF');
+      gloveGrad.addColorStop(0.55, '#F1F5F9');
+      gloveGrad.addColorStop(1, '#94A3B8');
+      ctx.fillStyle = gloveGrad;
+      ctx.strokeStyle = '#090D16';
+      ctx.lineWidth = 2.5;
+
+      // Palm
+      ctx.beginPath();
+      ctx.roundRect(-10, -15, 24, 30, 11);
+      ctx.fill();
+      ctx.stroke();
+
+      // 4 Curved Grabbing Fingers + Opposable Thumb
+      const fingerSpread = p.lungingOut ? 1.18 : 0.96;
+      [-10.5, -3.5, 3.5, 10.5].forEach((fy, idx) => {
+        const len = idx === 1 || idx === 2 ? 19 : 15;
+        ctx.beginPath();
+        ctx.roundRect(10, fy * fingerSpread - 3, len, 6, 3);
+        ctx.fill();
+        ctx.stroke();
+      });
+      // Chunky Thumb
+      ctx.save();
+      ctx.translate(4, 15);
+      ctx.rotate(0.55);
+      ctx.beginPath();
+      ctx.roundRect(0, -3.4, 15, 6.8, 3.4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      // Player Color Knuckle Crest Badge
+      ctx.fillStyle = p.color;
+      ctx.strokeStyle = '#090D16';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.roundRect(-3, -10.5, 8, 21, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.restore();
+
+      // Crisp Player Tag next to Glove
+      ctx.save();
+      ctx.font = '900 15px "Outfit", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = p.stunTimer > 0 ? '#FB7185' : '#FFFFFF';
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 4;
+      const lbl = p.stunTimer > 0 ? 'RECOIL!' : `${p.isAi ? 'AI' : `P${p.id}`}: ${p.score}`;
+      const ly = poisedY + (poisedY > CY ? 58 : -48);
+      ctx.strokeText(lbl, poisedX, ly);
+      ctx.fillText(lbl, poisedX, ly);
+      ctx.restore();
+    };
+
+    const renderScene = (nowSec: number) => {
+      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, '#090518');
+      stageBounds.left = stage.visibleLeft;
+      stageBounds.top = stage.visibleTop;
+      stageBounds.right = stage.visibleRight;
+      stageBounds.bottom = stage.visibleBottom;
+      stageBounds.w = stage.visibleW;
+      stageBounds.h = stage.visibleH;
+
+      ctx.save();
+      if (shake > 0.2) {
+        ctx.translate((Math.random() - 0.5) * shake * 2, (Math.random() - 0.5) * shake * 2);
+      }
+
+      // Full-Bleed Velvet Vault Floor
+      const bgRadius = Math.max(stage.visibleW, stage.visibleH) * 0.72;
+      const bg = ctx.createRadialGradient(CX, CY, 48, CX, CY, bgRadius);
+      bg.addColorStop(0, '#4C1D95');
+      bg.addColorStop(0.5, '#22104B');
+      bg.addColorStop(1, '#090518');
+      ctx.fillStyle = bg;
+      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
+
+      // Museum Diamond Parquet Floor Grid across entire viewport
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.08)';
+      ctx.lineWidth = 2;
+      const tileStep = 84;
+      for (let gx = Math.floor(stage.visibleLeft / tileStep) * tileStep; gx <= stage.visibleRight; gx += tileStep) {
+        ctx.beginPath();
+        ctx.moveTo(gx, stage.visibleTop);
+        ctx.lineTo(gx, stage.visibleBottom);
+        ctx.stroke();
+      }
+      for (let gy = Math.floor(stage.visibleTop / tileStep) * tileStep; gy <= stage.visibleBottom; gy += tileStep) {
+        ctx.beginPath();
+        ctx.moveTo(stage.visibleLeft, gy);
+        ctx.lineTo(stage.visibleRight, gy);
+        ctx.stroke();
+      }
+
+      // 4-Corner Sweeping Security Spotlight Cones converging on Pedestal
+      players.forEach((p) => {
+        const anchor = getCornerAnchor(p.id);
+        const coneGrad = ctx.createLinearGradient(anchor.x, anchor.y, CX, CY);
+        coneGrad.addColorStop(0, `${p.color}38`);
+        coneGrad.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = coneGrad;
+        const ang = Math.atan2(CY - anchor.y, CX - anchor.x);
+        const px = -Math.sin(ang);
+        const py = Math.cos(ang);
+        ctx.beginPath();
+        ctx.moveTo(anchor.x + px * 26, anchor.y + py * 26);
+        ctx.lineTo(CX + px * 110, CY + py * 110);
+        ctx.lineTo(CX - px * 110, CY - py * 110);
+        ctx.lineTo(anchor.x - px * 26, anchor.y - py * 26);
+        ctx.closePath();
+        ctx.fill();
+      });
+
+      // Gold Vault Perimeter Frame inset around visible screen
+      ctx.strokeStyle = domeState === 'OPEN' ? 'rgba(74, 222, 128, 0.35)' : 'rgba(250, 204, 21, 0.28)';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.roundRect(stage.visibleLeft + 10, stage.visibleTop + 10, stage.visibleW - 20, stage.visibleH - 20, 24);
+      ctx.stroke();
+
+      // Overhead Spotlight Halo onto Center Pedestal
+      const spotGrad = ctx.createRadialGradient(CX, CY, 24, CX, CY, 310);
+      spotGrad.addColorStop(
+        0,
+        domeState === 'OPEN'
+          ? 'rgba(167, 243, 208, 0.42)'
+          : domeState === 'WARNING'
+            ? 'rgba(253, 224, 71, 0.32)'
+            : 'rgba(125, 211, 252, 0.28)'
+      );
+      spotGrad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = spotGrad;
+      ctx.beginPath();
+      ctx.arc(CX, CY, 310, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Ornate Royal Velvet Pedestal Plinth
+      const plinthGrad = ctx.createRadialGradient(CX - 22, CY - 22, 16, CX, CY, DOME_RADIUS + 34);
+      plinthGrad.addColorStop(0, '#5B21B6');
+      plinthGrad.addColorStop(0.6, '#1E1B4B');
+      plinthGrad.addColorStop(1, '#090D16');
+      ctx.fillStyle = plinthGrad;
+      ctx.strokeStyle = '#F59E0B';
+      ctx.lineWidth = 5.5;
+      ctx.beginPath();
+      ctx.arc(CX, CY, DOME_RADIUS + 28, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Velvet Cushion Pad
+      const velvet = ctx.createRadialGradient(CX, CY, 12, CX, CY, DOME_RADIUS - 12);
+      velvet.addColorStop(0, '#7C3AED');
+      velvet.addColorStop(1, '#2E1065');
+      ctx.fillStyle = velvet;
+      ctx.beginPath();
+      ctx.arc(CX, CY, DOME_RADIUS - 12, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Draw Center Diamond / Relic
+      drawDiamondRelic(nowSec);
+
+      // Draw Huge Gloved Hands & Long Arms reaching toward center
+      players.forEach((p) => drawGlovedHand(p));
+
+      // Draw Motorized Glass Dome Shield over Pedestal
+      drawGlassDome(nowSec);
+
+      particles.forEach((pt) => {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+        ctx.fillStyle = pt.color;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      });
+
+      callouts.forEach((b) => {
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, b.life * 1.4);
+        ctx.font = '900 20px "Outfit", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.strokeStyle = 'rgba(2,6,23,0.9)';
+        ctx.lineWidth = 4.5;
+        ctx.strokeText(b.text, b.x, b.y);
+        ctx.fillStyle = b.color;
+        ctx.fillText(b.text, b.x, b.y);
+        ctx.restore();
+      });
+
+      ctx.restore();
+      endFullStage(ctx);
+    };
 
     const finalizeMatch = () => {
       if (finished) return;
@@ -274,9 +781,9 @@ export const LightFingersGame: React.FC<ActiveGameProps> = ({
               .map((p) => p.id);
 
         const matchRes: MatchResult = {
-          headline: tie ? 'Crystal Heist Tie!' : teamAWins ? 'Team P1 & P3 Master the Vault!' : 'Team P2 & P4 Master the Vault!',
+          headline: tie ? 'Diamond Dome Tie!' : teamAWins ? 'Team P1 & P3 Snatched the Crown!' : 'Team P2 & P4 Snatched the Crown!',
           subline: `Team A: ${teamA} pts · Team B: ${teamB} pts`,
-          highlights: players.map((p) => `${p.name}: ${p.prisms} prisms (${p.diamonds} diamonds)`),
+          highlights: players.map((p) => `${p.name}: ${p.snatches} gems · ${p.domeHits} shield hits`),
           winningHumanIds,
           entries: players.map((p) => ({
             slotId: p.id,
@@ -301,11 +808,11 @@ export const LightFingersGame: React.FC<ActiveGameProps> = ({
       const winningHumanIds = winners.filter((w) => !w.isAi).map((w) => w.id);
 
       const matchRes: MatchResult = {
-        headline: tie ? 'Vault Heist Tie!' : `${winners[0].name} Owns the Prisms!`,
+        headline: tie ? 'Vault Heist Tie!' : `${winners[0].name} Owns the Diamond!`,
         subline: tie
           ? `${winners.map((w) => w.name).join(' & ')} tied at ${topScore} pts!`
-          : `Snatched ${winners[0].prisms} crystal prisms for ${topScore} pts!`,
-        highlights: sorted.map((p) => `${p.name}: ${p.score} pts (${p.diamonds} diamonds)`),
+          : `Snatched ${winners[0].snatches} jewels cleanly for ${topScore} pts!`,
+        highlights: sorted.map((p) => `${p.name}: ${p.score} pts (${p.snatches} snatches)`),
         winningHumanIds,
         entries: sorted.map((p) => ({
           slotId: p.id,
@@ -322,557 +829,171 @@ export const LightFingersGame: React.FC<ActiveGameProps> = ({
       onMatchComplete(matchRes);
     };
 
-    const keyDown = (e: KeyboardEvent) => {
-      if (e.repeat) return;
-      keysHeldRef.current.add(e.code);
-      if (e.code === 'Space') {
-        e.preventDefault();
-        padBlinkQueueRef.current[1] = true;
-      } else if (e.code === 'Enter') {
-        if (playerCount === 1) padBlinkQueueRef.current[1] = true;
-        else padBlinkQueueRef.current[2] = true;
-      } else if (e.code === 'KeyU') {
-        padBlinkQueueRef.current[3] = true;
-      } else if (e.code === 'KeyR') {
-        padBlinkQueueRef.current[4] = true;
-      } else if (e.code === 'Escape') {
-        togglePause();
-      }
-    };
-    const keyUp = (e: KeyboardEvent) => keysHeldRef.current.delete(e.code);
-
-    const toArenaPos = (clientX: number, clientY: number) =>
-      clientToArena(canvas, clientX, clientY, ARENA_W, ARENA_H);
-
-    const onCanvasDown = (e: PointerEvent) => {
-      if (playerCount !== 1) return;
-      const pt = toArenaPos(e.clientX, e.clientY);
-      canvasTargetRef.current = { active: true, x: pt.x, y: pt.y, blink: true };
-    };
-    const onCanvasMove = (e: PointerEvent) => {
-      if (playerCount !== 1 || !canvasTargetRef.current.active) return;
-      const pt = toArenaPos(e.clientX, e.clientY);
-      canvasTargetRef.current.x = pt.x;
-      canvasTargetRef.current.y = pt.y;
-    };
-    const onCanvasUp = () => {
-      canvasTargetRef.current.active = false;
-    };
-
-    window.addEventListener('keydown', keyDown);
-    window.addEventListener('keyup', keyUp);
-    canvas.addEventListener('pointerdown', onCanvasDown);
-    window.addEventListener('pointermove', onCanvasMove);
-    window.addEventListener('pointerup', onCanvasUp);
-    window.addEventListener('pointercancel', onCanvasUp);
-
-    const drawPrism = (pr: CrystalPrism, nowSec: number) => {
-      ctx.save();
-      ctx.translate(pr.x, pr.y);
-
-      const pulse = 1 + Math.sin(nowSec * 6 + pr.id) * 0.08;
-      ctx.scale(pulse, pulse);
-
-      const glowColors =
-        pr.tier === 'diamond'
-          ? ['rgba(244,114,182,0.58)', '#FBCFE8', '#EC4899', '#8B5CF6']
-          : pr.tier === 'emerald'
-          ? ['rgba(52,211,153,0.48)', '#D1FAE5', '#10B981', '#047857']
-          : ['rgba(56,189,248,0.48)', '#E0F2FE', '#38BDF8', '#1D4ED8'];
-
-      // Refracted rainbow rays
-      ctx.save();
-      ctx.rotate(pr.rot * 0.5);
-      for (let r = 0; r < 4; r++) {
-        ctx.rotate(Math.PI / 2);
-        const rayGrad = ctx.createLinearGradient(0, 0, pr.radius * 2.1, 0);
-        rayGrad.addColorStop(0, glowColors[0]);
-        rayGrad.addColorStop(1, 'rgba(255,255,255,0)');
-        ctx.fillStyle = rayGrad;
-        ctx.beginPath();
-        ctx.moveTo(0, -3);
-        ctx.lineTo(pr.radius * 2.1, -9);
-        ctx.lineTo(pr.radius * 2.1, 9);
-        ctx.lineTo(0, 3);
-        ctx.closePath();
-        ctx.fill();
-      }
-      ctx.restore();
-
-      const halo = ctx.createRadialGradient(0, 0, 4, 0, 0, pr.radius + 14);
-      halo.addColorStop(0, glowColors[0]);
-      halo.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = halo;
-      ctx.beginPath();
-      ctx.arc(0, 0, pr.radius + 14, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.rotate(pr.rot);
-      const r = pr.radius;
-      const bodyGrad = ctx.createLinearGradient(-r, -r, r, r);
-      bodyGrad.addColorStop(0, glowColors[1]);
-      bodyGrad.addColorStop(0.5, glowColors[2]);
-      bodyGrad.addColorStop(1, glowColors[3]);
-      ctx.fillStyle = bodyGrad;
-      ctx.beginPath();
-      ctx.moveTo(0, -r);
-      ctx.lineTo(r * 0.78, -r * 0.2);
-      ctx.lineTo(r * 0.5, r);
-      ctx.lineTo(-r * 0.5, r);
-      ctx.lineTo(-r * 0.78, -r * 0.2);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-
-      // Facet highlight
-      ctx.fillStyle = 'rgba(255,255,255,0.42)';
-      ctx.beginPath();
-      ctx.moveTo(0, -r);
-      ctx.lineTo(r * 0.35, -r * 0.1);
-      ctx.lineTo(0, r * 0.4);
-      ctx.lineTo(-r * 0.35, -r * 0.1);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.restore();
-    };
-
-    const drawRunner = (p: ThiefRunner, nowSec: number) => {
-      ctx.save();
-      if (p.trail.length > 1) {
-        for (let i = 0; i < p.trail.length - 1; i++) {
-          ctx.strokeStyle = p.blinkTimer > 0 ? '#E9D5FF' : p.color;
-          ctx.globalAlpha = ((i + 1) / p.trail.length) * (p.blinkTimer > 0 ? 0.6 : 0.25);
-          ctx.lineWidth = p.blinkTimer > 0 ? 12 : 7;
-          ctx.lineCap = 'round';
-          ctx.beginPath();
-          ctx.moveTo(p.trail[i].x, p.trail[i].y);
-          ctx.lineTo(p.trail[i + 1].x, p.trail[i + 1].y);
-          ctx.stroke();
-        }
-      }
-      ctx.restore();
-
-      ctx.save();
-      ctx.translate(p.x, p.y);
-      ctx.scale(1.24, 1.24);
-      if (p.invulnTimer > 0 && Math.floor(nowSec * 16) % 2 === 0) {
-        ctx.globalAlpha = 0.52;
-      }
-
-      // Shadow
-      ctx.fillStyle = 'rgba(2, 6, 23, 0.52)';
-      ctx.beginPath();
-      ctx.ellipse(2, 14, 24, 13, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      if (p.blinkTimer > 0) {
-        const aura = ctx.createRadialGradient(0, 0, 10, 0, 0, 44);
-        aura.addColorStop(0, 'rgba(233,213,255,0.8)');
-        aura.addColorStop(1, 'rgba(167,139,250,0)');
-        ctx.fillStyle = aura;
-        ctx.beginPath();
-        ctx.arc(0, 0, 44, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // Stealth Cloak & Shoulders
-      const suitGrad = ctx.createRadialGradient(-6, -8, 4, 0, 0, 28);
-      suitGrad.addColorStop(0, '#475569');
-      suitGrad.addColorStop(0.55, '#1E293B');
-      suitGrad.addColorStop(1, '#090D16');
-      ctx.fillStyle = suitGrad;
-      ctx.beginPath();
-      ctx.arc(0, 0, 25, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = p.color;
-      ctx.lineWidth = 3.2;
-      ctx.stroke();
-
-      // Glowing Thief Mask Visor facing angle
-      ctx.save();
-      ctx.rotate(p.angle);
-      ctx.fillStyle = '#020617';
-      ctx.beginPath();
-      ctx.roundRect(2, -13, 18, 26, 9);
-      ctx.fill();
-
-      const visorGrad = ctx.createLinearGradient(5, -9, 17, 9);
-      visorGrad.addColorStop(0, '#FEF08A');
-      visorGrad.addColorStop(0.5, p.color);
-      visorGrad.addColorStop(1, '#38BDF8');
-      ctx.fillStyle = visorGrad;
-      ctx.beginPath();
-      ctx.roundRect(6, -10, 11, 20, 5);
-      ctx.fill();
-      ctx.restore();
-
-      // Player Tag
-      ctx.fillStyle = p.color;
-      ctx.beginPath();
-      ctx.roundRect(-16, -42, 32, 16, 8);
-      ctx.fill();
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 1.4;
-      ctx.stroke();
-      ctx.fillStyle = p.id === 4 ? '#422006' : p.id === 3 ? '#052E16' : '#FFFFFF';
-      ctx.font = '800 10px ui-sans-serif, system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(p.isAi ? 'AI' : `P${p.id}`, 0, -34);
-
-      ctx.restore();
-    };
-
-    const renderScene = (nowSec: number) => {
-      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, '#070314');
-
-      // Crystal Vault Floor
-      const bgRadius = Math.max(stage.visibleW, stage.visibleH) * 0.65;
-      const bg = ctx.createRadialGradient(ARENA_W / 2, ARENA_H / 2, 40, ARENA_W / 2, ARENA_H / 2, bgRadius);
-      bg.addColorStop(0, '#221048');
-      bg.addColorStop(0.65, '#12082B');
-      bg.addColorStop(1, '#070314');
-      ctx.fillStyle = bg;
-      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
-
-      // Marble Grid Lines
-      ctx.strokeStyle = 'rgba(167,139,250,0.12)';
-      ctx.lineWidth = 1.5;
-      const startGridX = Math.floor(stage.visibleLeft / 72) * 72;
-      for (let x = startGridX; x < stage.visibleRight; x += 72) {
-        ctx.beginPath();
-        ctx.moveTo(x, stage.visibleTop);
-        ctx.lineTo(x, stage.visibleBottom);
-        ctx.stroke();
-      }
-      const startGridY = Math.floor(stage.visibleTop / 72) * 72;
-      for (let y = startGridY; y < stage.visibleBottom; y += 72) {
-        ctx.beginPath();
-        ctx.moveTo(stage.visibleLeft, y);
-        ctx.lineTo(stage.visibleRight, y);
-        ctx.stroke();
-      }
-
-      // Sweeping Volumetric Spotlight Cones
-      for (let s = 0; s < 2; s++) {
-        const originX = s === 0 ? 180 : ARENA_W - 180;
-        const sweep = Math.sin(nowSec * 0.9 + s * 2) * 0.45 + Math.PI / 2;
-        ctx.save();
-        ctx.translate(originX, stage.visibleTop);
-        ctx.rotate(sweep - Math.PI / 2);
-        const coneH = stage.visibleH + 100;
-        const coneGrad = ctx.createLinearGradient(0, 0, 0, coneH);
-        coneGrad.addColorStop(0, 'rgba(196,181,253,0.14)');
-        coneGrad.addColorStop(1, 'rgba(196,181,253,0)');
-        ctx.fillStyle = coneGrad;
-        ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.lineTo(-160, coneH);
-        ctx.lineTo(160, coneH);
-        ctx.closePath();
-        ctx.fill();
-        ctx.restore();
-      }
-
-      // Ruby Security Lasers + Emitter Hubs
-      lasers.forEach((l) => {
-        ctx.save();
-        ctx.shadowColor = '#FB7185';
-        ctx.shadowBlur = 16;
-        ctx.strokeStyle = 'rgba(244,63,94,0.88)';
-        ctx.lineWidth = 6.5;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(l.x1, l.y1);
-        ctx.lineTo(l.x2, l.y2);
-        ctx.stroke();
-
-        ctx.strokeStyle = '#FFF1F2';
-        ctx.lineWidth = 2.2;
-        ctx.beginPath();
-        ctx.moveTo(l.x1, l.y1);
-        ctx.lineTo(l.x2, l.y2);
-        ctx.stroke();
-
-        // Emitter center hub
-        ctx.fillStyle = '#1E293B';
-        ctx.beginPath();
-        ctx.arc(l.baseX, l.baseY, 12, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#FB7185';
-        ctx.lineWidth = 2.5;
-        ctx.stroke();
-        ctx.restore();
-      });
-
-      prisms.forEach((pr) => drawPrism(pr, nowSec));
-      players.forEach((p) => drawRunner(p, nowSec));
-
-      particles.forEach((pt) => {
-        ctx.save();
-        ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
-        ctx.fillStyle = pt.color;
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      });
-
-      badges.forEach((b) => {
-        ctx.save();
-        ctx.globalAlpha = Math.min(1, b.life * 1.4);
-        ctx.font = '900 18px ui-sans-serif, system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.strokeStyle = 'rgba(2,6,23,0.9)';
-        ctx.lineWidth = 4;
-        ctx.strokeText(b.text, b.x, b.y);
-        ctx.fillStyle = b.color;
-        ctx.fillText(b.text, b.x, b.y);
-        ctx.restore();
-      });
-
-      endFullStage(ctx);
-    };
-
     const tick = (now: number) => {
-      const dt = Math.min(0.05, (now - prevTime) / 1000);
+      const dt = Math.min(0.032, (now - prevTime) / 1000);
       prevTime = now;
       const nowSec = now / 1000;
 
       if (!isPausedRef.current && !finished) {
         if (countdownRemaining > 0) {
           countdownRemaining -= dt;
-          const step = Math.ceil(countdownRemaining / 0.85);
-          if (step !== lastCountdown && step > 0) {
-            lastCountdown = step;
-            soundEngine.playClick();
+          const ceil = Math.ceil(countdownRemaining);
+          if (ceil !== lastCountdown && ceil > 0) {
+            lastCountdown = ceil;
+            setCountdownText(String(ceil));
+            soundEngine.playCountdownTick(false);
           }
-          setCountdownText(countdownRemaining <= 0.4 ? 'HEIST!' : step > 0 ? String(step) : 'HEIST!');
           if (countdownRemaining <= 0) {
-            setCountdownText('');
-            soundEngine.playStartGame();
+            setCountdownText('SNATCH!');
+            soundEngine.playCountdownTick(true);
+            clearCountdownTimeoutId = window.setTimeout(() => setCountdownText(''), 550);
           }
         } else {
           timeRemaining = Math.max(0, timeRemaining - dt);
           const isFinalTen = timeRemaining <= 10;
-
-          if (isFinalTen && !vaultSurge) {
-            vaultSurge = true;
-            soundEngine.playPowerUp();
-            badges.push({
-              x: ARENA_W / 2,
-              y: ARENA_H / 2 - 20,
-              vy: -26,
-              text: 'DIAMOND VAULT · 2X POINTS!',
-              color: '#FDE047',
-              life: 1.8,
-            });
+          const ceilSec = Math.ceil(timeRemaining);
+          if (ceilSec !== lastSecondTick) {
+            lastSecondTick = ceilSec;
+            setTimeLeft(ceilSec);
+            if (ceilSec <= 5 && ceilSec > 0) soundEngine.playCountdownTick(false);
           }
 
-          // Update lasers
-          lasers.forEach((l) => {
-            l.phase += dt * l.speed * (isFinalTen ? 1.25 : 1);
-            l.x1 = l.baseX - Math.cos(l.phase) * l.length;
-            l.y1 = l.baseY - Math.sin(l.phase) * l.length;
-            l.x2 = l.baseX + Math.cos(l.phase) * l.length;
-            l.y2 = l.baseY + Math.sin(l.phase) * l.length;
-          });
-
-          prismSpawnTimer -= dt;
-          if (prismSpawnTimer <= 0 && prisms.length < 10) {
-            spawnPrism(isFinalTen && Math.random() < 0.45);
-            prismSpawnTimer = isFinalTen ? 0.55 : 0.85;
+          if (isFinalTen && !frenzyTriggered) {
+            frenzyTriggered = true;
+            soundEngine.playFrenzyAlert();
+            addCallout(CX, CY - 135, 'FINAL 10s · 2X DIAMOND RUSH!', '#FDE047');
           }
-          prisms.forEach((pr) => {
-            pr.rot += dt * 1.4;
-          });
 
-          const keys = keysHeldRef.current;
-
-          players.forEach((p) => {
-            p.blinkTimer = Math.max(0, p.blinkTimer - dt);
-            p.blinkCooldown = Math.max(0, p.blinkCooldown - dt);
-            p.stunTimer = Math.max(0, p.stunTimer - dt);
-            p.invulnTimer = Math.max(0, p.invulnTimer - dt);
-
-            if (p.stunTimer > 0) {
-              p.vx *= 0.9;
-              p.vy *= 0.9;
+          // Glass Dome Cycle: CLOSED -> OPEN -> WARNING -> CLOSED
+          domeTimer -= dt;
+          if (domeTimer <= 0) {
+            if (domeState === 'CLOSED') {
+              domeState = 'OPEN';
+              domeTimer = isFinalTen ? 1.45 + Math.random() * 0.7 : 1.7 + Math.random() * 1.1;
+              if (relic.claimed) relic = rollRelic();
+              soundEngine.playDomeSnap(false);
+            } else if (domeState === 'OPEN') {
+              domeState = 'WARNING';
+              domeTimer = 0.55;
+              soundEngine.playHazardWarn();
             } else {
-              let ix = 0;
-              let iy = 0;
-              if (p.isAi) {
-                let bestScore = -Infinity;
-                let tx = ARENA_W / 2;
-                let ty = ARENA_H / 2;
-                for (const pr of prisms) {
-                  const d = Math.hypot(pr.x - p.x, pr.y - p.y);
-                  const val = pr.points * 3 - d * 0.28;
-                  if (val > bestScore) {
-                    bestScore = val;
-                    tx = pr.x;
-                    ty = pr.y;
-                  }
-                }
-                ix = tx - p.x;
-                iy = ty - p.y;
-                const dm = Math.hypot(ix, iy) || 1;
-                ix /= dm;
-                iy /= dm;
-                for (const l of lasers) {
-                  const dl = distPointToSegment(p.x, p.y, l.x1, l.y1, l.x2, l.y2);
-                  if (dl < 48 && p.blinkCooldown <= 0) {
-                    p.angle = Math.atan2(iy, ix);
-                    triggerBlink(p);
-                  }
-                }
-              } else {
-                if (padBlinkQueueRef.current[p.id]) {
-                  padBlinkQueueRef.current[p.id] = false;
-                  triggerBlink(p);
-                }
-                if (p.id === 1 && playerCount === 1 && canvasTargetRef.current.active) {
-                  const dx = canvasTargetRef.current.x - p.x;
-                  const dy = canvasTargetRef.current.y - p.y;
-                  const d = Math.hypot(dx, dy);
-                  if (d > 14) {
-                    ix = dx / d;
-                    iy = dy / d;
-                  }
-                  if (canvasTargetRef.current.blink) {
-                    canvasTargetRef.current.blink = false;
-                    if (d > 16) p.angle = Math.atan2(dy, dx);
-                    triggerBlink(p);
-                  }
-                } else {
-                  const pad = padSteerRef.current[p.id] ?? { x: 0, y: 0 };
-                  ix += pad.x;
-                  iy += pad.y;
-                  if (p.id === 1) {
-                    if (keys.has('KeyA') || (playerCount === 1 && keys.has('ArrowLeft'))) ix -= 1;
-                    if (keys.has('KeyD') || (playerCount === 1 && keys.has('ArrowRight'))) ix += 1;
-                    if (keys.has('KeyW') || (playerCount === 1 && keys.has('ArrowUp'))) iy -= 1;
-                    if (keys.has('KeyS') || (playerCount === 1 && keys.has('ArrowDown'))) iy += 1;
-                  } else if (p.id === 2) {
-                    if (keys.has('ArrowLeft')) ix -= 1;
-                    if (keys.has('ArrowRight')) ix += 1;
-                    if (keys.has('ArrowUp')) iy -= 1;
-                    if (keys.has('ArrowDown')) iy += 1;
-                  } else if (p.id === 3) {
-                    if (keys.has('KeyJ')) ix -= 1;
-                    if (keys.has('KeyL')) ix += 1;
-                    if (keys.has('KeyI')) iy -= 1;
-                    if (keys.has('KeyK')) iy += 1;
-                  } else if (p.id === 4) {
-                    if (keys.has('KeyF')) ix -= 1;
-                    if (keys.has('KeyH')) ix += 1;
-                    if (keys.has('KeyT')) iy -= 1;
-                    if (keys.has('KeyG')) iy += 1;
-                  }
-                }
-              }
-
-              const mag = Math.hypot(ix, iy);
-              if (p.blinkTimer <= 0) {
-                if (mag > 0.1) {
-                  p.vx = (ix / mag) * 320;
-                  p.vy = (iy / mag) * 320;
-                  p.angle = Math.atan2(p.vy, p.vx);
-                } else {
-                  p.vx *= 0.84;
-                  p.vy *= 0.84;
-                }
-              }
+              domeState = 'CLOSED';
+              domeTimer = isFinalTen ? 0.75 + Math.random() * 0.65 : 1.0 + Math.random() * 1.0;
+              relic = rollRelic();
+              soundEngine.playDomeSnap(true);
             }
-
-            p.x = Math.max(54, Math.min(ARENA_W - 54, p.x + p.vx * dt));
-            p.y = Math.max(54, Math.min(ARENA_H - 54, p.y + p.vy * dt));
-            p.trail.push({ x: p.x, y: p.y });
-            if (p.trail.length > 8) p.trail.shift();
-
-            // Laser hit check (blinking grants phase invulnerability!)
-            if (p.blinkTimer <= 0 && p.invulnTimer <= 0) {
-              for (const l of lasers) {
-                if (distPointToSegment(p.x, p.y, l.x1, l.y1, l.x2, l.y2) < 25) {
-                  p.stunTimer = 0.55;
-                  p.invulnTimer = 1.2;
-                  p.score = Math.max(0, p.score - 15);
-                  p.vx = -Math.cos(p.angle) * 260;
-                  p.vy = -Math.sin(p.angle) * 260;
-                  soundEngine.playLaserZap();
-                  addBurst(p.x, p.y, '#FB7185', 14);
-                  badges.push({
-                    x: p.x,
-                    y: p.y - 26,
-                    vy: -36,
-                    text: '-15 ZAP!',
-                    color: '#FB7185',
-                    life: 0.9,
-                  });
-                  break;
-                }
-              }
-            }
-
-            // Collect Crystal Prisms
-            for (let i = prisms.length - 1; i >= 0; i--) {
-              const pr = prisms[i];
-              if (Math.hypot(pr.x - p.x, pr.y - p.y) < 34 + pr.radius) {
-                const pts = pr.points * (isFinalTen ? 2 : 1);
-                p.score += pts;
-                p.prisms += 1;
-                if (pr.tier === 'diamond') p.diamonds += 1;
-                soundEngine.playPrismBeam();
-                addBurst(
-                  pr.x,
-                  pr.y,
-                  pr.tier === 'diamond' ? '#F472B6' : pr.tier === 'emerald' ? '#34D399' : '#38BDF8',
-                  pr.tier === 'diamond' ? 18 : 11
-                );
-                badges.push({
-                  x: pr.x,
-                  y: pr.y - 16,
-                  vy: -36,
-                  text: `+${pts}`,
-                  color: pr.tier === 'diamond' ? '#FDE047' : '#A7F3D0',
-                  life: 0.85,
-                });
-                prisms.splice(i, 1);
-              }
-            }
-          });
-
-          for (let i = particles.length - 1; i >= 0; i--) {
-            const pt = particles[i];
-            pt.life -= dt;
-            pt.x += pt.vx * dt;
-            pt.y += pt.vy * dt;
-            if (pt.life <= 0) particles.splice(i, 1);
-          }
-          for (let i = badges.length - 1; i >= 0; i--) {
-            const b = badges[i];
-            b.life -= dt;
-            b.y += b.vy * dt;
-            if (b.life <= 0) badges.splice(i, 1);
           }
 
-          hudTimer += dt;
-          if (hudTimer >= 0.14) {
-            hudTimer = 0;
+          const targetLift = domeState === 'OPEN' ? 1 : domeState === 'WARNING' ? 0.45 : 0;
+          domeLift += (targetLift - domeLift) * Math.min(1, dt * 16);
+          domeFlash = Math.max(0, domeFlash - dt * 3);
+          relic.rot += dt * 1.9;
+          relic.bob += dt * 4.5;
+
+          for (const p of players) {
+            p.cooldown = Math.max(0, p.cooldown - dt);
+            p.stunTimer = Math.max(0, p.stunTimer - dt);
+
+            if (p.isAi) {
+              if (domeState === 'OPEN' && !relic.claimed && relic.tier !== 'trap' && p.stunTimer <= 0) {
+                p.aiReactTimer -= dt;
+                if (p.aiReactTimer <= 0) {
+                  triggerSnatch(p);
+                  p.aiReactTimer = 0.22 + Math.random() * 0.28;
+                }
+              } else if (domeState === 'CLOSED' && p.stunTimer <= 0 && Math.random() < dt * 0.12) {
+                // Occasional AI bait slip
+                triggerSnatch(p);
+              }
+            } else if (lungeReqRef.current[p.id]) {
+              lungeReqRef.current[p.id] = false;
+              triggerSnatch(p);
+            }
+
+            if (p.lungingOut || p.reach > 0) {
+              p.reach += p.recoilVel * dt;
+              if (p.reach >= 1) {
+                p.reach = 1;
+                p.recoilVel = -6.8;
+
+                // Evaluate impact at center dome/pedestal!
+                if (domeState === 'CLOSED') {
+                  p.score = Math.max(0, p.score - 1);
+                  p.streak = 0;
+                  p.stunTimer = 1.05;
+                  p.domeHits += 1;
+                  domeFlash = 1;
+                  shake = 10;
+                  soundEngine.playDomeSnap(true);
+                  addBurst(CX, CY, '#38BDF8', 16);
+                  addCallout(CX, CY - 75, `${p.isAi ? 'AI' : `P${p.id}`} BONK! -1`, '#7DD3FC');
+                } else if (!relic.claimed) {
+                  relic.claimed = true;
+                  if (relic.tier === 'trap') {
+                    p.score = Math.max(0, p.score - 2);
+                    p.streak = 0;
+                    p.stunTimer = 1.1;
+                    shake = 12;
+                    soundEngine.playBombHit();
+                    addBurst(CX, CY, '#FB7185', 22);
+                    addCallout(CX, CY - 75, `${p.isAi ? 'AI' : `P${p.id}`} TRAP! -2`, '#FB7185');
+                  } else {
+                    p.streak += 1;
+                    p.snatches += 1;
+                    const streakBonus = p.streak >= 2 ? 1 : 0;
+                    const pts = (relic.points + streakBonus) * (isFinalTen ? 2 : 1);
+                    p.score += pts;
+                    shake = 5;
+                    soundEngine.playOrbEat(relic.tier === 'diamond' ? 'mega' : 'gold');
+                    addBurst(CX, CY, '#FDE047', 20);
+                    addCallout(
+                      CX,
+                      CY - 75,
+                      `${p.isAi ? 'AI' : `P${p.id}`} +${pts}${p.streak >= 2 ? ' STREAK!' : '!'}`,
+                      '#FDE047'
+                    );
+                  }
+                  // Short pause then cycle shield closed for next gem
+                  domeState = 'CLOSED';
+                  domeTimer = isFinalTen ? 0.65 : 0.85;
+                }
+              } else if (p.reach <= 0) {
+                p.reach = 0;
+                p.recoilVel = 0;
+                p.lungingOut = false;
+              }
+            }
+          }
+
+          hudSyncTimer += dt;
+          if (hudSyncTimer >= 0.1) {
+            hudSyncTimer = 0;
             setTimeLeft(Math.ceil(timeRemaining));
             syncHud();
           }
 
           if (timeRemaining <= 0) {
             setTimeLeft(0);
+            syncHud();
             finalizeMatch();
           }
         }
       }
+
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const pt = particles[i];
+        pt.life -= dt;
+        pt.x += pt.vx * dt;
+        pt.y += pt.vy * dt;
+        if (pt.life <= 0) particles.splice(i, 1);
+      }
+      for (let i = callouts.length - 1; i >= 0; i--) {
+        const b = callouts[i];
+        b.life -= dt;
+        b.y += b.vy * dt;
+        if (b.life <= 0) callouts.splice(i, 1);
+      }
+      shake *= Math.pow(0.02, dt);
 
       renderScene(nowSec);
       if (!finished) rafId = requestAnimationFrame(tick);
@@ -882,37 +1003,34 @@ export const LightFingersGame: React.FC<ActiveGameProps> = ({
 
     return () => {
       cancelAnimationFrame(rafId);
-      window.removeEventListener('keydown', keyDown);
-      window.removeEventListener('keyup', keyUp);
-      canvas.removeEventListener('pointerdown', onCanvasDown);
-      window.removeEventListener('pointermove', onCanvasMove);
-      window.removeEventListener('pointerup', onCanvasUp);
-      window.removeEventListener('pointercancel', onCanvasUp);
+      if (clearCountdownTimeoutId !== null) window.clearTimeout(clearCountdownTimeoutId);
     };
-  }, [matchSeed, onMatchComplete, playerCount, selectedMode, togglePause]);
+  }, [matchSeed, onMatchComplete, playerCount, selectedMode]);
 
-  const startRoundPad = (slotId: 1 | 2 | 3 | 4, e: React.PointerEvent<HTMLButtonElement>) => {
-    e.currentTarget.setPointerCapture(e.pointerId);
-    padOriginRef.current[slotId] = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
-    padSteerRef.current[slotId] = { x: 0, y: 0 };
-    padBlinkQueueRef.current[slotId] = true;
-    setPressedPads((prev) => ({ ...prev, [slotId]: true }));
-  };
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat) return;
+      const k = e.key.toLowerCase();
+      if (k === 'escape' || k === 'p') {
+        togglePause();
+        return;
+      }
+      if (k === ' ' || k.startsWith('arrow')) e.preventDefault();
+      if (isPausedRef.current) return;
 
-  const moveRoundPad = (slotId: 1 | 2 | 3 | 4, e: React.PointerEvent<HTMLButtonElement>) => {
-    const origin = padOriginRef.current[slotId];
-    if (!origin || origin.pointerId !== e.pointerId) return;
-    padSteerRef.current[slotId] = {
-      x: Math.max(-1, Math.min(1, (e.clientX - origin.x) / 40)),
-      y: Math.max(-1, Math.min(1, (e.clientY - origin.y) / 40)),
+      if (['w', 'a', 's', 'd', ' '].includes(k)) {
+        lungeReqRef.current[1] = true;
+      } else if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'enter'].includes(k) && playerCount >= 2) {
+        lungeReqRef.current[2] = true;
+      } else if (['i', 'j', 'k', 'l', 'u'].includes(k) && playerCount >= 3) {
+        lungeReqRef.current[3] = true;
+      } else if (['t', 'f', 'g', 'h', 'r'].includes(k) && playerCount === 4) {
+        lungeReqRef.current[4] = true;
+      }
     };
-  };
-
-  const endRoundPad = (slotId: 1 | 2 | 3 | 4) => {
-    padOriginRef.current[slotId] = null;
-    padSteerRef.current[slotId] = { x: 0, y: 0 };
-    setPressedPads((prev) => ({ ...prev, [slotId]: false }));
-  };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [playerCount, togglePause]);
 
   const renderRoundCorner = (slotId: 1 | 2 | 3 | 4, posClass: string) => {
     const hud = hudPlayers.find((h) => h.id === slotId);
@@ -924,11 +1042,15 @@ export const LightFingersGame: React.FC<ActiveGameProps> = ({
       <button
         key={slotId}
         type="button"
-        onPointerDown={(e) => startRoundPad(slotId, e)}
-        onPointerMove={(e) => moveRoundPad(slotId, e)}
-        onPointerUp={() => endRoundPad(slotId)}
-        onPointerCancel={() => endRoundPad(slotId)}
-        aria-label={`${slot.label} move and phase blink`}
+        onPointerDown={(e) => {
+          e.preventDefault();
+          soundEngine.unlockNow();
+          lungeReqRef.current[slotId] = true;
+          setPressedPads((prev) => ({ ...prev, [slotId]: true }));
+        }}
+        onPointerUp={() => setPressedPads((prev) => ({ ...prev, [slotId]: false }))}
+        onPointerCancel={() => setPressedPads((prev) => ({ ...prev, [slotId]: false }))}
+        aria-label={`${slot.label} snatch diamond`}
         style={{
           ...(pressed
             ? {
@@ -936,6 +1058,7 @@ export const LightFingersGame: React.FC<ActiveGameProps> = ({
                 boxShadow: `0 0 36px ${slot.hex}, inset 0 2px 6px rgba(255,255,255,0.65)`,
               }
             : {}),
+          opacity: hud.stunTimer > 0 ? 0.55 : 1,
           color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
           touchAction: 'none',
         }}
@@ -945,9 +1068,12 @@ export const LightFingersGame: React.FC<ActiveGameProps> = ({
           <Gem className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 inline-flex items-center gap-0.5 text-[11px] sm:text-xs font-bold opacity-95">
+        <div className="font-mono text-xs tabular-nums font-extrabold opacity-95">
+          {hud.score} pts
+        </div>
+        <span className="inline-flex items-center gap-0.5 text-[10px] sm:text-[11px] font-bold opacity-90">
           <Hand className="h-3 w-3" aria-hidden="true" />
-          Blink!
+          {hud.stunTimer > 0 ? 'Stun!' : 'Grab!'}
         </span>
       </button>
     );
@@ -957,7 +1083,7 @@ export const LightFingersGame: React.FC<ActiveGameProps> = ({
     <div className="relative z-10 flex h-[100dvh] w-full flex-col overflow-hidden bg-transparent">
       <GameTopBar
         title="Light Fingers"
-        subtitle="Drag pad / keys to snatch crystal prisms · Tap corner / Space to Phase Blink right through lasers!"
+        subtitle="Snatch the spotlighted Diamond when the Glass Dome opens · Recoil if locked!"
         soundEnabled={soundEnabled}
         isPaused={isPaused}
         onToggleSound={onToggleSound}
@@ -976,24 +1102,22 @@ export const LightFingersGame: React.FC<ActiveGameProps> = ({
               <Timer className="h-3 w-3 text-violet-300" />
               {timeLeft}s
             </span>
-            {hudPlayers.map((p) => (
-              <div
-                key={p.id}
-                className="flex items-center gap-1.5 rounded-full border bg-[#141824] px-2 py-0.5 font-mono text-xs font-extrabold tabular-nums text-white shadow-xs"
-                style={{ borderColor: p.color }}
-              >
-                <span
-                  className={`player-badge-round p${p.id} flex h-5 w-5 items-center justify-center text-[10px] font-extrabold`}
-                  style={{
-                    color: p.id === 4 ? '#422006' : p.id === 3 ? '#052E16' : '#FFFFFF',
-                  }}
-                >
-                  {p.isAi ? 'AI' : `P${p.id}`}
-                </span>
-                <span>{p.score}</span>
-                {p.diamonds > 0 && <Sparkles className="h-3 w-3 text-pink-300" />}
-              </div>
-            ))}
+            <span
+              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-display text-[11px] font-extrabold ${
+                domeBadge === 'OPEN'
+                  ? 'border-emerald-400 bg-emerald-950 text-emerald-300'
+                  : domeBadge === 'WARNING'
+                    ? 'border-amber-400 bg-amber-950 text-amber-300'
+                    : 'border-sky-400/60 bg-slate-900 text-sky-300'
+              }`}
+            >
+              {domeBadge === 'CLOSED' ? (
+                <ShieldAlert className="h-3 w-3" />
+              ) : (
+                <Sparkles className="h-3 w-3" />
+              )}
+              {domeBadge}
+            </span>
           </div>
         }
       />
@@ -1001,6 +1125,12 @@ export const LightFingersGame: React.FC<ActiveGameProps> = ({
       <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
+          onPointerDown={() => {
+            if (playerCount === 1) {
+              soundEngine.unlockNow();
+              lungeReqRef.current[1] = true;
+            }
+          }}
           className="block h-full w-full"
         />
 
@@ -1014,6 +1144,11 @@ export const LightFingersGame: React.FC<ActiveGameProps> = ({
 
         {playerCount === 1 ? (
           renderRoundCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : playerCount === 2 ? (
+          <>
+            {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
+            {renderRoundCorner(2, 'absolute top-2.5 right-2.5')}
+          </>
         ) : (
           <>
             {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}

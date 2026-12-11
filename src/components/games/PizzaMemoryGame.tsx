@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Flame, Hand, Pizza, Sparkles, Timer } from 'lucide-react';
-import { PLAYER_SLOTS, PlayerCount } from '../../data/games';
+import { PLAYER_SLOTS } from '../../data/games';
 import { soundEngine } from '../../utils/sound';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
 import { GameTopBar } from './GameTopBar';
+import { useGameModeContext } from './modeContext';
 import { ActiveGameProps, MatchResult } from './types';
 
 interface PizzaRecipe {
@@ -20,21 +21,52 @@ const PIZZA_RECIPES: PizzaRecipe[] = [
     name: 'Pepperoni',
     accent: '#EF4444',
     renderSlice: () => (
-      <svg viewBox="0 0 80 80" className="h-full w-full">
+      <svg viewBox="0 0 120 120" className="h-full w-full drop-shadow-[0_6px_10px_rgba(0,0,0,0.55)]">
         <defs>
-          <linearGradient id="pm-crust-1" x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" stopColor="#B45309" />
-            <stop offset="50%" stopColor="#F59E0B" />
-            <stop offset="100%" stopColor="#92400E" />
+          <linearGradient id="pm-crust-pep" x1="0" y1="0" x2="1" y2="0.2">
+            <stop offset="0%" stopColor="#92400E" />
+            <stop offset="48%" stopColor="#F59E0B" />
+            <stop offset="100%" stopColor="#78350F" />
           </linearGradient>
+          <radialGradient id="pm-cheese-pep" cx="46%" cy="42%" r="60%">
+            <stop offset="0%" stopColor="#FEF9C3" />
+            <stop offset="65%" stopColor="#FACC15" />
+            <stop offset="100%" stopColor="#D97706" />
+          </radialGradient>
         </defs>
-        <path d="M12 20Q40 6 68 20L40 72Z" fill="#B91C1C" stroke="#78350F" strokeWidth="2" strokeLinejoin="round" />
-        <path d="M16 22Q40 11 64 22L40 67Z" fill="#FDE047" />
-        <path d="M10 21Q40 7 70 21" stroke="url(#pm-crust-1)" strokeWidth="9" strokeLinecap="round" fill="none" />
-        <circle cx="40" cy="30" r="6" fill="#DC2626" stroke="#FCA5A5" strokeWidth="1.2" />
-        <circle cx="31" cy="41" r="5.5" fill="#DC2626" stroke="#FCA5A5" strokeWidth="1.2" />
-        <circle cx="48" cy="43" r="5.2" fill="#DC2626" stroke="#FCA5A5" strokeWidth="1.2" />
-        <circle cx="40" cy="54" r="4.5" fill="#DC2626" stroke="#FCA5A5" strokeWidth="1.2" />
+        <path
+          d="M16 32 Q60 12 104 32 L60 110 Z"
+          fill="#991B1B"
+          stroke="#090514"
+          strokeWidth="4.2"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M22 35 Q60 18 98 35 Q84 62 60 103 Q36 62 22 35 Z"
+          fill="url(#pm-cheese-pep)"
+          stroke="#B45309"
+          strokeWidth="1.8"
+        />
+        <path
+          d="M12 31 Q60 10 108 31 Q112 22 101 18 Q60 3 19 18 Q8 22 12 31 Z"
+          fill="url(#pm-crust-pep)"
+          stroke="#090514"
+          strokeWidth="3.8"
+          strokeLinejoin="round"
+        />
+        <path d="M26 21 Q44 14 66 15" stroke="#FEF08A" strokeWidth="2.5" strokeLinecap="round" opacity="0.55" fill="none" />
+        {[
+          [59, 44, 10],
+          [44, 59, 9],
+          [72, 60, 8.8],
+          [58, 79, 7.6],
+        ].map(([cx, cy, r], i) => (
+          <g key={i}>
+            <circle cx={cx} cy={cy} r={r} fill="#DC2626" stroke="#090514" strokeWidth="2.4" />
+            <circle cx={cx - r * 0.25} cy={cy - r * 0.25} r={r * 0.34} fill="#FCA5A5" opacity="0.7" />
+            <circle cx={cx + r * 0.28} cy={cy + r * 0.22} r={r * 0.18} fill="#7F1D1D" />
+          </g>
+        ))}
       </svg>
     ),
   },
@@ -43,15 +75,47 @@ const PIZZA_RECIPES: PizzaRecipe[] = [
     name: 'Basil Fresh',
     accent: '#22C55E',
     renderSlice: () => (
-      <svg viewBox="0 0 80 80" className="h-full w-full">
-        <path d="M12 20Q40 6 68 20L40 72Z" fill="#DC2626" stroke="#78350F" strokeWidth="2" strokeLinejoin="round" />
-        <path d="M16 22Q40 11 64 22L40 67Z" fill="#FEF08A" />
-        <path d="M10 21Q40 7 70 21" stroke="#D97706" strokeWidth="9" strokeLinecap="round" fill="none" />
-        <circle cx="34" cy="31" r="6.5" fill="#FFFBEB" stroke="#FDE68A" strokeWidth="1.5" />
-        <circle cx="47" cy="36" r="6" fill="#FFFBEB" stroke="#FDE68A" strokeWidth="1.5" />
-        <circle cx="39" cy="50" r="5.5" fill="#FFFBEB" stroke="#FDE68A" strokeWidth="1.5" />
-        <path d="M38 28Q46 24 44 33Q37 34 38 28Z" fill="#16A34A" stroke="#BBF7D0" strokeWidth="1" />
-        <path d="M29 41Q35 37 35 45Q28 46 29 41Z" fill="#16A34A" stroke="#BBF7D0" strokeWidth="1" />
+      <svg viewBox="0 0 120 120" className="h-full w-full drop-shadow-[0_6px_10px_rgba(0,0,0,0.55)]">
+        <defs>
+          <linearGradient id="pm-crust-bas" x1="0" y1="0" x2="1" y2="0.2">
+            <stop offset="0%" stopColor="#B45309" />
+            <stop offset="50%" stopColor="#FBBF24" />
+            <stop offset="100%" stopColor="#78350F" />
+          </linearGradient>
+          <radialGradient id="pm-cheese-bas" cx="45%" cy="40%" r="62%">
+            <stop offset="0%" stopColor="#FFFBEB" />
+            <stop offset="68%" stopColor="#FEF08A" />
+            <stop offset="100%" stopColor="#EAB308" />
+          </radialGradient>
+        </defs>
+        <path
+          d="M16 32 Q60 12 104 32 L60 110 Z"
+          fill="#DC2626"
+          stroke="#090514"
+          strokeWidth="4.2"
+          strokeLinejoin="round"
+        />
+        <path d="M23 36 Q60 19 97 36 Q82 65 60 102 Q38 65 23 36 Z" fill="url(#pm-cheese-bas)" />
+        <path
+          d="M12 31 Q60 10 108 31 Q112 22 101 18 Q60 3 19 18 Q8 22 12 31 Z"
+          fill="url(#pm-crust-bas)"
+          stroke="#090514"
+          strokeWidth="3.8"
+          strokeLinejoin="round"
+        />
+        {[
+          [47, 45, 9.5],
+          [71, 51, 9],
+          [59, 73, 8.5],
+        ].map(([cx, cy, r], i) => (
+          <g key={i}>
+            <ellipse cx={cx} cy={cy} rx={r} ry={r * 0.85} fill="#FFFDF7" stroke="#090514" strokeWidth="2.2" />
+            <ellipse cx={cx - 2.5} cy={cy - 2} rx={r * 0.38} ry={r * 0.28} fill="#FFFFFF" />
+          </g>
+        ))}
+        <path d="M55 37 Q70 30 67 47 Q52 49 55 37 Z" fill="#16A34A" stroke="#090514" strokeWidth="2.2" />
+        <path d="M58 43 Q63 39 65 36" stroke="#BBF7D0" strokeWidth="1.6" strokeLinecap="round" fill="none" />
+        <path d="M40 60 Q52 54 51 67 Q38 69 40 60 Z" fill="#22C55E" stroke="#090514" strokeWidth="2.2" />
       </svg>
     ),
   },
@@ -60,18 +124,50 @@ const PIZZA_RECIPES: PizzaRecipe[] = [
     name: 'Truffle Shroom',
     accent: '#A78BFA',
     renderSlice: () => (
-      <svg viewBox="0 0 80 80" className="h-full w-full">
-        <path d="M12 20Q40 6 68 20L40 72Z" fill="#B45309" stroke="#78350F" strokeWidth="2" strokeLinejoin="round" />
-        <path d="M16 22Q40 11 64 22L40 67Z" fill="#FDE68A" />
-        <path d="M10 21Q40 7 70 21" stroke="#B45309" strokeWidth="9" strokeLinecap="round" fill="none" />
+      <svg viewBox="0 0 120 120" className="h-full w-full drop-shadow-[0_6px_10px_rgba(0,0,0,0.55)]">
+        <defs>
+          <linearGradient id="pm-crust-shr" x1="0" y1="0" x2="1" y2="0.2">
+            <stop offset="0%" stopColor="#92400E" />
+            <stop offset="50%" stopColor="#F59E0B" />
+            <stop offset="100%" stopColor="#78350F" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M16 32 Q60 12 104 32 L60 110 Z"
+          fill="#B45309"
+          stroke="#090514"
+          strokeWidth="4.2"
+          strokeLinejoin="round"
+        />
+        <path d="M22 35 Q60 18 98 35 Q84 62 60 103 Q36 62 22 35 Z" fill="#FDE68A" />
+        <path
+          d="M12 31 Q60 10 108 31 Q112 22 101 18 Q60 3 19 18 Q8 22 12 31 Z"
+          fill="url(#pm-crust-shr)"
+          stroke="#090514"
+          strokeWidth="3.8"
+          strokeLinejoin="round"
+        />
         {[
-          [32, 31],
-          [48, 33],
-          [40, 48],
-        ].map(([mx, my], idx) => (
-          <g key={idx} transform={`translate(${mx} ${my})`}>
-            <path d="M-7 0C-7 -7 7 -7 7 0Z" fill="#78716C" stroke="#E7E5E4" strokeWidth="1.2" />
-            <rect x="-2.5" y="0" width="5" height="6" rx="1.5" fill="#D6D3D1" />
+          [46, 46, -0.2],
+          [73, 50, 0.25],
+          [59, 75, -0.08],
+        ].map(([mx, my, rot], idx) => (
+          <g key={idx} transform={`translate(${mx} ${my}) rotate(${(rot * 180) / Math.PI})`}>
+            <path
+              d="M-4 -1 Q0 1 4 -1 L5 9 Q0 11 -5 9 Z"
+              fill="#D6D3D1"
+              stroke="#090514"
+              strokeWidth="2"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M-12 0 C-12 -11 12 -11 12 0 Q0 3 -12 0 Z"
+              fill="#78716C"
+              stroke="#090514"
+              strokeWidth="2.2"
+              strokeLinejoin="round"
+            />
+            <path d="M-7 -4 Q0 -8 6 -5" stroke="#E7E5E4" strokeWidth="1.8" strokeLinecap="round" fill="none" />
           </g>
         ))}
       </svg>
@@ -82,15 +178,38 @@ const PIZZA_RECIPES: PizzaRecipe[] = [
     name: 'Supreme',
     accent: '#38BDF8',
     renderSlice: () => (
-      <svg viewBox="0 0 80 80" className="h-full w-full">
-        <path d="M12 20Q40 6 68 20L40 72Z" fill="#B91C1C" stroke="#78350F" strokeWidth="2" strokeLinejoin="round" />
-        <path d="M16 22Q40 11 64 22L40 67Z" fill="#FACC15" />
-        <path d="M10 21Q40 7 70 21" stroke="#D97706" strokeWidth="9" strokeLinecap="round" fill="none" />
-        <circle cx="31" cy="30" r="5" fill="#1E293B" stroke="#94A3B8" strokeWidth="2" />
-        <circle cx="48" cy="36" r="5" fill="#1E293B" stroke="#94A3B8" strokeWidth="2" />
-        <path d="M36 39Q42 35 45 43" stroke="#22C55E" strokeWidth="4" strokeLinecap="round" fill="none" />
-        <path d="M27 39Q32 45 36 52" stroke="#EF4444" strokeWidth="4" strokeLinecap="round" fill="none" />
-        <circle cx="40" cy="54" r="3.8" fill="#78350F" />
+      <svg viewBox="0 0 120 120" className="h-full w-full drop-shadow-[0_6px_10px_rgba(0,0,0,0.55)]">
+        <defs>
+          <linearGradient id="pm-crust-sup" x1="0" y1="0" x2="1" y2="0.2">
+            <stop offset="0%" stopColor="#92400E" />
+            <stop offset="50%" stopColor="#F59E0B" />
+            <stop offset="100%" stopColor="#78350F" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M16 32 Q60 12 104 32 L60 110 Z"
+          fill="#B91C1C"
+          stroke="#090514"
+          strokeWidth="4.2"
+          strokeLinejoin="round"
+        />
+        <path d="M22 35 Q60 18 98 35 Q84 62 60 103 Q36 62 22 35 Z" fill="#FACC15" />
+        <path
+          d="M12 31 Q60 10 108 31 Q112 22 101 18 Q60 3 19 18 Q8 22 12 31 Z"
+          fill="url(#pm-crust-sup)"
+          stroke="#090514"
+          strokeWidth="3.8"
+          strokeLinejoin="round"
+        />
+        <circle cx="45" cy="45" r="7" fill="#1E293B" stroke="#090514" strokeWidth="2.2" />
+        <circle cx="45" cy="45" r="2.7" fill="#FACC15" />
+        <circle cx="74" cy="51" r="7" fill="#1E293B" stroke="#090514" strokeWidth="2.2" />
+        <circle cx="74" cy="51" r="2.7" fill="#FACC15" />
+        <path d="M51 56 Q61 48 67 61" stroke="#090514" strokeWidth="8.5" strokeLinecap="round" fill="none" />
+        <path d="M51 56 Q61 48 67 61" stroke="#22C55E" strokeWidth="4.8" strokeLinecap="round" fill="none" />
+        <path d="M40 60 Q48 68 54 78" stroke="#090514" strokeWidth="8.5" strokeLinecap="round" fill="none" />
+        <path d="M40 60 Q48 68 54 78" stroke="#EF4444" strokeWidth="4.8" strokeLinecap="round" fill="none" />
+        <circle cx="63" cy="80" r="6" fill="#78350F" stroke="#090514" strokeWidth="2" />
       </svg>
     ),
   },
@@ -99,15 +218,34 @@ const PIZZA_RECIPES: PizzaRecipe[] = [
     name: 'Pineapple Gold',
     accent: '#FACC15',
     renderSlice: () => (
-      <svg viewBox="0 0 80 80" className="h-full w-full">
-        <path d="M12 20Q40 6 68 20L40 72Z" fill="#DC2626" stroke="#78350F" strokeWidth="2" strokeLinejoin="round" />
-        <path d="M16 22Q40 11 64 22L40 67Z" fill="#FEF08A" />
-        <path d="M10 21Q40 7 70 21" stroke="#F59E0B" strokeWidth="9" strokeLinecap="round" fill="none" />
-        <polygon points="28,28 36,26 33,35" fill="#F59E0B" stroke="#FFF" strokeWidth="1" />
-        <polygon points="44,30 53,33 46,39" fill="#F59E0B" stroke="#FFF" strokeWidth="1" />
-        <polygon points="36,46 44,47 39,55" fill="#F59E0B" stroke="#FFF" strokeWidth="1" />
-        <rect x="37" y="34" width="9" height="5" rx="2" fill="#FB7185" />
-        <rect x="28" y="38" width="8" height="4.5" rx="2" fill="#FB7185" />
+      <svg viewBox="0 0 120 120" className="h-full w-full drop-shadow-[0_6px_10px_rgba(0,0,0,0.55)]">
+        <defs>
+          <linearGradient id="pm-crust-haw" x1="0" y1="0" x2="1" y2="0.2">
+            <stop offset="0%" stopColor="#92400E" />
+            <stop offset="50%" stopColor="#FBBF24" />
+            <stop offset="100%" stopColor="#78350F" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M16 32 Q60 12 104 32 L60 110 Z"
+          fill="#DC2626"
+          stroke="#090514"
+          strokeWidth="4.2"
+          strokeLinejoin="round"
+        />
+        <path d="M22 35 Q60 18 98 35 Q84 62 60 103 Q36 62 22 35 Z" fill="#FEF08A" />
+        <path
+          d="M12 31 Q60 10 108 31 Q112 22 101 18 Q60 3 19 18 Q8 22 12 31 Z"
+          fill="url(#pm-crust-haw)"
+          stroke="#090514"
+          strokeWidth="3.8"
+          strokeLinejoin="round"
+        />
+        <path d="M39 43 Q48 37 52 49 Q42 52 39 43 Z" fill="#F59E0B" stroke="#090514" strokeWidth="2" />
+        <path d="M67 45 Q77 41 78 53 Q68 55 67 45 Z" fill="#F59E0B" stroke="#090514" strokeWidth="2" />
+        <path d="M54 70 Q63 66 64 78 Q54 81 54 70 Z" fill="#F59E0B" stroke="#090514" strokeWidth="2" />
+        <path d="M52 54 Q62 50 67 57 Q60 63 52 54 Z" fill="#FB7185" stroke="#090514" strokeWidth="2" />
+        <path d="M38 60 Q47 57 50 64 Q42 68 38 60 Z" fill="#FB7185" stroke="#090514" strokeWidth="2" />
       </svg>
     ),
   },
@@ -116,15 +254,34 @@ const PIZZA_RECIPES: PizzaRecipe[] = [
     name: '4-Cheese Melt',
     accent: '#FB923C',
     renderSlice: () => (
-      <svg viewBox="0 0 80 80" className="h-full w-full">
-        <path d="M12 20Q40 6 68 20L40 72Z" fill="#D97706" stroke="#78350F" strokeWidth="2" strokeLinejoin="round" />
-        <path d="M16 22Q40 11 64 22L40 67Z" fill="#FEF9C3" />
-        <path d="M10 21Q40 7 70 21" stroke="#B45309" strokeWidth="9" strokeLinecap="round" fill="none" />
-        <circle cx="33" cy="30" r="6" fill="#F59E0B" stroke="#FFFBEB" strokeWidth="1.2" />
-        <circle cx="48" cy="34" r="5.5" fill="#FFFFFF" stroke="#FDE68A" strokeWidth="1.5" />
-        <circle cx="39" cy="49" r="5.5" fill="#FACC15" stroke="#FFFBEB" strokeWidth="1.2" />
-        <circle cx="40" cy="27" r="2" fill="#15803D" />
-        <circle cx="34" cy="41" r="2" fill="#15803D" />
+      <svg viewBox="0 0 120 120" className="h-full w-full drop-shadow-[0_6px_10px_rgba(0,0,0,0.55)]">
+        <defs>
+          <linearGradient id="pm-crust-chs" x1="0" y1="0" x2="1" y2="0.2">
+            <stop offset="0%" stopColor="#92400E" />
+            <stop offset="50%" stopColor="#F59E0B" />
+            <stop offset="100%" stopColor="#78350F" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M16 32 Q60 12 104 32 L60 110 Z"
+          fill="#D97706"
+          stroke="#090514"
+          strokeWidth="4.2"
+          strokeLinejoin="round"
+        />
+        <path d="M22 35 Q60 18 98 35 Q84 62 60 103 Q36 62 22 35 Z" fill="#FEF9C3" />
+        <path
+          d="M12 31 Q60 10 108 31 Q112 22 101 18 Q60 3 19 18 Q8 22 12 31 Z"
+          fill="url(#pm-crust-chs)"
+          stroke="#090514"
+          strokeWidth="3.8"
+          strokeLinejoin="round"
+        />
+        <ellipse cx="47" cy="46" rx="9" ry="7.5" fill="#F59E0B" stroke="#090514" strokeWidth="2" />
+        <ellipse cx="71" cy="50" rx="8.5" ry="7.5" fill="#FFFFFF" stroke="#090514" strokeWidth="2" />
+        <ellipse cx="59" cy="72" rx="8.5" ry="7" fill="#FACC15" stroke="#090514" strokeWidth="2" />
+        <path d="M57 38 Q62 35 65 40" stroke="#15803D" strokeWidth="3" strokeLinecap="round" fill="none" />
+        <path d="M47 62 Q52 59 54 64" stroke="#15803D" strokeWidth="3" strokeLinecap="round" fill="none" />
       </svg>
     ),
   },
@@ -137,6 +294,7 @@ interface ChefPlayer {
   color: string;
   cursor: number;
   step: number;
+  streak: number;
   score: number;
   finishedOrder: boolean;
 }
@@ -160,6 +318,8 @@ export const PizzaMemoryGame: React.FC<ActiveGameProps> = ({
   onSurpriseNextGame,
   onMatchComplete,
 }) => {
+  const { selectedMode } = useGameModeContext();
+
   const makePlayers = useCallback((): ChefPlayer[] => {
     const total = playerCount === 1 ? 2 : playerCount;
     return Array.from({ length: total }, (_, idx) => {
@@ -168,11 +328,12 @@ export const PizzaMemoryGame: React.FC<ActiveGameProps> = ({
       const isAi = playerCount === 1 && id === 2;
       return {
         id,
-        name: isAi ? 'Chef AI' : slot.label,
+        name: isAi ? 'Chef AI' : `${slot.label} ${slot.colorName}`,
         isAi,
         color: slot.hex,
         cursor: idx % PIZZA_RECIPES.length,
         step: 0,
+        streak: 0,
         score: 0,
         finishedOrder: false,
       };
@@ -184,6 +345,7 @@ export const PizzaMemoryGame: React.FC<ActiveGameProps> = ({
   const [order, setOrder] = useState<PizzaRecipe[]>(() => makeOrder(1));
   const [phase, setPhase] = useState<'memorize' | 'serve' | 'round_end'>('memorize');
   const [banner, setBanner] = useState<string>('Memorize the customer pizza order!');
+  const [flashCard, setFlashCard] = useState<{ idx: number; ok: boolean } | null>(null);
   const [isPaused, setIsPaused] = useState<boolean>(false);
   const [result, setResult] = useState<MatchResult | null>(null);
 
@@ -212,60 +374,90 @@ export const PizzaMemoryGame: React.FC<ActiveGameProps> = ({
       endedRef.current = true;
       clearAllTimers();
       soundEngine.playVictory();
-      const sorted = [...finalPlayers].sort((a, b) => b.score - a.score);
-      const topScore = sorted[0]?.score ?? 0;
 
-      const entries = finalPlayers.map((p) => ({
-        slotId: p.id,
-        name: p.name,
-        isAi: p.isAi,
-        colorHex: p.color,
-        scoreLabel: `${p.score} pts`,
-        numericScore: p.score,
-        isWinner: p.score === topScore,
-      }));
-      const winners = entries.filter((e) => e.isWinner);
-      const finalResult: MatchResult = {
-        headline:
+      let headline = '';
+      let winningHumanIds: Array<1 | 2 | 3 | 4> = [];
+      let isWinnerFn = (_p: ChefPlayer) => false;
+
+      if (selectedMode === '2v2') {
+        const teamA = finalPlayers
+          .filter((p) => p.id === 1 || p.id === 3)
+          .reduce((s, p) => s + p.score, 0);
+        const teamB = finalPlayers
+          .filter((p) => p.id === 2 || p.id === 4)
+          .reduce((s, p) => s + p.score, 0);
+        if (teamA > teamB) {
+          headline = `Team A (P1+P3) Wins ${teamA}-${teamB}!`;
+          winningHumanIds = [1, 3];
+          isWinnerFn = (p) => p.id === 1 || p.id === 3;
+        } else if (teamB > teamA) {
+          headline = `Team B (P2+P4) Wins ${teamB}-${teamA}!`;
+          winningHumanIds = [2, 4];
+          isWinnerFn = (p) => p.id === 2 || p.id === 4;
+        } else {
+          headline = `2v2 Pizzeria Tie (${teamA}-${teamB})!`;
+          winningHumanIds = [1, 2, 3, 4];
+          isWinnerFn = () => true;
+        }
+      } else {
+        const topScore = Math.max(...finalPlayers.map((p) => p.score));
+        const winners = finalPlayers.filter((p) => p.score === topScore);
+        headline =
           winners.length > 1
             ? 'Master Pizza Chefs Tied!'
-            : `${winners[0]?.name ?? 'Player 1'} Runs the Pizzeria!`,
-        subline: `Completed ${TOTAL_ORDERS} sizzling pizza orders`,
-        winningHumanIds: winners.filter((w) => !w.isAi).map((w) => w.slotId),
-        entries,
+            : `${winners[0]?.name ?? 'Player 1'} Runs the Pizzeria!`;
+        winningHumanIds = winners.filter((w) => !w.isAi).map((w) => w.id);
+        isWinnerFn = (p) => p.score === topScore;
+      }
+
+      const finalResult: MatchResult = {
+        headline,
+        subline: `Completed ${TOTAL_ORDERS} sizzling wood-fired orders.`,
+        winningHumanIds,
+        entries: finalPlayers.map((p) => ({
+          slotId: p.id,
+          name: p.name,
+          isAi: p.isAi,
+          colorHex: p.color,
+          scoreLabel: `${p.score} PTS`,
+          numericScore: p.score,
+          isWinner: isWinnerFn(p),
+        })),
       };
       setResult(finalResult);
       onMatchComplete(finalResult);
     },
-    [onMatchComplete]
+    [onMatchComplete, selectedMode]
   );
 
-  const startRound = useCallback(
-    (nextRound: number, carryPlayers?: ChefPlayer[]) => {
-      clearAllTimers();
-      const nextOrder = makeOrder(nextRound);
-      setRound(nextRound);
-      setOrder(nextOrder);
-      setPhase('memorize');
-      setBanner(`Order #${nextRound}/${TOTAL_ORDERS} — Watch closely!`);
-      setPlayers((prev) =>
-        (carryPlayers ?? prev).map((p) => ({
-          ...p,
-          step: 0,
-          finishedOrder: false,
-        }))
-      );
-      soundEngine.playPizzaOrder();
+  const startRound = useCallback((nextRound: number, carryPlayers?: ChefPlayer[]) => {
+    clearAllTimers();
+    const nextOrder = makeOrder(nextRound);
+    setRound(nextRound);
+    setOrder(nextOrder);
+    setPhase('memorize');
+    setFlashCard(null);
+    setBanner(`Order #${nextRound}/${TOTAL_ORDERS} — Memorize the slices!`);
+    setPlayers((prev) =>
+      (carryPlayers ?? prev).map((p) => ({
+        ...p,
+        step: 0,
+        finishedOrder: false,
+      }))
+    );
+    soundEngine.playPizzaOrder();
+  }, []);
 
-      const t1 = window.setTimeout(() => {
-        if (endedRef.current || pausedRef.current) return;
-        setPhase('serve');
-        setBanner('Tickets flipped! Serve the exact slices in order!');
-      }, 2400);
-      timersRef.current.push(t1);
-    },
-    []
-  );
+  // Pause-safe Memorize -> Serve transition
+  useEffect(() => {
+    if (phase !== 'memorize' || isPaused || result || endedRef.current) return;
+    const tid = window.setTimeout(() => {
+      if (endedRef.current || pausedRef.current) return;
+      setPhase('serve');
+      setBanner('Tickets flipped! Serve the exact slices in order!');
+    }, 2250);
+    return () => window.clearTimeout(tid);
+  }, [isPaused, phase, result, round]);
 
   const handleServeSlice = useCallback(
     (slotId: 1 | 2 | 3 | 4, recipeIndex: number) => {
@@ -283,13 +475,19 @@ export const PizzaMemoryGame: React.FC<ActiveGameProps> = ({
         const firstDone = done && !playersRef.current.some((p) => p.finishedOrder);
 
         soundEngine.playPizzaSlice(done);
-        const ptsDelta = done ? (firstDone ? 4 : 2) : 1;
+        const nextStreak = chef.streak + 1;
+        const streakBonus = nextStreak >= 4 ? 2 : nextStreak >= 2 ? 1 : 0;
+        const ptsDelta = (done ? (firstDone ? 4 : 2) : 1) + (done ? streakBonus : 0);
+
+        setFlashCard({ idx: recipeIndex, ok: true });
+        window.setTimeout(() => setFlashCard(null), 240);
 
         const updated = playersRef.current.map((p) =>
           p.id === slotId
             ? {
                 ...p,
                 step: nextStep,
+                streak: nextStreak,
                 score: p.score + ptsDelta,
                 finishedOrder: done,
               }
@@ -299,23 +497,27 @@ export const PizzaMemoryGame: React.FC<ActiveGameProps> = ({
 
         if (firstDone) {
           setPhase('round_end');
-          setBanner(`${chef.name} served Order #${roundRef.current} first! (+4 pts)`);
+          setBanner(
+            `${chef.name} served Order #${roundRef.current} (+${ptsDelta}${streakBonus > 0 ? ' · Streak!' : ''})`
+          );
           const tid = window.setTimeout(() => {
             if (roundRef.current >= TOTAL_ORDERS) {
               finishMatch(updated);
             } else {
               startRound(roundRef.current + 1, updated);
             }
-          }, 1250);
+          }, 1150);
           timersRef.current.push(tid);
         }
       } else {
         soundEngine.playBuzzWrong();
+        setFlashCard({ idx: recipeIndex, ok: false });
+        window.setTimeout(() => setFlashCard(null), 280);
         const updated = playersRef.current.map((p) =>
-          p.id === slotId ? { ...p, step: 0 } : p
+          p.id === slotId ? { ...p, step: 0, streak: 0 } : p
         );
         setPlayers(updated);
-        setBanner(`${chef.name} served the wrong topping! Back to slice 1!`);
+        setBanner(`${chef.name} picked ${chosen.name} — back to slice #1!`);
       }
     },
     [finishMatch, startRound]
@@ -338,6 +540,7 @@ export const PizzaMemoryGame: React.FC<ActiveGameProps> = ({
   // Smart AI Sous-Chef in 1P mode
   useEffect(() => {
     if (playerCount !== 1 || phase !== 'serve' || isPaused || result) return;
+    const intervalMs = round >= 5 ? 950 : 1120;
     const tid = window.setInterval(() => {
       if (endedRef.current || pausedRef.current || phaseRef.current !== 'serve') return;
       const ai = playersRef.current.find((p) => p.isAi);
@@ -346,9 +549,9 @@ export const PizzaMemoryGame: React.FC<ActiveGameProps> = ({
       if (!expected) return;
       const idx = PIZZA_RECIPES.findIndex((r) => r.id === expected.id);
       if (idx >= 0) handleServeSlice(2, idx);
-    }, 1050);
+    }, intervalMs);
     return () => window.clearInterval(tid);
-  }, [handleServeSlice, isPaused, phase, playerCount, result]);
+  }, [handleServeSlice, isPaused, phase, playerCount, result, round]);
 
   const handleRestart = useCallback(() => {
     clearAllTimers();
@@ -368,7 +571,7 @@ export const PizzaMemoryGame: React.FC<ActiveGameProps> = ({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' || e.key.toLowerCase() === 'p') {
         setIsPaused((prev) => !prev);
         return;
       }
@@ -473,9 +676,12 @@ export const PizzaMemoryGame: React.FC<ActiveGameProps> = ({
           <Pizza className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-1 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5">
+        <span className="mt-0.5 font-mono text-xs font-extrabold tabular-nums">
+          {chef.score} PTS
+        </span>
+        <span className="mt-0.5 text-[10px] sm:text-[11px] font-bold opacity-95 inline-flex items-center gap-0.5">
           <Hand className="h-3 w-3" aria-hidden="true" />
-          Serve {chef.step}/{order.length}
+          {`${chef.step}/${order.length}`}
         </span>
       </button>
     );
@@ -485,7 +691,11 @@ export const PizzaMemoryGame: React.FC<ActiveGameProps> = ({
     <div className="relative z-10 flex h-[100dvh] w-full flex-col overflow-hidden bg-transparent">
       <GameTopBar
         title="Pizza Memory"
-        subtitle="Memorize the customer ticket, then serve the exact slices in order!"
+        subtitle={
+          selectedMode === '2v2' && playerCount === 4
+            ? '2v2 Chefs (P1+P3 vs P2+P4) · Memorize & serve slices in order!'
+            : 'Memorize the sizzling order ticket & serve exact slices fast!'
+        }
         soundEnabled={soundEnabled}
         isPaused={isPaused}
         onToggleSound={onToggleSound}
@@ -513,24 +723,29 @@ export const PizzaMemoryGame: React.FC<ActiveGameProps> = ({
                   {p.isAi ? 'AI' : `P${p.id}`}
                 </span>
                 <span>{p.score}</span>
+                {p.streak >= 2 && <Flame className="h-3 w-3 text-amber-300" />}
               </div>
             ))}
           </div>
         }
       />
 
-      {/* Full-Viewport Warm Terracotta & Brick Oven Pizzeria Countertop */}
+      {/* Full-Viewport Wood-Fired Pizzeria Countertop */}
       <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <div
-          className="relative flex h-full w-full flex-col items-center justify-between px-4 sm:px-28 pt-3 pb-28 sm:py-5"
+          className={`relative flex h-full w-full flex-col items-center justify-evenly gap-2 overflow-hidden ${
+            playerCount === 1
+              ? 'px-3 pt-2.5 pb-[132px] sm:px-8 sm:pt-3 sm:pb-[136px]'
+              : 'px-3 pt-[122px] pb-[124px] sm:px-[140px] sm:pt-4 sm:pb-4'
+          }`}
           style={{
             background:
-              'radial-gradient(circle at 50% 35%, #5C2810 0%, #381607 65%, #1E0B03 100%)',
+              'radial-gradient(circle at 50% 35%, #6B2E12 0%, #3F1908 62%, #1D0A03 100%)',
           }}
         >
           {/* Customer Order Ticket Strip */}
-          <div className="flex w-full flex-col items-center gap-2">
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/40 bg-black/40 px-3.5 py-1 font-display text-xs sm:text-sm font-extrabold text-amber-200">
+          <div className="flex w-full max-w-4xl flex-col items-center gap-1.5 shrink-0">
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/45 bg-black/45 px-3.5 py-1 font-display text-xs sm:text-sm font-extrabold text-amber-200 shadow">
               {phase === 'memorize' ? (
                 <Flame className="h-3.5 w-3.5 text-orange-400 animate-pulse" />
               ) : (
@@ -539,32 +754,32 @@ export const PizzaMemoryGame: React.FC<ActiveGameProps> = ({
               <span>{banner}</span>
             </div>
 
-            <div className="flex flex-wrap items-center justify-center gap-2.5 rounded-2xl border-2 border-amber-200/50 bg-[#FAF5EC] px-4 py-2.5 shadow-lg">
+            <div className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-3.5 rounded-[26px] border-3 border-[#451A03] bg-gradient-to-b from-[#FFFDF7] to-[#F3E5CE] px-4 py-2 sm:px-6 sm:py-2.5 shadow-[0_12px_28px_rgba(0,0,0,0.65)]">
               {order.map((recipe, idx) => {
                 const p1Done = (players[0]?.step ?? 0) > idx;
                 const revealed = phase === 'memorize' || phase === 'round_end' || p1Done;
                 return (
                   <div
                     key={`${round}-${idx}`}
-                    className={`relative flex h-14 w-14 sm:h-16 sm:w-16 flex-col items-center justify-center rounded-xl border-2 transition-all ${
+                    className={`relative flex h-14 w-14 sm:h-20 sm:w-20 flex-col items-center justify-center rounded-2xl border-2 transition-all duration-200 ${
                       revealed
-                        ? 'border-amber-600/50 bg-[#1E140E]'
-                        : 'border-stone-400/50 bg-stone-800'
+                        ? 'border-amber-700/70 bg-gradient-to-b from-[#2A190E] to-[#160B05] scale-100'
+                        : 'border-stone-500/70 bg-gradient-to-b from-stone-700 to-stone-900 scale-95'
                     }`}
                   >
                     {revealed ? (
-                      recipe.renderSlice()
+                      <div className="h-12 w-12 sm:h-16 sm:w-16 p-0.5">{recipe.renderSlice()}</div>
                     ) : (
-                      <span className="font-display text-lg font-extrabold text-amber-300">
+                      <span className="font-display text-xl sm:text-2xl font-extrabold text-amber-300">
                         ?
                       </span>
                     )}
-                    <span className="absolute -top-1.5 -left-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-amber-400 font-mono text-[10px] font-extrabold text-slate-950 shadow">
+                    <span className="absolute -top-2 -left-2 flex h-5 w-5 items-center justify-center rounded-full border border-[#090514] bg-amber-400 font-mono text-[10px] font-extrabold text-slate-950 shadow">
                       {idx + 1}
                     </span>
                     {p1Done && (
-                      <span className="absolute -bottom-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-emerald-500 text-white">
-                        <Check className="h-2.5 w-2.5" />
+                      <span className="absolute -bottom-1.5 -right-1.5 flex h-5 w-5 items-center justify-center rounded-full border border-[#090514] bg-emerald-500 text-white shadow">
+                        <Check className="h-3 w-3" />
                       </span>
                     )}
                   </div>
@@ -573,10 +788,11 @@ export const PizzaMemoryGame: React.FC<ActiveGameProps> = ({
             </div>
           </div>
 
-          {/* 6 Specialty Pizza Slice Trays */}
-          <div className="grid w-full max-w-2xl grid-cols-3 gap-2.5 sm:gap-4 my-auto">
+          {/* 6 Specialty Artisan Pizza Slice Trays */}
+          <div className="grid w-full max-w-4xl flex-1 min-h-0 max-h-[380px] sm:max-h-[410px] grid-cols-3 grid-rows-2 gap-2.5 sm:gap-4">
             {PIZZA_RECIPES.map((recipe, idx) => {
               const cursoredBy = players.filter((p) => !p.isAi && p.cursor === idx);
+              const isFlashed = flashCard?.idx === idx;
               return (
                 <button
                   key={recipe.id}
@@ -587,36 +803,46 @@ export const PizzaMemoryGame: React.FC<ActiveGameProps> = ({
                     handleServeSlice(1, idx);
                   }}
                   style={{
-                    borderColor:
-                      cursoredBy.length > 0 ? cursoredBy[0].color : 'rgba(253,224,71,0.35)',
-                    boxShadow:
-                      cursoredBy.length > 0
-                        ? `0 0 22px ${cursoredBy[0].color}`
-                        : '0 8px 18px rgba(0,0,0,0.45)',
+                    borderColor: isFlashed
+                      ? flashCard.ok
+                        ? '#4ADE80'
+                        : '#FB7185'
+                      : cursoredBy.length > 0
+                        ? cursoredBy[0].color
+                        : 'rgba(253,224,71,0.45)',
+                    boxShadow: isFlashed
+                      ? flashCard.ok
+                        ? '0 0 28px rgba(74, 222, 128, 0.8)'
+                        : '0 0 28px rgba(251, 113, 133, 0.8)'
+                      : cursoredBy.length > 0
+                        ? `0 0 24px ${cursoredBy[0].color}`
+                        : '0 10px 22px rgba(0,0,0,0.5)',
                   }}
-                  className={`group relative flex flex-col items-center justify-center rounded-2xl border-2 bg-[#1F120A]/90 p-2 sm:p-3 transition-all ${
+                  className={`group relative flex h-full w-full flex-col items-center justify-center rounded-[26px] border-3 bg-gradient-to-b from-[#2A170D]/95 to-[#160B05]/95 p-2 sm:p-3 transition-all ${
                     phase === 'serve'
                       ? 'hover:-translate-y-1 active:scale-95 cursor-pointer'
-                      : 'opacity-70 cursor-default'
+                      : 'opacity-80 cursor-default'
                   }`}
                 >
-                  <div className="h-16 w-16 sm:h-24 sm:w-24">{recipe.renderSlice()}</div>
-                  <div className="mt-1 flex items-center gap-1">
-                    <span className="rounded bg-amber-400 px-1.5 py-0.2 font-mono text-[10px] font-extrabold text-slate-950">
+                  <div className="h-20 w-20 sm:h-28 sm:w-28 lg:h-32 lg:w-32 shrink-0">
+                    {recipe.renderSlice()}
+                  </div>
+                  <div className="mt-1 flex items-center gap-1.5 max-w-full">
+                    <span className="rounded-md border border-[#090514] bg-amber-400 px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-slate-950">
                       #{idx + 1}
                     </span>
-                    <span className="font-display text-[11px] sm:text-xs font-extrabold text-amber-50 truncate">
+                    <span className="font-display text-xs sm:text-sm font-extrabold text-amber-50 truncate">
                       {recipe.name}
                     </span>
                   </div>
 
                   {cursoredBy.length > 0 && (
-                    <div className="pointer-events-none absolute -top-2 right-1.5 flex gap-1">
+                    <div className="pointer-events-none absolute -top-2 right-2 flex gap-1">
                       {cursoredBy.map((c) => (
                         <span
                           key={c.id}
                           style={{ backgroundColor: c.color }}
-                          className="rounded-full border border-white px-1.5 text-[9px] font-extrabold text-white shadow"
+                          className="rounded-full border border-[#090514] px-2 py-0.5 text-[10px] font-extrabold text-white shadow"
                         >
                           P{c.id}
                         </span>
@@ -627,14 +853,15 @@ export const PizzaMemoryGame: React.FC<ActiveGameProps> = ({
               );
             })}
           </div>
-
-          <div className="text-center text-[11px] font-semibold text-amber-200/80">
-            1P: Tap slices or keys 1–6 · 2–4P: Drag corner pad to aim, tap to serve!
-          </div>
         </div>
 
         {playerCount === 1 ? (
-          renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')
+          renderRoundCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : playerCount === 2 ? (
+          <>
+            {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
+            {renderRoundCorner(2, 'absolute top-2.5 right-2.5')}
+          </>
         ) : (
           <>
             {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}

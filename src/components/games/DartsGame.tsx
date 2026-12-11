@@ -215,6 +215,7 @@ export const DartsGame: React.FC<ActiveGameProps> = ({
     let hudSyncTimer = 0;
     let finished = false;
     let rafId = 0;
+    let countdownClearTimer: number | null = null;
     let lastTime = performance.now();
 
     const syncHud = () => setHudPlayers(players.map((p) => ({ ...p, rackScores: [...p.rackScores] })));
@@ -222,6 +223,7 @@ export const DartsGame: React.FC<ActiveGameProps> = ({
     soundEngine.playCountdownTick(false);
 
     const spawnBurst = (x: number, y: number, color: string, count = 14) => {
+      if (particles.length > 90) particles.splice(0, particles.length - 90);
       for (let i = 0; i < count; i++) {
         const a = Math.random() * Math.PI * 2;
         const spd = 45 + Math.random() * 175;
@@ -494,9 +496,15 @@ export const DartsGame: React.FC<ActiveGameProps> = ({
       ctx.roundRect(-3.6, -26, 7.2, 16, 2.8);
       ctx.fill();
 
-      // Player-colored shaft
-      ctx.fillStyle = color;
-      ctx.fillRect(-2, -40, 4, 15);
+      // Player-colored sculpted shaft
+      const shaftGrad = ctx.createLinearGradient(-2.2, -40, 2.2, -25);
+      shaftGrad.addColorStop(0, '#FFFFFF');
+      shaftGrad.addColorStop(0.5, color);
+      shaftGrad.addColorStop(1, '#0F172A');
+      ctx.fillStyle = shaftGrad;
+      ctx.beginPath();
+      ctx.roundRect(-2.1, -40, 4.2, 15, 1.8);
+      ctx.fill();
 
       // Sculpted quad flights with white highlight edge
       ctx.fillStyle = color;
@@ -514,8 +522,10 @@ export const DartsGame: React.FC<ActiveGameProps> = ({
       ctx.stroke();
 
       // Center spine fin
-      ctx.fillStyle = 'rgba(255,255,255,0.65)';
-      ctx.fillRect(-1.2, -57, 2.4, 21);
+      ctx.fillStyle = 'rgba(255,255,255,0.68)';
+      ctx.beginPath();
+      ctx.roundRect(-1.2, -57, 2.4, 21, 1.2);
+      ctx.fill();
 
       ctx.restore();
     };
@@ -642,7 +652,8 @@ export const DartsGame: React.FC<ActiveGameProps> = ({
         if (countdownTimer <= 0) {
           setCountdownText('THROW!');
           soundEngine.playCountdownTick(true);
-          window.setTimeout(() => setCountdownText(''), 520);
+          if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
+          countdownClearTimer = window.setTimeout(() => setCountdownText(''), 520);
         }
       } else if (!finished) {
         remaining = Math.max(0, remaining - dt);
@@ -787,6 +798,7 @@ export const DartsGame: React.FC<ActiveGameProps> = ({
                 hit.tier === 'bull' ? 24 : hit.tier === 'triple' ? 18 : 10
               );
 
+              if (callouts.length >= 16) callouts.shift();
               callouts.push({
                 x: f.targetX,
                 y: f.targetY - 22,
@@ -900,7 +912,10 @@ export const DartsGame: React.FC<ActiveGameProps> = ({
     };
 
     rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
+    return () => {
+      cancelAnimationFrame(rafId);
+      if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
+    };
   }, [matchSeed, onMatchComplete, playerCount, selectedMode]);
 
   useEffect(() => {
@@ -987,7 +1002,7 @@ export const DartsGame: React.FC<ActiveGameProps> = ({
         </div>
         <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-1">
           <Hand className="h-3 w-3" aria-hidden="true" />
-          Throw!
+          {`${hud.score} pts`}
         </span>
       </button>
     );
@@ -1054,6 +1069,11 @@ export const DartsGame: React.FC<ActiveGameProps> = ({
 
         {playerCount === 1 ? (
           renderRoundCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : playerCount === 2 ? (
+          <>
+            {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
+            {renderRoundCorner(2, 'absolute top-2.5 right-2.5')}
+          </>
         ) : (
           <>
             {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}

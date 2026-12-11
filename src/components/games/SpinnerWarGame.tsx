@@ -30,6 +30,8 @@ interface SpinnerEntity {
   eliminatedAt: number;
   trail: Array<{ x: number; y: number; r: number }>;
   knockouts: number;
+  lastHitBy: 1 | 2 | 3 | 4 | null;
+  lastHitTimer: number;
 }
 
 interface PowerCore {
@@ -77,7 +79,7 @@ export const SpinnerWarGame: React.FC<ActiveGameProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [matchSeed, setMatchSeed] = useState(0);
   const [countdownText, setCountdownText] = useState<string>('3');
-  const [aliveStatus, setAliveStatus] = useState<Array<{ id: 1 | 2 | 3 | 4; alive: boolean; isAi: boolean }>>([]);
+  const [aliveStatus, setAliveStatus] = useState<Array<{ id: 1 | 2 | 3 | 4; alive: boolean; isAi: boolean; knockouts: number }>>([]);
   const [result, setResult] = useState<MatchResult | null>(null);
   const [isPaused, setIsPaused] = useState(false);
   const [pressedPads, setPressedPads] = useState<Record<number, boolean>>({});
@@ -125,7 +127,7 @@ export const SpinnerWarGame: React.FC<ActiveGameProps> = ({
     const totalParticipants = playerCount === 1 ? 4 : playerCount;
     const startOffsets: Array<{ angle: number }> = [
       { angle: Math.PI * 0.75 },
-      { angle: Math.PI * 0.25 },
+      { angle: playerCount === 2 ? -Math.PI * 0.25 : Math.PI * 0.25 },
       { angle: -Math.PI * 0.75 },
       { angle: -Math.PI * 0.25 },
     ];
@@ -158,10 +160,12 @@ export const SpinnerWarGame: React.FC<ActiveGameProps> = ({
         eliminatedAt: 0,
         trail: [],
         knockouts: 0,
+        lastHitBy: null,
+        lastHitTimer: 0,
       });
     }
 
-    setAliveStatus(spinners.map((s) => ({ id: s.id, alive: true, isAi: s.isAi })));
+    setAliveStatus(spinners.map((s) => ({ id: s.id, alive: true, isAi: s.isAi, knockouts: 0 })));
 
     const sparks: SparkParticle[] = [];
     const rings: ShockwaveRing[] = [];
@@ -174,6 +178,7 @@ export const SpinnerWarGame: React.FC<ActiveGameProps> = ({
     let shakePower = 0;
     let finished = false;
     let rafId = 0;
+    let countdownClearTimer: number | null = null;
     let lastTime = performance.now();
 
     soundEngine.playCountdownTick(false);
@@ -185,6 +190,7 @@ export const SpinnerWarGame: React.FC<ActiveGameProps> = ({
 
     const spawnSparks = (x: number, y: number, color: string, count: number, speed = 280) => {
       for (let i = 0; i < count; i++) {
+        if (sparks.length >= 85) sparks.shift();
         const ang = Math.random() * Math.PI * 2;
         const spd = (0.35 + Math.random() * 0.85) * speed;
         sparks.push({
@@ -209,6 +215,7 @@ export const SpinnerWarGame: React.FC<ActiveGameProps> = ({
       s.charge = 0;
       s.isCharging = false;
       const rad = getRadius(s);
+      if (rings.length >= 16) rings.shift();
       rings.push({
         x: s.x,
         y: s.y,
@@ -461,7 +468,7 @@ export const SpinnerWarGame: React.FC<ActiveGameProps> = ({
     };
 
     const tick = (now: number) => {
-      const dt = Math.min(0.035, (now - lastTime) / 1000);
+      const dt = Math.min(0.032, (now - lastTime) / 1000);
       lastTime = now;
 
       if (isPausedRef.current) {
@@ -480,7 +487,7 @@ export const SpinnerWarGame: React.FC<ActiveGameProps> = ({
         if (countdownTimer <= 0) {
           setCountdownText('SPIN!');
           soundEngine.playCountdownTick(true);
-          window.setTimeout(() => setCountdownText(''), 550);
+          countdownClearTimer = window.setTimeout(() => setCountdownText(''), 550);
         }
       } else if (!finished) {
         elapsed += dt;
@@ -519,6 +526,8 @@ export const SpinnerWarGame: React.FC<ActiveGameProps> = ({
           s.giantTimer = Math.max(0, s.giantTimer - dt);
           s.spinAngle += dt * ((s.turboTimer > 0 ? 17 : 11) + Math.hypot(s.vx, s.vy) * 0.03);
           s.dashCooldown = Math.max(0, s.dashCooldown - dt);
+          s.lastHitTimer = Math.max(0, s.lastHitTimer - dt);
+          if (s.lastHitTimer <= 0) s.lastHitBy = null;
 
           const speedBoost = s.turboTimer > 0 ? 1.38 : 1;
 
@@ -534,9 +543,8 @@ export const SpinnerWarGame: React.FC<ActiveGameProps> = ({
                   ? Math.atan2(CENTER - s.y, CENTER - s.x)
                   : desiredAngle;
 
-              let diff = targetAngle - s.aimAngle;
-              while (diff > Math.PI) diff -= Math.PI * 2;
-              while (diff < -Math.PI) diff += Math.PI * 2;
+              const rawDiff = targetAngle - s.aimAngle;
+              const diff = Math.atan2(Math.sin(rawDiff), Math.cos(rawDiff));
               s.aimAngle += Math.sign(diff) * Math.min(Math.abs(diff), dt * 4.4);
 
               s.vx += Math.cos(s.aimAngle) * 195 * speedBoost * dt;
@@ -615,7 +623,12 @@ export const SpinnerWarGame: React.FC<ActiveGameProps> = ({
           if (distFromCenter > arenaRadius + 6) {
             s.alive = false;
             s.eliminatedAt = elapsed;
+            if (s.lastHitBy) {
+              const attacker = spinners.find((k) => k.id === s.lastHitBy);
+              if (attacker) attacker.knockouts += 1;
+            }
             shakePower = 14;
+            if (rings.length >= 16) rings.shift();
             rings.push({
               x: s.x,
               y: s.y,
@@ -626,7 +639,7 @@ export const SpinnerWarGame: React.FC<ActiveGameProps> = ({
             });
             spawnSparks(s.x, s.y, s.color, 26, 360);
             soundEngine.playEliminate();
-            setAliveStatus(spinners.map((item) => ({ id: item.id, alive: item.alive, isAi: item.isAi })));
+            setAliveStatus(spinners.map((item) => ({ id: item.id, alive: item.alive, isAi: item.isAi, knockouts: item.knockouts })));
           }
         }
 
@@ -670,9 +683,15 @@ export const SpinnerWarGame: React.FC<ActiveGameProps> = ({
                 b.vx += nx * pop * (ma / mb);
                 b.vy += ny * pop * (ma / mb);
 
+                a.lastHitBy = b.id;
+                a.lastHitTimer = 3.0;
+                b.lastHitBy = a.id;
+                b.lastHitTimer = 3.0;
+
                 const impactX = (a.x + b.x) * 0.5;
                 const impactY = (a.y + b.y) * 0.5;
                 shakePower = Math.max(shakePower, ma > 1 || mb > 1 ? 13 : 9);
+                if (rings.length >= 16) rings.shift();
                 rings.push({
                   x: impactX,
                   y: impactY,
@@ -844,7 +863,10 @@ export const SpinnerWarGame: React.FC<ActiveGameProps> = ({
     };
 
     rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
+    return () => {
+      cancelAnimationFrame(rafId);
+      if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
+    };
   }, [matchSeed, playerCount, onMatchComplete]);
 
   useEffect(() => {
@@ -927,8 +949,11 @@ export const SpinnerWarGame: React.FC<ActiveGameProps> = ({
           <Flame className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-1 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-1">
-          <Hand className="h-3.5 w-3.5" aria-hidden="true" />
+        <span className="mt-0.5 font-mono text-[11px] font-extrabold tabular-nums opacity-95">
+          {status.knockouts} KO
+        </span>
+        <span className="text-[10px] sm:text-[11px] font-bold opacity-90 inline-flex items-center gap-1">
+          <Hand className="h-3 w-3" aria-hidden="true" />
           Dash
         </span>
       </button>
@@ -984,6 +1009,11 @@ export const SpinnerWarGame: React.FC<ActiveGameProps> = ({
 
         {playerCount === 1 ? (
           renderCornerButton(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : playerCount === 2 ? (
+          <>
+            {renderCornerButton(1, 'absolute bottom-2.5 left-2.5')}
+            {renderCornerButton(2, 'absolute top-2.5 right-2.5')}
+          </>
         ) : (
           <>
             {renderCornerButton(1, 'absolute bottom-2.5 left-2.5')}

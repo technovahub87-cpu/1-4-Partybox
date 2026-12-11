@@ -1,5 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Eye, Hand, Search, Sparkles, Timer } from 'lucide-react';
+import { Camera, Eye, Hand, Search, Sparkles, Timer } from 'lucide-react';
+import starPilotImg from '../../assets/images/person_star_pilot_1796989171258.jpg';
+import masterChefImg from '../../assets/images/person_master_chef_1796989170776.jpg';
+import noirDetectiveImg from '../../assets/images/person_noir_detective_1796989172957.jpg';
+import synthDjImg from '../../assets/images/person_synth_dj_1796989173324.jpg';
+import inventorImg from '../../assets/images/person_steampunk_inventor_1796989174923.jpg';
+import monarchImg from '../../assets/images/person_royal_monarch_1796989174351.jpg';
 import { PLAYER_SLOTS } from '../../data/games';
 import { soundEngine } from '../../utils/sound';
 import { GamePauseOverlay } from './GamePauseOverlay';
@@ -15,305 +21,117 @@ interface PersonaDef {
   clues: [string, string, string];
   bgGradient: string;
   accent: string;
-  skin: string;
-  hair: string;
-  outfit: string;
-  accessory: 'visor' | 'chef' | 'fedora' | 'headphones' | 'goggles' | 'ranger' | 'crown' | 'ninja';
+  imageSrc: string;
 }
 
 const PERSONAS: PersonaDef[] = [
   {
     id: 'nova',
     name: 'Capt. Nova',
-    role: 'Star Pilot',
+    role: 'Starhawk Pilot',
     clues: [
-      'Wears a gold-tinted astronaut visor',
-      'Dressed in a silver starflight suit',
-      'Commands orbital starships beyond Mars',
+      'Cobalt flight jacket with cyan trim',
+      'Dark tinted visor on forehead',
+      'Starhawk deep-space squadron leader',
     ],
-    bgGradient: 'linear-gradient(145deg, #1E1B4B 0%, #312E81 100%)',
+    bgGradient: 'linear-gradient(145deg, #0F172A 0%, #1E3A8A 100%)',
     accent: '#38BDF8',
-    skin: '#FDBA74',
-    hair: '#0F172A',
-    outfit: '#CBD5E1',
-    accessory: 'visor',
+    imageSrc: starPilotImg,
   },
   {
-    id: 'saffron',
-    name: 'Chef Saffron',
+    id: 'marco',
+    name: 'Chef Marco',
     role: 'Master Chef',
     clues: [
-      'Wears a tall pleated white chef hat',
-      'Sports a proud curled mustache & red scarf',
-      'Creates five-star gourmet desserts',
+      'Ivory chef coat & crimson neckerchief',
+      'Holds gleaming copper tasting spoon',
+      'Leads a candlelit gourmet kitchen',
     ],
     bgGradient: 'linear-gradient(145deg, #451A03 0%, #78350F 100%)',
     accent: '#FACC15',
-    skin: '#FDE68A',
-    hair: '#78350F',
-    outfit: '#F8FAFC',
-    accessory: 'chef',
+    imageSrc: masterChefImg,
   },
   {
     id: 'marlowe',
     name: 'Insp. Marlowe',
     role: 'Noir Detective',
     clues: [
-      'Wears a tilted classic detective fedora',
-      'Carries a gleaming magnifying monocle',
-      'Solves midnight mysteries in a trench coat',
+      'Classic felt fedora & charcoal trench',
+      'Crisp collar with burgundy silk tie',
+      'Patrols rain-slicked city streets',
     ],
-    bgGradient: 'linear-gradient(145deg, #27272A 0%, #3F3F46 100%)',
+    bgGradient: 'linear-gradient(145deg, #18181B 0%, #3F3F46 100%)',
     accent: '#F59E0B',
-    skin: '#FED7AA',
-    hair: '#334155',
-    outfit: '#A16207',
-    accessory: 'fedora',
+    imageSrc: noirDetectiveImg,
   },
   {
     id: 'volt',
     name: 'DJ Volt',
-    role: 'Synth Star',
+    role: 'Synth Headliner',
     clues: [
-      'Wears glowing cyan studio headphones',
-      'Rocks neon visor shades over a grin',
-      'Drops electric beats at arena concerts',
+      'Amber round shades & violet jacket',
+      'Studio headphones around his neck',
+      'Performs behind neon turntables',
     ],
     bgGradient: 'linear-gradient(145deg, #3B0764 0%, #6B21A8 100%)',
     accent: '#E879F9',
-    skin: '#D97706',
-    hair: '#EC4899',
-    outfit: '#1E293B',
-    accessory: 'headphones',
+    imageSrc: synthDjImg,
   },
   {
     id: 'helix',
-    name: 'Dr. Helix',
-    role: 'Mad Inventor',
+    name: 'Prof. Helix',
+    role: 'Clockwork Inventor',
     clues: [
-      'Wears brass steampunk goggles on forehead',
-      'Has wild fluffy silver-white hair',
-      'Builds clockwork gadgets in a lab coat',
+      'Brass aviator goggles on tweed cap',
+      'Mahogany leather vest & linen shirt',
+      'Surrounded by glowing brass gears',
     ],
-    bgGradient: 'linear-gradient(145deg, #064E3B 0%, #065F46 100%)',
-    accent: '#4ADE80',
-    skin: '#FDBA74',
-    hair: '#E2E8F0',
-    outfit: '#F1F5F9',
-    accessory: 'goggles',
+    bgGradient: 'linear-gradient(145deg, #271A0C 0%, #573B1A 100%)',
+    accent: '#FB923C',
+    imageSrc: inventorImg,
   },
   {
-    id: 'pine',
-    name: 'Ranger Pine',
-    role: 'Trail Guide',
-    clues: [
-      'Wears a wide-brim forest ranger hat',
-      'Ties an amber bandana around the collar',
-      'Charts hidden canyons & redwood peaks',
-    ],
-    bgGradient: 'linear-gradient(145deg, #14532D 0%, #166534 100%)',
-    accent: '#86EFAC',
-    skin: '#FCD34D',
-    hair: '#92400E',
-    outfit: '#15803D',
-    accessory: 'ranger',
-  },
-  {
-    id: 'solaris',
-    name: 'Queen Solaris',
+    id: 'aurelia',
+    name: 'Queen Aurelia',
     role: 'Royal Sovereign',
     clues: [
-      'Crowned with a ruby-jeweled golden tiara',
-      'Draped in a crimson velvet royal cape',
-      'Rules the sunlit Golden Citadel',
+      'Bronze & sapphire filigree diadem',
+      'Emerald velvet cloak with gold trim',
+      'Presides over a royal chamber',
     ],
-    bgGradient: 'linear-gradient(145deg, #4C0519 0%, #881337 100%)',
-    accent: '#FB7185',
-    skin: '#FED7AA',
-    hair: '#451A03',
-    outfit: '#BE123C',
-    accessory: 'crown',
-  },
-  {
-    id: 'kage',
-    name: 'Ninja Kage',
-    role: 'Shadow Acrobat',
-    clues: [
-      'Masked in a midnight hood with gold crest',
-      'Only sharp golden eyes peek above the wrap',
-      'Dashes silently across moonlit rooftops',
-    ],
-    bgGradient: 'linear-gradient(145deg, #18181B 0%, #09090B 100%)',
-    accent: '#FB923C',
-    skin: '#FDBA74',
-    hair: '#0F172A',
-    outfit: '#1E293B',
-    accessory: 'ninja',
+    bgGradient: 'linear-gradient(145deg, #052E16 0%, #14532D 100%)',
+    accent: '#4ADE80',
+    imageSrc: monarchImg,
   },
 ];
 
-const PersonaPortrait: React.FC<{ persona: PersonaDef; silhouette?: boolean }> = ({
+const RealisticPersonaPhoto: React.FC<{ persona: PersonaDef; className?: string }> = ({
   persona,
-  silhouette = false,
+  className = '',
 }) => {
-  if (silhouette) {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  if (imgFailed) {
     return (
-      <svg viewBox="0 0 120 120" className="h-full w-full" aria-hidden="true">
-        <defs>
-          <radialGradient id="sil-glow" cx="50%" cy="40%" r="60%">
-            <stop offset="0%" stopColor={persona.accent} stopOpacity="0.4" />
-            <stop offset="100%" stopColor="#09090F" stopOpacity="0.95" />
-          </radialGradient>
-        </defs>
-        <rect width="120" height="120" rx="18" fill="url(#sil-glow)" />
-        <path d="M24 114 C28 84 92 84 96 114 Z" fill="#181822" stroke={persona.accent} strokeWidth="2" />
-        <circle cx="60" cy="52" r="24" fill="#181822" stroke={persona.accent} strokeWidth="2" />
-        <text
-          x="60"
-          y="60"
-          textAnchor="middle"
-          fill={persona.accent}
-          fontSize="26"
-          fontWeight="900"
-          fontFamily="Outfit, sans-serif"
-        >
-          ?
-        </text>
-      </svg>
+      <div
+        style={{ background: persona.bgGradient }}
+        className={`flex h-full w-full flex-col items-center justify-center p-2 text-center ${className}`}
+      >
+        <Camera className="h-7 w-7 text-amber-300/85" aria-hidden="true" />
+        <span className="mt-1 font-display text-xs font-extrabold text-white">{persona.name}</span>
+      </div>
     );
   }
 
   return (
-    <svg viewBox="0 0 120 120" className="h-full w-full" aria-hidden="true">
-      <defs>
-        <radialGradient id={`skin-${persona.id}`} cx="40%" cy="35%" r="65%">
-          <stop offset="0%" stopColor="#FFF7ED" stopOpacity="0.5" />
-          <stop offset="35%" stopColor={persona.skin} />
-          <stop offset="100%" stopColor="#B45309" stopOpacity="0.85" />
-        </radialGradient>
-      </defs>
-
-      {/* Background vignette */}
-      <circle cx="60" cy="60" r="54" fill="rgba(255,255,255,0.06)" />
-
-      {/* Shoulders & Outfit */}
-      <path
-        d="M20 116 C24 82 96 82 100 116 Z"
-        fill={persona.outfit}
-        stroke="#0F172A"
-        strokeWidth="2.5"
-      />
-      <path d="M46 84 L60 98 L74 84" fill={persona.accent} opacity="0.9" />
-
-      {/* Neck */}
-      <rect x="52" y="70" width="16" height="16" rx="6" fill={persona.skin} />
-
-      {/* Back Hair for longer styles */}
-      {persona.accessory === 'crown' && (
-        <path d="M32 54 C30 80 34 90 42 92 L78 92 C86 90 90 80 88 54 Z" fill={persona.hair} />
-      )}
-
-      {/* Sculpted Head */}
-      <ellipse
-        cx="60"
-        cy="54"
-        rx="23"
-        ry="25"
-        fill={persona.skin}
-        stroke="#0F172A"
-        strokeWidth="2.4"
-      />
-      <ellipse cx="60" cy="54" rx="22" ry="24" fill={`url(#skin-${persona.id})`} opacity="0.35" />
-
-      {/* Top Hair */}
-      {persona.accessory !== 'ninja' && persona.accessory !== 'visor' && (
-        <path
-          d="M36 50 C36 28 84 28 84 50 C76 38 44 38 36 50 Z"
-          fill={persona.hair}
-          stroke="#0F172A"
-          strokeWidth="2"
-        />
-      )}
-
-      {/* Eyes & Smile */}
-      {persona.accessory === 'ninja' ? (
-        <>
-          <path d="M36 44 C36 24 84 24 84 44 L84 74 C70 82 50 82 36 74 Z" fill="#18181B" stroke="#000" strokeWidth="2" />
-          <rect x="41" y="45" width="38" height="14" rx="7" fill={persona.skin} />
-          <circle cx="51" cy="52" r="3" fill="#FACC15" />
-          <circle cx="69" cy="52" r="3" fill="#FACC15" />
-          <path d="M36 37 L84 37" stroke="#FB923C" strokeWidth="5" />
-        </>
-      ) : (
-        <>
-          <circle cx="51" cy="53" r="3.1" fill="#0F172A" />
-          <circle cx="69" cy="53" r="3.1" fill="#0F172A" />
-          <circle cx="52" cy="52" r="1" fill="#FFFFFF" />
-          <circle cx="70" cy="52" r="1" fill="#FFFFFF" />
-          <path
-            d="M52 65 Q60 71 68 65"
-            fill="none"
-            stroke="#7C2D12"
-            strokeWidth="2.4"
-            strokeLinecap="round"
-          />
-        </>
-      )}
-
-      {/* Signature Accessories */}
-      {persona.accessory === 'visor' && (
-        <>
-          <circle cx="60" cy="52" r="28" fill="none" stroke="#E2E8F0" strokeWidth="4" />
-          <rect x="40" y="43" width="40" height="17" rx="8" fill="#FACC15" opacity="0.88" stroke="#0F172A" strokeWidth="2" />
-          <line x1="46" y1="48" x2="62" y2="48" stroke="#FFFFFF" strokeWidth="2.5" strokeLinecap="round" />
-        </>
-      )}
-      {persona.accessory === 'chef' && (
-        <>
-          <path d="M38 35 C30 16 50 12 60 16 C70 12 90 16 82 35 Z" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2.2" />
-          <rect x="41" y="32" width="38" height="8" rx="2" fill="#E2E8F0" stroke="#0F172A" strokeWidth="1.8" />
-          <path d="M47 62 Q54 58 60 62 Q66 58 73 62" fill="none" stroke="#78350F" strokeWidth="3.2" strokeLinecap="round" />
-        </>
-      )}
-      {persona.accessory === 'fedora' && (
-        <>
-          <ellipse cx="60" cy="36" rx="34" ry="6" fill="#78350F" stroke="#0F172A" strokeWidth="2" />
-          <path d="M42 35 L47 16 L73 16 L78 35 Z" fill="#92400E" stroke="#0F172A" strokeWidth="2" />
-          <rect x="43" y="30" width="34" height="4" fill="#FACC15" />
-          <circle cx="69" cy="53" r="6" fill="rgba(56,189,248,0.28)" stroke="#FACC15" strokeWidth="2" />
-        </>
-      )}
-      {persona.accessory === 'headphones' && (
-        <>
-          <path d="M33 52 C33 22 87 22 87 52" fill="none" stroke="#38BDF8" strokeWidth="5" strokeLinecap="round" />
-          <rect x="28" y="44" width="10" height="20" rx="5" fill="#E879F9" stroke="#0F172A" strokeWidth="2" />
-          <rect x="82" y="44" width="10" height="20" rx="5" fill="#E879F9" stroke="#0F172A" strokeWidth="2" />
-          <rect x="41" y="48" width="38" height="10" rx="4" fill="#22D3EE" stroke="#0F172A" strokeWidth="1.8" />
-        </>
-      )}
-      {persona.accessory === 'goggles' && (
-        <>
-          <circle cx="60" cy="28" r="14" fill="#E2E8F0" />
-          <circle cx="48" cy="34" r="8" fill="#38BDF8" stroke="#B45309" strokeWidth="3.5" />
-          <circle cx="72" cy="34" r="8" fill="#38BDF8" stroke="#B45309" strokeWidth="3.5" />
-        </>
-      )}
-      {persona.accessory === 'ranger' && (
-        <>
-          <ellipse cx="60" cy="35" rx="36" ry="6" fill="#14532D" stroke="#052E16" strokeWidth="2" />
-          <path d="M44 34 L49 18 L71 18 L76 34 Z" fill="#166534" stroke="#052E16" strokeWidth="2" />
-          <path d="M46 84 L60 95 L74 84" fill="#F59E0B" />
-        </>
-      )}
-      {persona.accessory === 'crown' && (
-        <path
-          d="M42 33 L44 16 L54 25 L60 12 L66 25 L76 16 L78 33 Z"
-          fill="#FACC15"
-          stroke="#713F12"
-          strokeWidth="2"
-        />
-      )}
-    </svg>
+    <img
+      src={persona.imageSrc}
+      alt={persona.name}
+      referrerPolicy="no-referrer"
+      onError={() => setImgFailed(true)}
+      className={`h-full w-full object-cover object-top select-none ${className}`}
+      draggable={false}
+    />
   );
 };
 
@@ -330,6 +148,7 @@ interface DetectivePlayer {
 }
 
 const TOTAL_ROUNDS = 6;
+const TILE_COUNT = 9;
 
 export const GuessPersonGame: React.FC<ActiveGameProps> = ({
   playerCount,
@@ -346,9 +165,11 @@ export const GuessPersonGame: React.FC<ActiveGameProps> = ({
   const [choices, setChoices] = useState<PersonaDef[]>([]);
   const [secret, setSecret] = useState<PersonaDef>(PERSONAS[0]);
   const [cluesShown, setCluesShown] = useState(1);
+  const [peeledTiles, setPeeledTiles] = useState<number[]>([]);
   const [buzzedId, setBuzzedId] = useState<1 | 2 | 3 | 4 | null>(null);
   const [roundRevealed, setRoundRevealed] = useState(false);
-  const [statusLine, setStatusLine] = useState('Read the clues & buzz in first!');
+  const [roundTimer, setRoundTimer] = useState(12);
+  const [statusLine, setStatusLine] = useState('Read the dossier clues & buzz fast!');
   const [result, setResult] = useState<MatchResult | null>(null);
   const [isPaused, setIsPaused] = useState(false);
   const [pressedPad, setPressedPad] = useState<number | null>(null);
@@ -358,23 +179,55 @@ export const GuessPersonGame: React.FC<ActiveGameProps> = ({
   resultRef.current = result;
   const playersRef = useRef(players);
   playersRef.current = players;
+  const usedSecretsRef = useRef<string[]>([]);
+  const pendingTimeoutsRef = useRef<Set<number>>(new Set());
 
-  const setupRound = useCallback((nextRound: number, currentPlayers: DetectivePlayer[]) => {
-    const shuffled = [...PERSONAS].sort(() => Math.random() - 0.5);
-    const four = shuffled.slice(0, 4);
-    const target = four[Math.floor(Math.random() * four.length)];
-    setRoundNum(nextRound);
-    setChoices(four);
-    setSecret(target);
-    setCluesShown(1);
-    setBuzzedId(null);
-    setRoundRevealed(false);
-    setPlayers(currentPlayers.map((p) => ({ ...p, lockedOut: false })));
-    setStatusLine(`Case #${nextRound}/${TOTAL_ROUNDS} · Buzz in or pick the matching suspect!`);
-    soundEngine.playClueReveal();
+  const scheduleSafeTimeout = useCallback((fn: () => void, ms: number) => {
+    const id = window.setTimeout(() => {
+      pendingTimeoutsRef.current.delete(id);
+      fn();
+    }, ms);
+    pendingTimeoutsRef.current.add(id);
   }, []);
 
+  const clearAllTimeouts = useCallback(() => {
+    pendingTimeoutsRef.current.forEach((id) => window.clearTimeout(id));
+    pendingTimeoutsRef.current.clear();
+  }, []);
+
+  useEffect(() => () => clearAllTimeouts(), [clearAllTimeouts]);
+
+  const setupRound = useCallback(
+    (nextRound: number, currentPlayers: DetectivePlayer[], usedIds?: string[]) => {
+      const remainingPool = usedIds
+        ? PERSONAS.filter((p) => !usedIds.includes(p.id))
+        : PERSONAS;
+      const targetPool = remainingPool.length > 0 ? remainingPool : PERSONAS;
+      const target = targetPool[Math.floor(Math.random() * targetPool.length)];
+      const decoys = PERSONAS.filter((p) => p.id !== target.id)
+        .sort(() => Math.random() - 0.5)
+        .slice(0, 3);
+      const four = [target, ...decoys].sort(() => Math.random() - 0.5);
+      const firstTile = Math.floor(Math.random() * TILE_COUNT);
+
+      setRoundNum(nextRound);
+      setChoices(four);
+      setSecret(target);
+      setCluesShown(1);
+      setPeeledTiles([firstTile]);
+      setBuzzedId(null);
+      setRoundRevealed(false);
+      setRoundTimer(12);
+      setPlayers(currentPlayers.map((p) => ({ ...p, lockedOut: false })));
+      setStatusLine(`Case #${nextRound}/${TOTAL_ROUNDS} · Identify the suspect from the dossier!`);
+      soundEngine.playClueReveal();
+    },
+    []
+  );
+
   useEffect(() => {
+    clearAllTimeouts();
+    usedSecretsRef.current = [];
     const total = playerCount === 1 ? 2 : playerCount;
     const roster: DetectivePlayer[] = PLAYER_SLOTS.slice(0, total).map((slot) => {
       const isAi = playerCount === 1 && slot.id > 1;
@@ -391,8 +244,14 @@ export const GuessPersonGame: React.FC<ActiveGameProps> = ({
       };
     });
     setResult(null);
-    setupRound(1, roster);
-  }, [matchSeed, playerCount, setupRound]);
+    setupRound(1, roster, usedSecretsRef.current);
+  }, [clearAllTimeouts, matchSeed, playerCount, setupRound]);
+
+  useEffect(() => {
+    if (!usedSecretsRef.current.includes(secret.id)) {
+      usedSecretsRef.current.push(secret.id);
+    }
+  }, [secret.id]);
 
   const concludeMatch = useCallback(
     (finalPlayers: DetectivePlayer[]) => {
@@ -448,14 +307,55 @@ export const GuessPersonGame: React.FC<ActiveGameProps> = ({
     [onMatchComplete, selectedMode]
   );
 
-  // Automatic progressive clue reveal every 2.4 seconds
+  // Round countdown timer (12s)
+  useEffect(() => {
+    if (result || isPaused || roundRevealed) return;
+    const interval = window.setInterval(() => {
+      setRoundTimer((prev) => {
+        if (prev <= 1) {
+          setRoundRevealed(true);
+          setBuzzedId(null);
+          setStatusLine(`Case closed! The suspect was ${secret.name}!`);
+          soundEngine.playBuzzWrong();
+          scheduleSafeTimeout(() => {
+            if (roundNum >= TOTAL_ROUNDS) concludeMatch(playersRef.current);
+            else setupRound(roundNum + 1, playersRef.current, usedSecretsRef.current);
+          }, 1450);
+          return 0;
+        }
+        if (prev <= 4) soundEngine.playCountdownTick(false);
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(interval);
+  }, [concludeMatch, isPaused, result, roundNum, roundRevealed, scheduleSafeTimeout, secret.name, setupRound]);
+
+  // Progressive shutter tile reveal every 1.05s
+  useEffect(() => {
+    if (result || isPaused || roundRevealed || buzzedId !== null) return;
+    if (peeledTiles.length >= TILE_COUNT) return;
+
+    const t = window.setTimeout(() => {
+      const remaining = Array.from({ length: TILE_COUNT }, (_, i) => i).filter(
+        (i) => !peeledTiles.includes(i)
+      );
+      if (remaining.length > 0) {
+        const pick = remaining[Math.floor(Math.random() * remaining.length)];
+        setPeeledTiles((prev) => [...prev, pick]);
+        soundEngine.playClueReveal();
+      }
+    }, 1050);
+    return () => window.clearTimeout(t);
+  }, [buzzedId, isPaused, peeledTiles, result, roundRevealed]);
+
+  // Automatic progressive clue reveal every 2.2s
   useEffect(() => {
     if (result || isPaused || roundRevealed || buzzedId !== null) return;
     if (cluesShown >= 3) return;
     const t = window.setTimeout(() => {
       setCluesShown((c) => Math.min(3, c + 1));
       soundEngine.playClueReveal();
-    }, 2400);
+    }, 2200);
     return () => window.clearTimeout(t);
   }, [buzzedId, cluesShown, isPaused, result, roundRevealed]);
 
@@ -478,10 +378,10 @@ export const GuessPersonGame: React.FC<ActiveGameProps> = ({
         setPlayers(nextPlayers);
         setRoundRevealed(true);
         setStatusLine(`AI cracked it! It was ${secret.name} (+${pts})`);
-        window.setTimeout(() => {
+        scheduleSafeTimeout(() => {
           if (roundNum >= TOTAL_ROUNDS) concludeMatch(nextPlayers);
-          else setupRound(roundNum + 1, nextPlayers);
-        }, 1600);
+          else setupRound(roundNum + 1, nextPlayers, usedSecretsRef.current);
+        }, 1500);
       } else {
         soundEngine.playBuzzWrong();
         setPlayers((prev) =>
@@ -502,6 +402,7 @@ export const GuessPersonGame: React.FC<ActiveGameProps> = ({
     result,
     roundNum,
     roundRevealed,
+    scheduleSafeTimeout,
     secret.name,
     setupRound,
   ]);
@@ -513,7 +414,7 @@ export const GuessPersonGame: React.FC<ActiveGameProps> = ({
       if (!pl || pl.isAi || pl.lockedOut) return;
       soundEngine.playCornerPing(slotId);
       setBuzzedId(slotId);
-      setStatusLine(`${pl.name} BUZZED IN! Tap the suspect card now!`);
+      setStatusLine(`${pl.name} BUZZED IN! Tap the suspect portrait now!`);
     },
     [buzzedId, roundRevealed]
   );
@@ -521,7 +422,6 @@ export const GuessPersonGame: React.FC<ActiveGameProps> = ({
   const handlePickSuspect = useCallback(
     (picked: PersonaDef) => {
       if (isPausedRef.current || resultRef.current || roundRevealed) return;
-      // In 1P mode allow direct click as P1 without needing separate buzz
       const actorId: 1 | 2 | 3 | 4 | null =
         buzzedId ?? (playerCount === 1 ? 1 : null);
       if (!actorId) {
@@ -534,7 +434,8 @@ export const GuessPersonGame: React.FC<ActiveGameProps> = ({
       if (!actor || actor.lockedOut) return;
 
       if (picked.id === secret.id) {
-        const pts = Math.max(2, 5 - cluesShown);
+        const speedBonus = roundTimer >= 8 ? 2 : roundTimer >= 4 ? 1 : 0;
+        const pts = Math.max(2, 5 - cluesShown) + speedBonus;
         soundEngine.playBuzzCorrect();
         const nextPlayers = playersRef.current.map((p) =>
           p.id === actorId ? { ...p, score: p.score + pts } : p
@@ -542,11 +443,13 @@ export const GuessPersonGame: React.FC<ActiveGameProps> = ({
         setPlayers(nextPlayers);
         setRoundRevealed(true);
         setBuzzedId(null);
-        setStatusLine(`${actor.name} NAILED IT! ${secret.name} (+${pts} pts)`);
-        window.setTimeout(() => {
+        setStatusLine(
+          `${actor.name} NAILED IT! ${secret.name} (+${pts}${speedBonus > 0 ? ' Speed Bonus!' : ''})`
+        );
+        scheduleSafeTimeout(() => {
           if (roundNum >= TOTAL_ROUNDS) concludeMatch(nextPlayers);
-          else setupRound(roundNum + 1, nextPlayers);
-        }, 1600);
+          else setupRound(roundNum + 1, nextPlayers, usedSecretsRef.current);
+        }, 1500);
       } else {
         soundEngine.playBuzzWrong();
         const nextPlayers = playersRef.current.map((p) =>
@@ -559,16 +462,28 @@ export const GuessPersonGame: React.FC<ActiveGameProps> = ({
         if (nextPlayers.every((p) => p.lockedOut)) {
           setRoundRevealed(true);
           setStatusLine(`Everyone missed! It was ${secret.name}!`);
-          window.setTimeout(() => {
+          scheduleSafeTimeout(() => {
             if (roundNum >= TOTAL_ROUNDS) concludeMatch(nextPlayers);
-            else setupRound(roundNum + 1, nextPlayers);
-          }, 1600);
+            else setupRound(roundNum + 1, nextPlayers, usedSecretsRef.current);
+          }, 1500);
         } else {
           setStatusLine(`${actor.name} missed (-1)! Next player can buzz in!`);
         }
       }
     },
-    [buzzedId, cluesShown, concludeMatch, playerCount, roundNum, roundRevealed, secret.id, secret.name, setupRound]
+    [
+      buzzedId,
+      cluesShown,
+      concludeMatch,
+      playerCount,
+      roundNum,
+      roundRevealed,
+      roundTimer,
+      scheduleSafeTimeout,
+      secret.id,
+      secret.name,
+      setupRound,
+    ]
   );
 
   const togglePause = useCallback(() => {
@@ -660,7 +575,10 @@ export const GuessPersonGame: React.FC<ActiveGameProps> = ({
           <Search className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-1 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5">
+        <div className="font-mono text-xs font-extrabold tabular-nums opacity-95">
+          {p.score} pts
+        </div>
+        <span className="text-[10px] sm:text-[11px] font-bold opacity-90 inline-flex items-center gap-0.5">
           <Hand className="h-3 w-3" aria-hidden="true" />
           {p.lockedOut ? 'Locked' : isBuzzed ? 'Pick!' : 'Buzz!'}
         </span>
@@ -677,7 +595,7 @@ export const GuessPersonGame: React.FC<ActiveGameProps> = ({
     <div className="relative z-10 flex h-[100dvh] w-full flex-col overflow-hidden bg-transparent">
       <GameTopBar
         title="Guess The Person"
-        subtitle="Read progressive clues, buzz in first, and pinpoint the mystery character!"
+        subtitle="Watch the dossier shutter peel open & buzz fast for bonus points!"
         soundEnabled={soundEnabled}
         isPaused={isPaused}
         onToggleSound={onToggleSound}
@@ -686,9 +604,15 @@ export const GuessPersonGame: React.FC<ActiveGameProps> = ({
         onExit={onExitLobby}
         centerHud={
           <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
-            <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/45 bg-[#141824] px-2.5 py-0.5 font-mono text-xs font-extrabold tabular-nums text-rose-200 shadow-xs">
+            <span
+              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-xs font-extrabold tabular-nums shadow-xs ${
+                roundTimer <= 4
+                  ? 'border-rose-400 bg-rose-950 text-amber-300 animate-pulse'
+                  : 'border-rose-500/45 bg-[#141824] text-rose-200'
+              }`}
+            >
               <Timer className="h-3 w-3 text-rose-400" />
-              Case {roundNum}/{TOTAL_ROUNDS}
+              Case {roundNum}/{TOTAL_ROUNDS} · {roundTimer}s
             </span>
             {players.map((p) => (
               <div
@@ -713,57 +637,87 @@ export const GuessPersonGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      {/* Full-Viewport Warm Velvet Noir Dossier Stage */}
+      {/* Full-Viewport Warm Velvet Noir Dossier Stage — Zero Scroll & Safe Corner Clearance */}
       <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <div
-          className="flex h-full w-full flex-col items-center justify-between px-4 sm:px-28 pt-3 pb-28 sm:py-5"
+          className={`flex h-full w-full flex-col items-center justify-evenly gap-2.5 sm:gap-4 overflow-hidden ${
+            playerCount === 1
+              ? 'px-3 pt-2.5 pb-[132px] sm:px-8 sm:pt-3 sm:pb-[136px]'
+              : 'px-3 pt-[122px] pb-[124px] sm:px-[140px] sm:pt-4 sm:pb-5'
+          }`}
           style={{
             background:
               'radial-gradient(circle at 50% 25%, #2D1424 0%, #190C16 64%, #0E070D 100%)',
           }}
         >
-          {/* Top Secret Dossier + Progressive Clues */}
-          <div className="flex w-full flex-col items-center gap-3 sm:flex-row sm:items-center sm:justify-center">
-            <div className="relative h-24 w-24 sm:h-28 sm:w-28 shrink-0 overflow-hidden rounded-2xl border-2 border-amber-300/65 shadow-[0_8px_24px_rgba(0,0,0,0.6)]">
-              <PersonaPortrait persona={secret} silhouette={!roundRevealed} />
-              <span className="absolute bottom-1 right-1 rounded bg-black/75 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-300">
+          {/* Photorealistic Dossier Shutter Monitor + Clues */}
+          <div className="flex w-full max-w-4xl shrink-0 flex-row items-center justify-center gap-3 sm:gap-5">
+            <div className="relative h-24 w-24 sm:h-32 sm:w-32 lg:h-36 lg:w-36 shrink-0 overflow-hidden rounded-2xl border-3 border-amber-300/75 bg-black shadow-[0_10px_28px_rgba(0,0,0,0.68)]">
+              <RealisticPersonaPhoto persona={secret} />
+
+              {!roundRevealed && (
+                <div className="absolute inset-0 grid grid-cols-3 grid-rows-3">
+                  {Array.from({ length: TILE_COUNT }, (_, idx) => {
+                    const peeled = peeledTiles.includes(idx);
+                    return (
+                      <div
+                        key={idx}
+                        className={`flex items-center justify-center border border-rose-950/60 transition-all duration-300 ${
+                          peeled ? 'scale-75 opacity-0' : 'bg-[#210D1B] opacity-98'
+                        }`}
+                      >
+                        <Eye className="h-3.5 w-3.5 text-rose-400/45" />
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              <span className="absolute bottom-1 right-1 rounded bg-black/80 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-300">
                 +{cluePoints} PTS
               </span>
             </div>
 
-            <div className="flex flex-1 flex-col gap-1.5 text-center sm:text-left">
-              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
-                <span className="inline-flex items-center gap-1 font-display text-xs sm:text-sm font-extrabold uppercase tracking-wider text-rose-300">
-                  <Eye className="h-3.5 w-3.5" />
-                  <span>{statusLine}</span>
+            <div className="flex min-w-0 flex-1 flex-col gap-1.5 text-left">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Eye className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+                <span className="font-display text-xs sm:text-sm lg:text-base font-extrabold text-rose-200 leading-tight truncate">
+                  {statusLine}
                 </span>
               </div>
 
-              <div className="space-y-1">
+              <div className="grid grid-cols-1 gap-1">
                 {secret.clues.map((clue, idx) => {
                   const unlocked = roundRevealed || idx < cluesShown;
                   return (
                     <div
                       key={idx}
-                      className={`rounded-xl border px-3 py-1.5 text-xs sm:text-sm font-semibold transition-all ${
+                      className={`rounded-lg border px-2.5 py-1 text-[11px] sm:text-xs font-semibold leading-tight truncate transition-all ${
                         unlocked
-                          ? 'border-amber-300/40 bg-black/40 text-amber-50'
-                          : 'border-white/10 bg-black/20 text-slate-500'
+                          ? 'border-amber-300/40 bg-black/45 text-amber-50'
+                          : 'border-white/10 bg-black/25 text-slate-500'
                       }`}
                     >
-                      <span className="mr-2 font-mono text-[11px] font-bold text-rose-300">
+                      <span className="mr-1.5 font-mono text-[9px] sm:text-[10px] font-bold text-rose-300">
                         CLUE {idx + 1}:
                       </span>
-                      {unlocked ? clue : 'Revealing shortly...'}
+                      {unlocked ? clue : 'Decoding dossier clue...'}
                     </div>
                   );
                 })}
               </div>
+
+              {activeBuzzerName && !roundRevealed && (
+                <div className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-extrabold text-amber-300 truncate">
+                  <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">{activeBuzzerName}: Pick suspect below (1–4)!</span>
+                </div>
+              )}
             </div>
           </div>
 
-          {/* 4 Suspect Portrait Cards */}
-          <div className="mt-2 grid w-full grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3.5">
+          {/* 4 Photorealistic Suspect Cards — Full Width & Height Clear of Corner Pads */}
+          <div className="grid w-full max-w-4xl flex-1 min-h-0 max-h-[340px] sm:max-h-[310px] grid-cols-2 grid-rows-2 sm:grid-cols-4 sm:grid-rows-1 gap-2.5 sm:gap-4">
             {choices.map((p, idx) => {
               const isWinnerCard = roundRevealed && p.id === secret.id;
               const canPick = !roundRevealed && (buzzedId !== null || playerCount === 1);
@@ -777,47 +731,54 @@ export const GuessPersonGame: React.FC<ActiveGameProps> = ({
                     handlePickSuspect(p);
                   }}
                   style={{
-                    background: p.bgGradient,
                     borderColor: isWinnerCard
                       ? '#4ADE80'
                       : canPick
                         ? p.accent
-                        : 'rgba(255,255,255,0.16)',
+                        : 'rgba(255,255,255,0.2)',
                     boxShadow: isWinnerCard
                       ? '0 0 28px rgba(74, 222, 128, 0.55)'
-                      : '0 8px 20px rgba(0,0,0,0.55)',
+                      : '0 8px 20px rgba(0,0,0,0.6)',
                   }}
-                  className={`group relative flex flex-col items-center rounded-2xl border-2 p-2.5 transition-all ${
-                    canPick ? 'hover:-translate-y-1 active:scale-[0.97] cursor-pointer' : 'cursor-default opacity-90'
+                  className={`group relative flex h-full w-full overflow-hidden rounded-2xl border-2 bg-[#110810] transition-all ${
+                    canPick
+                      ? 'hover:-translate-y-0.5 active:scale-[0.97] cursor-pointer'
+                      : 'cursor-default opacity-90'
                   }`}
                 >
-                  <div className="h-20 w-20 sm:h-24 sm:w-24 overflow-hidden rounded-xl border border-white/15 bg-black/25 p-1">
-                    <PersonaPortrait persona={p} />
-                  </div>
-                  <div className="mt-1.5 flex items-center gap-1.5">
-                    <span className="rounded bg-black/50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-200">
+                  <div className="relative h-full w-full overflow-hidden bg-black">
+                    <RealisticPersonaPhoto
+                      persona={p}
+                      className={
+                        canPick ? 'transition-transform duration-300 group-hover:scale-105' : ''
+                      }
+                    />
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 h-3/5 bg-gradient-to-t from-black/95 via-black/45 to-transparent" />
+                    <span className="absolute top-1.5 left-1.5 rounded bg-black/75 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-200">
                       #{idx + 1}
                     </span>
-                    <span className="font-display text-xs sm:text-sm font-extrabold text-white">
-                      {p.name}
-                    </span>
+                    <div className="absolute inset-x-2 bottom-1.5 text-left">
+                      <div className="font-display text-xs sm:text-sm font-extrabold text-white leading-tight truncate">
+                        {p.name}
+                      </div>
+                      <div className="text-[10px] font-semibold text-rose-200/90 leading-tight truncate">
+                        {p.role}
+                      </div>
+                    </div>
                   </div>
-                  <span className="text-[10px] font-semibold text-slate-300">{p.role}</span>
                 </button>
               );
             })}
           </div>
-
-          {activeBuzzerName && !roundRevealed && (
-            <div className="mt-1 inline-flex items-center gap-1.5 rounded-full border border-amber-300/60 bg-amber-500/20 px-4 py-1 font-display text-xs font-extrabold text-amber-200">
-              <Sparkles className="h-3.5 w-3.5" />
-              <span>{activeBuzzerName}: Tap a suspect card (or press 1–4)!</span>
-            </div>
-          )}
         </div>
 
         {playerCount === 1 ? (
           renderRoundCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : playerCount === 2 ? (
+          <>
+            {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
+            {renderRoundCorner(2, 'absolute top-2.5 right-2.5')}
+          </>
         ) : (
           <>
             {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}

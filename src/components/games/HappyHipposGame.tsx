@@ -55,7 +55,7 @@ interface FloatingScore {
 
 const LOGICAL_SIZE = 720;
 const CENTER = LOGICAL_SIZE / 2;
-const POND_RADIUS = 240;
+const POND_RADIUS = 264;
 const MATCH_DURATION = 25;
 
 export const HappyHipposGame: React.FC<ActiveGameProps> = ({
@@ -117,9 +117,28 @@ export const HappyHipposGame: React.FC<ActiveGameProps> = ({
     const totalParticipants = playerCount === 1 ? 4 : playerCount;
     const cornerAngles: Record<1 | 2 | 3 | 4, number> = {
       1: Math.PI * 0.75,
-      2: Math.PI * 0.25,
+      2: playerCount === 2 ? -Math.PI * 0.25 : Math.PI * 0.25,
       3: -Math.PI * 0.75,
       4: -Math.PI * 0.25,
+    };
+
+    const stageBounds = {
+      left: 0,
+      top: 0,
+      right: LOGICAL_SIZE,
+      bottom: LOGICAL_SIZE,
+      w: LOGICAL_SIZE,
+      h: LOGICAL_SIZE,
+      pondRx: 300,
+      pondRy: 300,
+    };
+
+    const getCornerCoords = (slotId: 1 | 2 | 3 | 4) => {
+      const ang = cornerAngles[slotId];
+      return {
+        x: CENTER + Math.cos(ang) * (stageBounds.pondRx * 0.94),
+        y: CENTER + Math.sin(ang) * (stageBounds.pondRy * 0.94),
+      };
     };
 
     const hippos: HippoPlayer[] = [];
@@ -127,7 +146,7 @@ export const HappyHipposGame: React.FC<ActiveGameProps> = ({
       const slot = PLAYER_SLOTS[i];
       const isAi = playerCount === 1 && slot.id > 1;
       const ang = cornerAngles[slot.id];
-      const dist = POND_RADIUS + 18;
+      const dist = POND_RADIUS + 24;
       hippos.push({
         id: slot.id,
         name: isAi ? `AI ${slot.colorName}` : `${slot.label} ${slot.colorName}`,
@@ -158,19 +177,19 @@ export const HappyHipposGame: React.FC<ActiveGameProps> = ({
       const tier: 'pearl' | 'gold' | 'bomb' =
         bombCount < 3 && roll > 0.84
           ? 'bomb'
-          : roll > 0.58
+          : roll > 0.56
             ? 'gold'
             : 'pearl';
       const ang = Math.random() * Math.PI * 2;
-      const rad = Math.random() * 115;
+      const rad = Math.sqrt(Math.random());
       orbs.push({
-        x: CENTER + Math.cos(ang) * rad,
-        y: CENTER + Math.sin(ang) * rad,
-        vx: (Math.random() - 0.5) * 85,
-        vy: (Math.random() - 0.5) * 85,
+        x: CENTER + Math.cos(ang) * rad * stageBounds.pondRx * 0.46,
+        y: CENTER + Math.sin(ang) * rad * stageBounds.pondRy * 0.46,
+        vx: (Math.random() - 0.5) * 95,
+        vy: (Math.random() - 0.5) * 95,
         tier,
         points: tier === 'bomb' ? -3 : tier === 'gold' ? 3 : 1,
-        radius: tier === 'bomb' ? 14 : tier === 'gold' ? 13 : 9.5,
+        radius: tier === 'bomb' ? 18 : tier === 'gold' ? 17 : 13,
         bobPhase: Math.random() * Math.PI * 2,
       });
     };
@@ -182,9 +201,11 @@ export const HappyHipposGame: React.FC<ActiveGameProps> = ({
     let lastCountInt = 3;
     let lastSecondTick = MATCH_DURATION;
     let ripplePhase = 0;
+    let frenzyStarted = false;
     let shake = 0;
     let finished = false;
     let rafId = 0;
+    let countdownTimeoutId: number | null = null;
     let lastTime = performance.now();
 
     soundEngine.playCountdownTick(false);
@@ -198,109 +219,159 @@ export const HappyHipposGame: React.FC<ActiveGameProps> = ({
     };
 
     const drawHippo = (h: HippoPlayer) => {
-      const extendDist = h.lunge * 135;
+      const lungeSpan = Math.max(155, Math.hypot(CENTER - h.baseX, CENTER - h.baseY) * 0.72);
+      const extendDist = h.lunge * lungeSpan;
       const hx = h.baseX + Math.cos(h.angleToCenter) * extendDist;
       const hy = h.baseY + Math.sin(h.angleToCenter) * extendDist;
 
-      // Sculpted Cylindrical Neck Bridge
+      // Chunky Shaded Hippo Shoulders / Torso anchored on the Lagoon Edge
+      ctx.save();
+      ctx.translate(h.baseX, h.baseY);
+      ctx.rotate(h.angleToCenter);
+      const torsoGrad = ctx.createRadialGradient(-16, -10, 8, -14, 0, 72);
+      torsoGrad.addColorStop(0, '#FFFFFF');
+      torsoGrad.addColorStop(0.28, h.color);
+      torsoGrad.addColorStop(1, '#0F172A');
+      ctx.fillStyle = torsoGrad;
+      ctx.strokeStyle = '#090D16';
+      ctx.lineWidth = 4.5;
+      ctx.beginPath();
+      ctx.ellipse(-16, 0, 56, 62, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      // Thick Stretchy Cylindrical Neck Bridge
       const neckLen = Math.hypot(hx - h.baseX, hy - h.baseY);
       if (neckLen > 4) {
         ctx.save();
         ctx.translate(h.baseX, h.baseY);
         ctx.rotate(h.angleToCenter);
-        const neckGrad = ctx.createLinearGradient(0, -18, 0, 18);
+        const neckGrad = ctx.createLinearGradient(0, -34, 0, 34);
         neckGrad.addColorStop(0, '#FFFFFF');
-        neckGrad.addColorStop(0.28, h.color);
+        neckGrad.addColorStop(0.24, h.color);
         neckGrad.addColorStop(1, '#0F172A');
         ctx.fillStyle = neckGrad;
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#090D16';
+        ctx.lineWidth = 4.5;
         ctx.beginPath();
-        ctx.roundRect(0, -17, neckLen + 8, 34, 15);
+        ctx.roundRect(-8, -32, neckLen + 20, 64, 28);
         ctx.fill();
         ctx.stroke();
         ctx.restore();
       }
 
+      // Huge Expressive Thick-Outlined Hippo Head
       ctx.save();
       ctx.translate(hx, hy);
       ctx.rotate(h.angleToCenter);
-      ctx.scale(1.18, 1.18);
+      ctx.scale(2.05, 2.05);
 
-      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      ctx.fillStyle = 'rgba(0,0,0,0.42)';
       ctx.beginPath();
-      ctx.ellipse(2, 6, 36, 30, 0, 0, Math.PI * 2);
+      ctx.ellipse(2, 6, 38, 32, 0, 0, Math.PI * 2);
       ctx.fill();
 
       const earWobble = Math.sin(ripplePhase * 4 + h.id) * 2.5;
       ctx.fillStyle = h.color;
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#090D16';
+      ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.arc(-18, -22 + earWobble, 9, 0, Math.PI * 2);
-      ctx.arc(-18, 22 - earWobble, 9, 0, Math.PI * 2);
+      ctx.arc(-18, -23 + earWobble, 9.5, 0, Math.PI * 2);
+      ctx.arc(-18, 23 - earWobble, 9.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      const jawSlide = 10 + h.jawOpen * 20;
-      ctx.fillStyle = '#FFE4E6';
-      ctx.strokeStyle = '#0F172A';
-      ctx.lineWidth = 2;
+      // Wide Open Chomping Lower Jaw + Gleaming Teeth
+      const jawSlide = 12 + h.jawOpen * 22;
+      ctx.fillStyle = '#FB7185';
+      ctx.strokeStyle = '#090D16';
+      ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.roundRect(4, -20, 26 + jawSlide * 0.4, 40, 14);
+      ctx.roundRect(4, -21, 28 + jawSlide * 0.45, 42, 15);
       ctx.fill();
       ctx.stroke();
 
+      // Inner dark mouth cavity
+      ctx.fillStyle = '#4C0519';
+      ctx.beginPath();
+      ctx.roundRect(8, -15, 18 + jawSlide * 0.35, 30, 10);
+      ctx.fill();
+
+      // Big White Buck Teeth
       ctx.fillStyle = '#FFFFFF';
+      ctx.strokeStyle = '#090D16';
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.arc(24 + jawSlide * 0.35, -12, 4.5, 0, Math.PI * 2);
-      ctx.arc(24 + jawSlide * 0.35, 12, 4.5, 0, Math.PI * 2);
+      ctx.roundRect(22 + jawSlide * 0.35, -16, 7, 8, 2.5);
+      ctx.roundRect(22 + jawSlide * 0.35, 8, 7, 8, 2.5);
       ctx.fill();
+      ctx.stroke();
 
-      const headGrad = ctx.createRadialGradient(-6, -8, 4, 0, 0, 36);
+      // Sculpted Upper Snout & Head Dome
+      const headGrad = ctx.createRadialGradient(-8, -10, 4, 0, 0, 38);
       headGrad.addColorStop(0, '#FFFFFF');
       headGrad.addColorStop(0.28, h.color);
       headGrad.addColorStop(1, '#0F172A');
       ctx.fillStyle = headGrad;
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = '#090D16';
+      ctx.lineWidth = 2.8;
       ctx.beginPath();
-      ctx.roundRect(-28, -26, 52, 52, 22);
+      ctx.roundRect(-29, -27, 54, 54, 22);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = '#090514';
+      // Inner specular brow glow
+      ctx.fillStyle = 'rgba(255,255,255,0.28)';
       ctx.beginPath();
-      ctx.arc(16, -9, 3, 0, Math.PI * 2);
-      ctx.arc(16, 9, 3, 0, Math.PI * 2);
+      ctx.ellipse(-6, -14, 14, 6, -0.25, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Nostrils
+      ctx.fillStyle = '#090D16';
+      ctx.beginPath();
+      ctx.ellipse(16, -10, 3.6, 2.8, 0.2, 0, Math.PI * 2);
+      ctx.ellipse(16, 10, 3.6, 2.8, -0.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Expressive Big Eyes
+      ctx.fillStyle = '#FFFFFF';
+      ctx.strokeStyle = '#090D16';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(-3, -14, 7.2, 0, Math.PI * 2);
+      ctx.arc(-3, 14, 7.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#090D16';
+      ctx.beginPath();
+      ctx.arc(0, -14, 3.5, 0, Math.PI * 2);
+      ctx.arc(0, 14, 3.5, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.fillStyle = '#FFFFFF';
       ctx.beginPath();
-      ctx.arc(-2, -13, 6.5, 0, Math.PI * 2);
-      ctx.arc(-2, 13, 6.5, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = '#090514';
-      ctx.beginPath();
-      ctx.arc(0.5, -13, 3.2, 0, Math.PI * 2);
-      ctx.arc(0.5, 13, 3.2, 0, Math.PI * 2);
+      ctx.arc(-1.2, -15.5, 1.3, 0, Math.PI * 2);
+      ctx.arc(-1.2, 12.5, 1.3, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.restore();
 
       ctx.save();
-      ctx.font = '800 14px "Outfit", sans-serif';
+      ctx.font = '900 16px "Outfit", sans-serif';
       ctx.textAlign = 'center';
       ctx.fillStyle = '#FFFFFF';
-      ctx.shadowColor = 'rgba(0,0,0,0.85)';
-      ctx.shadowBlur = 4;
-      ctx.fillText(`${h.isAi ? 'AI' : `P${h.id}`}: ${h.score}`, h.baseX, h.baseY + 52);
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 4;
+      const lblY = h.baseY + (h.baseY > CENTER ? 68 : -58);
+      ctx.strokeText(`${h.isAi ? 'AI' : `P${h.id}`}: ${h.score}`, h.baseX, lblY);
+      ctx.fillText(`${h.isAi ? 'AI' : `P${h.id}`}: ${h.score}`, h.baseX, lblY);
       ctx.restore();
     };
 
     const drawLagoonItem = (o: LagoonOrb) => {
-      const bobScale = (1 + Math.sin(o.bobPhase) * 0.08) * 1.28;
+      const bobScale = (1 + Math.sin(o.bobPhase) * 0.08) * 1.34;
       const r = o.radius * bobScale;
       ctx.save();
       ctx.translate(o.x, o.y);
@@ -397,7 +468,7 @@ export const HappyHipposGame: React.FC<ActiveGameProps> = ({
     };
 
     const tick = (now: number) => {
-      const dt = Math.min(0.035, (now - lastTime) / 1000);
+      const dt = Math.min(0.032, (now - lastTime) / 1000);
       lastTime = now;
 
       if (isPausedRef.current) {
@@ -418,10 +489,11 @@ export const HappyHipposGame: React.FC<ActiveGameProps> = ({
         if (countdown <= 0) {
           setCountdownText('CHOMP!');
           soundEngine.playCountdownTick(true);
-          window.setTimeout(() => setCountdownText(''), 550);
+          countdownTimeoutId = window.setTimeout(() => setCountdownText(''), 550);
         }
       } else if (!finished) {
         remaining = Math.max(0, remaining - dt);
+        const isFinalTen = remaining <= 10;
         const ceilSec = Math.ceil(remaining);
         if (ceilSec !== lastSecondTick) {
           lastSecondTick = ceilSec;
@@ -429,44 +501,66 @@ export const HappyHipposGame: React.FC<ActiveGameProps> = ({
           if (ceilSec <= 5 && ceilSec > 0) soundEngine.playCountdownTick(false);
         }
 
-        while (orbs.length < 16) spawnOrb();
+        if (isFinalTen && !frenzyStarted) {
+          frenzyStarted = true;
+          soundEngine.playFrenzyAlert();
+          if (floatTexts.length >= 14) floatTexts.shift();
+          floatTexts.push({
+            x: CENTER,
+            y: CENTER,
+            text: 'FINAL 10s · GOLD RUSH!',
+            color: '#FACC15',
+            life: 1.5,
+          });
+        }
 
+        const targetOrbCount = isFinalTen ? 20 : 17;
+        for (let oIdx = orbs.length; oIdx < targetOrbCount; oIdx++) spawnOrb();
+
+        const driftRx = stageBounds.pondRx * 0.56;
+        const driftRy = stageBounds.pondRy * 0.56;
         for (const o of orbs) {
           o.bobPhase += dt * 4;
           o.x += o.vx * dt;
           o.y += o.vy * dt;
-          const dCenter = Math.hypot(o.x - CENTER, o.y - CENTER);
-          if (dCenter > 155) {
-            const nx = (o.x - CENTER) / dCenter;
-            const ny = (o.y - CENTER) / dCenter;
-            o.x = CENTER + nx * 154;
-            o.y = CENTER + ny * 154;
-            const dot = o.vx * nx + o.vy * ny;
+          const nx = (o.x - CENTER) / driftRx;
+          const ny = (o.y - CENTER) / driftRy;
+          const ellDist = Math.hypot(nx, ny);
+          if (ellDist > 1) {
+            const ux = nx / ellDist;
+            const uy = ny / ellDist;
+            o.x = CENTER + ux * driftRx * 0.99;
+            o.y = CENTER + uy * driftRy * 0.99;
+            const dot = o.vx * ux + o.vy * uy;
             if (dot > 0) {
-              o.vx -= 2 * dot * nx;
-              o.vy -= 2 * dot * ny;
+              o.vx -= 2 * dot * ux;
+              o.vy -= 2 * dot * uy;
             }
           }
         }
 
         let scoreChanged = false;
         for (const h of hippos) {
+          const anchor = getCornerCoords(h.id);
+          h.baseX = anchor.x;
+          h.baseY = anchor.y;
+          h.angleToCenter = Math.atan2(CENTER - h.baseY, CENTER - h.baseX);
           h.cooldown = Math.max(0, h.cooldown - dt);
 
           if (h.isAi) {
             h.aiTimer -= dt;
             if (h.aiTimer <= 0) {
-              h.aiTimer = 0.36 + Math.random() * 0.45;
-              // AI tries to target safe non-bomb orbs when aligned
+              h.aiTimer = 0.34 + Math.random() * 0.42;
+              const maxAimRange = Math.hypot(CENTER - h.baseX, CENTER - h.baseY) * 0.85;
               const safeTarget = orbs.some((o) => {
                 if (o.tier === 'bomb') return false;
                 const dx = o.x - h.baseX;
                 const dy = o.y - h.baseY;
                 const proj = dx * Math.cos(h.angleToCenter) + dy * Math.sin(h.angleToCenter);
                 const perp = Math.abs(-dx * Math.sin(h.angleToCenter) + dy * Math.cos(h.angleToCenter));
-                return proj > 50 && proj < 220 && perp < 45;
+                return proj > 55 && proj < maxAimRange && perp < 64;
               });
-              if (safeTarget || Math.random() < 0.25) {
+              if (safeTarget || Math.random() < 0.28) {
                 triggerLunge(h);
               }
             }
@@ -486,19 +580,21 @@ export const HappyHipposGame: React.FC<ActiveGameProps> = ({
             }
             h.jawOpen = Math.max(0, h.lunge);
 
-            const extendDist = h.lunge * 135;
-            const mouthX = h.baseX + Math.cos(h.angleToCenter) * (extendDist + 24);
-            const mouthY = h.baseY + Math.sin(h.angleToCenter) * (extendDist + 24);
+            const lungeSpan = Math.max(155, Math.hypot(CENTER - h.baseX, CENTER - h.baseY) * 0.72);
+            const extendDist = h.lunge * lungeSpan;
+            const mouthX = h.baseX + Math.cos(h.angleToCenter) * (extendDist + 42);
+            const mouthY = h.baseY + Math.sin(h.angleToCenter) * (extendDist + 42);
 
             for (let oi = orbs.length - 1; oi >= 0; oi--) {
               const o = orbs[oi];
-              if (Math.hypot(o.x - mouthX, o.y - mouthY) < o.radius + 32) {
+              if (Math.hypot(o.x - mouthX, o.y - mouthY) < o.radius + 46) {
                 h.score = Math.max(0, h.score + o.points);
                 scoreChanged = true;
 
                 if (o.tier === 'bomb') {
                   shake = 14;
                   soundEngine.playBombHit();
+                  if (floatTexts.length >= 14) floatTexts.shift();
                   floatTexts.push({
                     x: o.x,
                     y: o.y,
@@ -507,6 +603,7 @@ export const HappyHipposGame: React.FC<ActiveGameProps> = ({
                     life: 0.85,
                   });
                   for (let pi = 0; pi < 18; pi++) {
+                    if (pops.length >= 90) pops.shift();
                     const pa = Math.random() * Math.PI * 2;
                     const ps = 90 + Math.random() * 190;
                     pops.push({
@@ -516,12 +613,13 @@ export const HappyHipposGame: React.FC<ActiveGameProps> = ({
                       vy: Math.sin(pa) * ps,
                       color: pi % 2 === 0 ? '#EF4444' : '#F97316',
                       life: 0.45,
-                      size: 4 + Math.random() * 4.5,
+                      size: 4.5 + Math.random() * 4.5,
                     });
                   }
                 } else {
                   shake = Math.max(shake, o.tier === 'gold' ? 6 : 3.5);
                   soundEngine.playOrbEat(o.tier === 'gold' ? 'gold' : 'pearl');
+                  if (floatTexts.length >= 14) floatTexts.shift();
                   floatTexts.push({
                     x: o.x,
                     y: o.y,
@@ -530,6 +628,7 @@ export const HappyHipposGame: React.FC<ActiveGameProps> = ({
                     life: 0.7,
                   });
                   for (let pi = 0; pi < 10; pi++) {
+                    if (pops.length >= 90) pops.shift();
                     const pa = Math.random() * Math.PI * 2;
                     const ps = 80 + Math.random() * 140;
                     pops.push({
@@ -539,7 +638,7 @@ export const HappyHipposGame: React.FC<ActiveGameProps> = ({
                       vy: Math.sin(pa) * ps,
                       color: o.tier === 'gold' ? '#FACC15' : '#38BDF8',
                       life: 0.35,
-                      size: 3 + Math.random() * 3,
+                      size: 3.5 + Math.random() * 3.5,
                     });
                   }
                 }
@@ -599,6 +698,23 @@ export const HappyHipposGame: React.FC<ActiveGameProps> = ({
         mid: '#134E4A',
         bottom: '#061F20',
       });
+      stageBounds.left = stage.visibleLeft;
+      stageBounds.top = stage.visibleTop;
+      stageBounds.right = stage.visibleRight;
+      stageBounds.bottom = stage.visibleBottom;
+      stageBounds.w = stage.visibleW;
+      stageBounds.h = stage.visibleH;
+      stageBounds.pondRx = Math.max(296, stage.visibleW * 0.44);
+      stageBounds.pondRy = Math.max(296, stage.visibleH * 0.37);
+
+      // Sync hippo anchor coordinates cleanly with live stage bounds
+      for (const h of hippos) {
+        const anchor = getCornerCoords(h.id);
+        h.baseX = anchor.x;
+        h.baseY = anchor.y;
+        h.angleToCenter = Math.atan2(CENTER - h.baseY, CENTER - h.baseX);
+      }
+
       ctx.save();
       if (shake > 0.2) {
         ctx.translate((Math.random() - 0.5) * shake * 2, (Math.random() - 0.5) * shake * 2);
@@ -610,32 +726,75 @@ export const HappyHipposGame: React.FC<ActiveGameProps> = ({
         100,
         CENTER,
         CENTER,
-        Math.max(stage.visibleW, stage.visibleH) * 0.65
+        Math.max(stage.visibleW, stage.visibleH) * 0.72
       );
-      outerGrad.addColorStop(0, '#0D9488');
-      outerGrad.addColorStop(0.6, '#134E4A');
-      outerGrad.addColorStop(1, '#061F20');
+      outerGrad.addColorStop(0, '#14B8A6');
+      outerGrad.addColorStop(0.55, '#0F524C');
+      outerGrad.addColorStop(1, '#051B1C');
       ctx.fillStyle = outerGrad;
       ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
 
-      const pondGrad = ctx.createRadialGradient(CENTER, CENTER - 20, 20, CENTER, CENTER, POND_RADIUS);
-      pondGrad.addColorStop(0, '#22D3EE');
+      // Lush Tropical Bank Lily Pads along Perimeter
+      const lilyAngles = [0, 0.9, 1.85, 2.75, 3.65, 4.55, 5.45];
+      for (let li = 0; li < lilyAngles.length; li++) {
+        const la = lilyAngles[li] + Math.sin(ripplePhase * 0.5 + li) * 0.04;
+        const lx = CENTER + Math.cos(la) * (stageBounds.pondRx + 36);
+        const ly = CENTER + Math.sin(la) * (stageBounds.pondRy + 34);
+        ctx.save();
+        ctx.translate(lx, ly);
+        ctx.rotate(la);
+        ctx.fillStyle = '#15803D';
+        ctx.strokeStyle = '#4ADE80';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, 26, 0.35, Math.PI * 2 - 0.35);
+        ctx.lineTo(0, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Sandy / Turquoise Lagoon Rim & Water Basin filling full viewport height/width
+      ctx.fillStyle = 'rgba(13, 148, 136, 0.45)';
+      ctx.beginPath();
+      ctx.ellipse(CENTER, CENTER, stageBounds.pondRx + 18, stageBounds.pondRy + 18, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      const pondGrad = ctx.createRadialGradient(
+        CENTER,
+        CENTER - 30,
+        28,
+        CENTER,
+        CENTER,
+        Math.max(stageBounds.pondRx, stageBounds.pondRy)
+      );
+      pondGrad.addColorStop(0, '#38BDF8');
       pondGrad.addColorStop(0.55, '#0284C7');
-      pondGrad.addColorStop(1, '#0F172A');
+      pondGrad.addColorStop(1, '#0C4A6E');
       ctx.fillStyle = pondGrad;
       ctx.strokeStyle = '#99F6E4';
-      ctx.lineWidth = 5;
+      ctx.lineWidth = 7;
       ctx.beginPath();
-      ctx.arc(CENTER, CENTER, POND_RADIUS, 0, Math.PI * 2);
+      ctx.ellipse(CENTER, CENTER, stageBounds.pondRx, stageBounds.pondRy, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      ctx.strokeStyle = 'rgba(255,255,255,0.14)';
-      ctx.lineWidth = 2;
+      // Animated Water Ripple Rings scaled cleanly to the Lagoon
+      ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+      ctx.lineWidth = 2.5;
       [0, 1, 2].forEach((ringIdx) => {
-        const r = ((ripplePhase * 42 + ringIdx * 78) % (POND_RADIUS - 20)) + 15;
+        const t = ((ripplePhase * 0.24 + ringIdx * 0.33) % 1);
         ctx.beginPath();
-        ctx.arc(CENTER, CENTER, r, 0, Math.PI * 2);
+        ctx.ellipse(
+          CENTER,
+          CENTER,
+          stageBounds.pondRx * (0.12 + t * 0.82),
+          stageBounds.pondRy * (0.12 + t * 0.82),
+          0,
+          0,
+          Math.PI * 2
+        );
         ctx.stroke();
       });
 
@@ -671,7 +830,10 @@ export const HappyHipposGame: React.FC<ActiveGameProps> = ({
     };
 
     rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
+    return () => {
+      cancelAnimationFrame(rafId);
+      if (countdownTimeoutId !== null) window.clearTimeout(countdownTimeoutId);
+    };
   }, [matchSeed, playerCount, onMatchComplete]);
 
   useEffect(() => {
@@ -767,6 +929,12 @@ export const HappyHipposGame: React.FC<ActiveGameProps> = ({
       <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
+          onPointerDown={() => {
+            if (playerCount === 1) {
+              soundEngine.unlockNow();
+              chompReqRef.current[1] = true;
+            }
+          }}
           className="block h-full w-full"
         />
 
@@ -780,6 +948,11 @@ export const HappyHipposGame: React.FC<ActiveGameProps> = ({
 
         {playerCount === 1 ? (
           renderChompCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : playerCount === 2 ? (
+          <>
+            {renderChompCorner(1, 'absolute bottom-2.5 left-2.5')}
+            {renderChompCorner(2, 'absolute top-2.5 right-2.5')}
+          </>
         ) : (
           <>
             {renderChompCorner(1, 'absolute bottom-2.5 left-2.5')}

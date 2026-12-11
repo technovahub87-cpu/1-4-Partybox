@@ -202,6 +202,7 @@ export const ThrowGame: React.FC<ActiveGameProps> = ({
     let hudSyncTimer = 0;
     let finished = false;
     let rafId = 0;
+    let countdownClearTimer: number | null = null;
     let lastTime = performance.now();
 
     const syncHud = () => setHudPlayers(players.map((p) => ({ ...p })));
@@ -209,6 +210,7 @@ export const ThrowGame: React.FC<ActiveGameProps> = ({
     soundEngine.playCountdownTick(false);
 
     const spawnBurst = (x: number, y: number, color: string, count = 18) => {
+      if (particles.length > 90) particles.splice(0, particles.length - 90);
       for (let i = 0; i < count; i++) {
         const a = Math.random() * Math.PI * 2;
         const s = 70 + Math.random() * 250;
@@ -252,6 +254,7 @@ export const ThrowGame: React.FC<ActiveGameProps> = ({
       const dist = 160 + Math.max(0.25, p.power) * 265;
       const targetX = p.baseX + Math.cos(p.aimAngle) * dist;
       const targetY = Math.max(150, p.baseY + Math.sin(p.aimAngle) * dist);
+      if (discs.length >= 16) discs.shift();
       discs.push({
         ownerId: p.id,
         color: p.color,
@@ -299,9 +302,13 @@ export const ThrowGame: React.FC<ActiveGameProps> = ({
       // Brass Mechanical Target Rails
       for (const y of laneYs) {
         ctx.fillStyle = '#0F172A';
-        ctx.fillRect(stage.visibleLeft + 20, y + 36, stage.visibleW - 40, 8);
+        ctx.beginPath();
+        ctx.roundRect(stage.visibleLeft + 20, y + 36, stage.visibleW - 40, 8, 4);
+        ctx.fill();
         ctx.fillStyle = '#F59E0B';
-        ctx.fillRect(stage.visibleLeft + 20, y + 38, stage.visibleW - 40, 2.5);
+        ctx.beginPath();
+        ctx.roundRect(stage.visibleLeft + 22, y + 38, stage.visibleW - 44, 2.5, 1.25);
+        ctx.fill();
       }
     };
 
@@ -443,7 +450,8 @@ export const ThrowGame: React.FC<ActiveGameProps> = ({
         if (countdownTimer <= 0) {
           setCountdownText('THROW!');
           soundEngine.playCountdownTick(true);
-          window.setTimeout(() => setCountdownText(''), 520);
+          if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
+          countdownClearTimer = window.setTimeout(() => setCountdownText(''), 520);
         }
       } else if (!finished) {
         remaining = Math.max(0, remaining - dt);
@@ -543,6 +551,7 @@ export const ThrowGame: React.FC<ActiveGameProps> = ({
                 const pts = basePts + (isBullseye ? 2 : 0);
                 owner.score += pts;
                 spawnBurst(hitTarget.x, hitTarget.y, d.color, 24);
+                if (callouts.length >= 14) callouts.shift();
                 callouts.push({
                   x: hitTarget.x,
                   y: hitTarget.y - 16,
@@ -731,7 +740,10 @@ export const ThrowGame: React.FC<ActiveGameProps> = ({
     };
 
     rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
+    return () => {
+      cancelAnimationFrame(rafId);
+      if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
+    };
   }, [matchSeed, onMatchComplete, playerCount, selectedMode]);
 
   useEffect(() => {
@@ -812,7 +824,7 @@ export const ThrowGame: React.FC<ActiveGameProps> = ({
         </div>
         <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5">
           <Hand className="h-3 w-3" aria-hidden="true" />
-          {pressed ? 'Release!' : 'Throw!'}
+          {pressed ? 'Release!' : `${hud.score} pts`}
         </span>
       </button>
     );
@@ -873,6 +885,11 @@ export const ThrowGame: React.FC<ActiveGameProps> = ({
 
         {playerCount === 1 ? (
           renderRoundCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : playerCount === 2 ? (
+          <>
+            {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
+            {renderRoundCorner(2, 'absolute top-2.5 right-2.5')}
+          </>
         ) : (
           <>
             {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}

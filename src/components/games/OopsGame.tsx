@@ -182,6 +182,7 @@ export const OopsGame: React.FC<ActiveGameProps> = ({
 
   const spawnSparks = useCallback((x: number, y: number, color: string, count = 12) => {
     for (let i = 0; i < count; i++) {
+      if (sparksRef.current.length >= 90) sparksRef.current.shift();
       const a = Math.random() * Math.PI * 2;
       const spd = 70 + Math.random() * 190;
       sparksRef.current.push({
@@ -349,7 +350,7 @@ export const OopsGame: React.FC<ActiveGameProps> = ({
     };
 
     const step = (now: number) => {
-      const dt = Math.min(0.05, (now - last) / 1000);
+      const dt = Math.min(0.032, (now - last) / 1000);
       last = now;
 
       if (!isPausedRef.current) {
@@ -688,7 +689,9 @@ export const OopsGame: React.FC<ActiveGameProps> = ({
             ctx.strokeStyle = 'rgba(255,255,255,0.12)';
             ctx.setLineDash([5, 5]);
             ctx.lineWidth = 1.5;
-            ctx.strokeRect(tile.x + 4, tile.y + 4, TILE_W - 8, TILE_H - 8);
+            ctx.beginPath();
+            ctx.roundRect(tile.x + 4, tile.y + 4, TILE_W - 8, TILE_H - 8, 10);
+            ctx.stroke();
             ctx.restore();
             continue;
           }
@@ -1005,13 +1008,14 @@ export const OopsGame: React.FC<ActiveGameProps> = ({
           style={{ borderColor: slot.metallicRim, touchAction: 'none' }}
         >
           <span
-            className={`corner-pad-round p${slotId} flex h-12 w-12 sm:h-14 sm:w-14 items-center justify-center font-display text-xs sm:text-sm font-extrabold transition-transform duration-75`}
+            className={`corner-pad-round p${slotId} flex h-14 w-14 sm:h-16 sm:w-16 flex-col items-center justify-center leading-tight font-display text-xs sm:text-sm font-extrabold transition-transform duration-75`}
             style={{
               color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
               transform: `translate3d(${offset.x}px, ${offset.y}px, 0)`,
             }}
           >
-            {slot.label}
+            <span>{slot.label}</span>
+            <span className="text-[10px] font-bold opacity-90">{status?.score ?? 0} pts</span>
           </span>
         </div>
 
@@ -1098,6 +1102,11 @@ export const OopsGame: React.FC<ActiveGameProps> = ({
 
         {playerCount === 1 ? (
           renderCornerControls(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : playerCount === 2 ? (
+          <>
+            {renderCornerControls(1, 'absolute bottom-2.5 left-2.5')}
+            {renderCornerControls(2, 'absolute top-2.5 right-2.5')}
+          </>
         ) : (
           <>
             {renderCornerControls(1, 'absolute bottom-2.5 left-2.5')}

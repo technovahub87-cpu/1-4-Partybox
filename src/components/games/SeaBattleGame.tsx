@@ -189,6 +189,8 @@ export const SeaBattleGame: React.FC<ActiveGameProps> = ({
     let hudSyncTimer = 0;
     let finished = false;
     let rafId = 0;
+    let countdownClearTimer: number | null = null;
+    const crateTimers = new Set<number>();
     let lastTime = performance.now();
 
     const syncHud = () => setHudShips(ships.map((s) => ({ ...s })));
@@ -197,6 +199,7 @@ export const SeaBattleGame: React.FC<ActiveGameProps> = ({
 
     const spawnSplash = (x: number, y: number, color: string, count = 18) => {
       for (let i = 0; i < count; i++) {
+        if (particles.length >= 90) particles.shift();
         const a = -Math.PI + Math.random() * Math.PI * 1.2;
         const sp = 70 + Math.random() * 220;
         particles.push({
@@ -209,6 +212,7 @@ export const SeaBattleGame: React.FC<ActiveGameProps> = ({
           size: 3 + Math.random() * 4.5,
         });
       }
+      if (ripples.length >= 16) ripples.shift();
       ripples.push({ x, y, r: 10, color, life: 0.7 });
     };
 
@@ -252,6 +256,7 @@ export const SeaBattleGame: React.FC<ActiveGameProps> = ({
       if (ship.salvoCharge > 0) ship.salvoCharge -= 1;
 
       for (const ang of angles) {
+        if (shells.length >= 24) shells.shift();
         const tx = Math.max(85, Math.min(ARENA_W - 85, ship.x + Math.cos(ang) * dist));
         const ty = Math.max(120, Math.min(ARENA_H - 75, ship.y + Math.sin(ang) * dist));
         shells.push({
@@ -485,7 +490,7 @@ export const SeaBattleGame: React.FC<ActiveGameProps> = ({
         if (countdownTimer <= 0) {
           setCountdownText('FIRE!');
           soundEngine.playCountdownTick(true);
-          window.setTimeout(() => setCountdownText(''), 520);
+          countdownClearTimer = window.setTimeout(() => setCountdownText(''), 520);
         }
       } else if (!finished) {
         remaining = Math.max(0, remaining - dt);
@@ -586,6 +591,7 @@ export const SeaBattleGame: React.FC<ActiveGameProps> = ({
                   const mult = barrage ? 2 : 1;
                   const pts = (25 + Math.min(15, (owner.streak - 1) * 5)) * mult;
                   owner.score += pts;
+                  if (callouts.length >= 14) callouts.shift();
                   callouts.push({
                     x: target.x,
                     y: target.y - 44,
@@ -616,6 +622,7 @@ export const SeaBattleGame: React.FC<ActiveGameProps> = ({
                   if (owner) {
                     owner.salvoCharge = 2;
                     owner.score += 15;
+                    if (callouts.length >= 14) callouts.shift();
                     callouts.push({
                       x: cr.x,
                       y: cr.y - 24,
@@ -626,10 +633,12 @@ export const SeaBattleGame: React.FC<ActiveGameProps> = ({
                   }
                   spawnSplash(cr.x, cr.y, '#FACC15', 22);
                   soundEngine.playPowerUp();
-                  window.setTimeout(() => {
+                  const cTimer = window.setTimeout(() => {
+                    crateTimers.delete(cTimer);
                     cr.x = ARENA_W / 2 + (Math.random() - 0.5) * 90;
                     cr.active = true;
                   }, 4200);
+                  crateTimers.add(cTimer);
                   syncHud();
                   break;
                 }
@@ -804,7 +813,12 @@ export const SeaBattleGame: React.FC<ActiveGameProps> = ({
     };
 
     rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
+    return () => {
+      cancelAnimationFrame(rafId);
+      if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
+      crateTimers.forEach((t) => window.clearTimeout(t));
+      crateTimers.clear();
+    };
   }, [matchSeed, onMatchComplete, playerCount, selectedMode]);
 
   useEffect(() => {
@@ -885,7 +899,7 @@ export const SeaBattleGame: React.FC<ActiveGameProps> = ({
         </div>
         <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5">
           <Hand className="h-3 w-3" aria-hidden="true" />
-          {pressed ? 'Release!' : 'Fire!'}
+          {hud.score} pts · {pressed ? 'Release!' : 'Fire!'}
         </span>
       </button>
     );
@@ -952,6 +966,11 @@ export const SeaBattleGame: React.FC<ActiveGameProps> = ({
 
         {playerCount === 1 ? (
           renderRoundCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : playerCount === 2 ? (
+          <>
+            {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
+            {renderRoundCorner(2, 'absolute top-2.5 right-2.5')}
+          </>
         ) : (
           <>
             {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}

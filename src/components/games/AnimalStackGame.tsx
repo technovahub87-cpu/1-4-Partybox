@@ -192,6 +192,7 @@ export const AnimalStackGame: React.FC<ActiveGameProps> = ({
     let hudSyncTimer = 0;
     let finished = false;
     let rafId = 0;
+    let countdownClearTimer: number | null = null;
     let lastTime = performance.now();
 
     const syncHud = () => setHudPlayers(players.map((p) => ({ ...p, tower: [...p.tower] })));
@@ -200,6 +201,7 @@ export const AnimalStackGame: React.FC<ActiveGameProps> = ({
 
     const spawnBurst = (x: number, y: number, color: string, count = 18) => {
       for (let i = 0; i < count; i++) {
+        if (sparkles.length >= 90) sparkles.shift();
         const a = Math.random() * Math.PI * 2;
         const s = 60 + Math.random() * 190;
         sparkles.push({
@@ -589,7 +591,7 @@ export const AnimalStackGame: React.FC<ActiveGameProps> = ({
         if (countdownTimer <= 0) {
           setCountdownText('STACK!');
           soundEngine.playCountdownTick(true);
-          window.setTimeout(() => setCountdownText(''), 520);
+          countdownClearTimer = window.setTimeout(() => setCountdownText(''), 520);
         }
       } else if (!finished) {
         remaining = Math.max(0, remaining - dt);
@@ -667,6 +669,7 @@ export const AnimalStackGame: React.FC<ActiveGameProps> = ({
                   const pts = 3 + Math.min(4, p.combo);
                   p.score += pts;
                   spawnBurst(towerTopWorldX, targetLandY + p.cameraY, '#FDE047', 22);
+                  if (callouts.length >= 14) callouts.shift();
                   callouts.push({
                     x: p.laneX,
                     y: targetLandY + p.cameraY - 28,
@@ -680,6 +683,7 @@ export const AnimalStackGame: React.FC<ActiveGameProps> = ({
                   p.swayAmp = Math.min(28, p.swayAmp + Math.abs(dx) * 0.25);
                   p.score += 2;
                   spawnBurst(f.x, targetLandY + p.cameraY, p.color, 12);
+                  if (callouts.length >= 14) callouts.shift();
                   callouts.push({
                     x: p.laneX,
                     y: targetLandY + p.cameraY - 24,
@@ -693,6 +697,7 @@ export const AnimalStackGame: React.FC<ActiveGameProps> = ({
               } else {
                 // Missed or leaned too far -> topple top 2 critters comically!
                 p.combo = 0;
+                if (tumbled.length >= 20) tumbled.shift();
                 tumbled.push({
                   kind: f.kind,
                   x: f.x,
@@ -707,6 +712,7 @@ export const AnimalStackGame: React.FC<ActiveGameProps> = ({
                 });
                 if (p.tower.length > 2) {
                   const popped = p.tower.pop()!;
+                  if (tumbled.length >= 20) tumbled.shift();
                   tumbled.push({
                     kind: popped.kind,
                     x: towerTopWorldX,
@@ -723,6 +729,7 @@ export const AnimalStackGame: React.FC<ActiveGameProps> = ({
                 p.swayAmp = Math.max(0, p.swayAmp * 0.5);
                 p.score = Math.max(0, p.score - 1);
                 spawnBurst(towerTopWorldX, targetLandY + p.cameraY, '#FB7185', 18);
+                if (callouts.length >= 14) callouts.shift();
                 callouts.push({
                   x: p.laneX,
                   y: targetLandY + p.cameraY - 30,
@@ -932,7 +939,10 @@ export const AnimalStackGame: React.FC<ActiveGameProps> = ({
     };
 
     rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
+    return () => {
+      cancelAnimationFrame(rafId);
+      if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
+    };
   }, [matchSeed, onMatchComplete, playerCount, selectedMode]);
 
   useEffect(() => {
@@ -998,9 +1008,9 @@ export const AnimalStackGame: React.FC<ActiveGameProps> = ({
           <Layers className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-1 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-1">
+        <span className="mt-1 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-1 tabular-nums">
           <Hand className="h-3.5 w-3.5" aria-hidden="true" />
-          Drop!
+          {`${hud.score} pts`}
         </span>
       </button>
     );
@@ -1061,6 +1071,11 @@ export const AnimalStackGame: React.FC<ActiveGameProps> = ({
 
         {playerCount === 1 ? (
           renderRoundCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : playerCount === 2 ? (
+          <>
+            {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
+            {renderRoundCorner(2, 'absolute top-2.5 right-2.5')}
+          </>
         ) : (
           <>
             {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}

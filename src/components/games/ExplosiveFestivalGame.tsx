@@ -199,8 +199,10 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
     let remaining = MATCH_DURATION;
     let finished = false;
     let hudSync = 0;
+    let countdownClearTimer: number | null = null;
 
     const spawnLantern = () => {
+      if (lanterns.length >= 14) lanterns.shift();
       const cols = ['#FACC15', '#FB7185', '#38BDF8', '#A78BFA'];
       lanterns.push({
         id: lanternIdSeq++,
@@ -218,6 +220,7 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
     const spawnSparks = (x: number, y: number, color: string, count = 18) => {
       const palette = [color, '#FDE047', '#FFFFFF'];
       for (let i = 0; i < count; i++) {
+        if (sparks.length >= 90) sparks.shift();
         const ang = (Math.PI * 2 * i) / count + Math.random() * 0.35;
         const spd = 75 + Math.random() * 220;
         sparks.push({
@@ -233,12 +236,14 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
     };
 
     const spawnFloat = (x: number, y: number, text: string, color: string) => {
+      if (floats.length >= 14) floats.shift();
       floats.push({ x, y, text, color, life: 0.9 });
     };
 
     const detonateRocket = (x: number, y: number, ownerId: number, color: string) => {
       soundEngine.playFestivalBoom();
       spawnSparks(x, y, color, 26);
+      if (blasts.length >= 20) blasts.shift();
       blasts.push({
         ownerId,
         x,
@@ -453,8 +458,10 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
         ctx.stroke();
 
         ctx.fillStyle = '#78350F';
-        ctx.fillRect(-7, -20, 14, 4);
-        ctx.fillRect(-7, 16, 14, 4);
+        ctx.beginPath();
+        ctx.roundRect(-7, -20, 14, 4, 2);
+        ctx.roundRect(-7, 16, 14, 4, 2);
+        ctx.fill();
         ctx.restore();
       }
 
@@ -613,7 +620,7 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
     let rafId = 0;
 
     const tick = (now: number) => {
-      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      const dt = Math.min(0.032, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
 
       if (!isPausedRef.current && !finished) {
@@ -636,7 +643,7 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
           if (countdownTimer <= 0) {
             soundEngine.playCountdownTick(true);
             setCountdownText('IGNITE!');
-            window.setTimeout(() => setCountdownText(''), 500);
+            countdownClearTimer = window.setTimeout(() => setCountdownText(''), 500);
           }
         } else {
           remaining = Math.max(0, remaining - dt);
@@ -731,6 +738,7 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
               if (wantsFire && p.fireCooldown <= 0) {
                 p.fireCooldown = 0.55;
                 soundEngine.playFestivalRocket();
+                if (rockets.length >= 24) rockets.shift();
                 rockets.push({
                   ownerId: p.id,
                   color: p.color,
@@ -877,6 +885,7 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
 
     return () => {
       cancelAnimationFrame(rafId);
+      if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
       window.removeEventListener('keydown', keyDown);
       window.removeEventListener('keyup', keyUp);
     };
@@ -936,9 +945,9 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
           <Sparkles className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-1">
+        <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-1 tabular-nums">
           <Hand className="h-3 w-3" aria-hidden="true" />
-          Fire!
+          {`${hud.score} pts`}
         </span>
       </button>
     );
@@ -1005,6 +1014,11 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
 
         {playerCount === 1 ? (
           renderRoundCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : playerCount === 2 ? (
+          <>
+            {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
+            {renderRoundCorner(2, 'absolute top-2.5 right-2.5')}
+          </>
         ) : (
           <>
             {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}

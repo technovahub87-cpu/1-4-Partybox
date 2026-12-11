@@ -121,6 +121,13 @@ export function App() {
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => soundEngine.isEnabled());
   const [statsOpen, setStatsOpen] = useState<boolean>(false);
   const [stats, setStats] = useState<HubStats>(() => loadHubStats());
+  const [winStreaks, setWinStreaks] = useState<Record<1 | 2 | 3 | 4, number>>({
+    1: 0,
+    2: 0,
+    3: 0,
+    4: 0,
+  });
+  const [lastWinCallout, setLastWinCallout] = useState<string | null>(null);
 
   const selectedPlayers: PlayerCount = useMemo(
     () => modeToPlayerCount(selectedMode),
@@ -235,6 +242,44 @@ export function App() {
   }, [activeGameId, partyRun]);
 
   const handleMatchComplete = useCallback((result: MatchResult) => {
+    const winnerSlots = result.entries.filter((e) => e.isWinner).map((e) => e.slotId);
+    const nonTieWinners = winnerSlots.length < result.entries.length ? winnerSlots : [];
+    setWinStreaks((prev) => {
+      const next: Record<1 | 2 | 3 | 4, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
+      let bestStreak = 0;
+      let brokenStreakOwner: number | null = null;
+      ([1, 2, 3, 4] as const).forEach((id) => {
+        if (nonTieWinners.includes(id)) {
+          next[id] = (prev[id] ?? 0) + 1;
+          if (next[id] > bestStreak) bestStreak = next[id];
+        } else if ((prev[id] ?? 0) >= 2 && nonTieWinners.length > 0) {
+          brokenStreakOwner = id;
+        }
+      });
+
+      const sortedScores = [...result.entries].sort((a, b) => b.numericScore - a.numericScore);
+      const closeMargin =
+        sortedScores.length >= 2 &&
+        sortedScores[0].numericScore > 0 &&
+        sortedScores[0].numericScore - sortedScores[1].numericScore <= 2;
+
+      if (bestStreak >= 2) {
+        const hotWinners = nonTieWinners
+          .filter((id) => next[id] >= 2)
+          .map((id) => `P${id}`)
+          .join(' & ');
+        setLastWinCallout(`🔥 ${hotWinners || 'Winner'} on a ${bestStreak}-Win Streak!`);
+        soundEngine.playStreakChime(bestStreak);
+      } else if (brokenStreakOwner !== null) {
+        setLastWinCallout(`⚡ Streak Breaker! P${brokenStreakOwner}'s hot streak ended!`);
+      } else if (closeMargin && nonTieWinners.length > 0) {
+        setLastWinCallout(`⚡ Photo Finish Clutch Win!`);
+      } else {
+        setLastWinCallout(null);
+      }
+      return next;
+    });
+
     // Award Party Run placement points (3 / 2 / 1 / 0) once per round
     setPartyRun((prev) => {
       if (!prev.active || prev.completedRounds >= prev.round) return prev;
@@ -398,8 +443,10 @@ export function App() {
       selectedMode,
       partyRun,
       onRestartPartyRun: handleStartPartyRun,
+      winStreaks,
+      lastWinCallout,
     }),
-    [selectedMode, partyRun, handleStartPartyRun]
+    [selectedMode, partyRun, handleStartPartyRun, winStreaks, lastWinCallout]
   );
 
   const renderPlayableGame = () => {

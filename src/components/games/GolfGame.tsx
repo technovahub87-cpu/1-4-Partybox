@@ -229,6 +229,7 @@ export const GolfGame: React.FC<ActiveGameProps> = ({
     let elapsed = 0;
     let finished = false;
     let rafId = 0;
+    let countdownClearTimer: number | null = null;
     let lastTime = performance.now();
 
     const particles: Array<{
@@ -284,6 +285,7 @@ export const GolfGame: React.FC<ActiveGameProps> = ({
     soundEngine.playCountdownTick(false);
 
     const spawnBurst = (x: number, y: number, color: string, count = 20) => {
+      if (particles.length > 80) particles.splice(0, particles.length - 80);
       for (let i = 0; i < count; i++) {
         const a = Math.random() * Math.PI * 2;
         const s = 60 + Math.random() * 220;
@@ -577,7 +579,8 @@ export const GolfGame: React.FC<ActiveGameProps> = ({
         if (countdownTimer <= 0) {
           setCountdownText('TEE OFF!');
           soundEngine.playCountdownTick(true);
-          window.setTimeout(() => setCountdownText(''), 520);
+          if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
+          countdownClearTimer = window.setTimeout(() => setCountdownText(''), 520);
         }
       } else if (!finished && active) {
         phaseTimer += dt;
@@ -774,14 +777,24 @@ export const GolfGame: React.FC<ActiveGameProps> = ({
         ctx.setLineDash([]);
 
         if (isCharging) {
-          ctx.fillStyle = 'rgba(9,13,22,0.85)';
-          ctx.fillRect(active.x - 36, active.y - 34, 72, 11);
+          ctx.fillStyle = 'rgba(9,13,22,0.88)';
+          ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.roundRect(active.x - 36, active.y - 34, 72, 11, 5.5);
+          ctx.fill();
+          ctx.stroke();
+
           const pGrad = ctx.createLinearGradient(active.x - 35, 0, active.x + 35, 0);
           pGrad.addColorStop(0, '#4ADE80');
           pGrad.addColorStop(0.65, '#FACC15');
           pGrad.addColorStop(1, '#EF4444');
           ctx.fillStyle = pGrad;
-          ctx.fillRect(active.x - 34, active.y - 32, power * 68, 7);
+          if (power > 0.02) {
+            ctx.beginPath();
+            ctx.roundRect(active.x - 34, active.y - 32, Math.max(4, power * 68), 7, 3.5);
+            ctx.fill();
+          }
         }
         ctx.restore();
       }
@@ -871,6 +884,7 @@ export const GolfGame: React.FC<ActiveGameProps> = ({
     rafId = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(rafId);
+      if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
       canvas.removeEventListener('pointerdown', handleCanvasDown);
       window.removeEventListener('pointermove', handleCanvasMove);
       window.removeEventListener('pointerup', handleCanvasUp);
@@ -957,7 +971,7 @@ export const GolfGame: React.FC<ActiveGameProps> = ({
         </div>
         <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5">
           <Hand className="h-3 w-3" aria-hidden="true" />
-          {isMyTurn ? 'Aim/Putt' : 'Wait'}
+          {isMyTurn ? `Putt · ${hud.totalStrokes} str` : `${hud.totalStrokes} str`}
         </span>
       </button>
     );
@@ -1019,6 +1033,11 @@ export const GolfGame: React.FC<ActiveGameProps> = ({
 
         {playerCount === 1 ? (
           renderRoundCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : playerCount === 2 ? (
+          <>
+            {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
+            {renderRoundCorner(2, 'absolute top-2.5 right-2.5')}
+          </>
         ) : (
           <>
             {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}

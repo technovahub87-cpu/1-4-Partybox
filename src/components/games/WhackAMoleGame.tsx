@@ -194,6 +194,7 @@ export const WhackAMoleGame: React.FC<ActiveGameProps> = ({
     let hudSyncTimer = 0;
     let finished = false;
     let rafId = 0;
+    let countdownClearTimer: number | null = null;
     let lastTime = performance.now();
 
     const syncHud = () => setHudPlayers(players.map((p) => ({ ...p })));
@@ -202,6 +203,7 @@ export const WhackAMoleGame: React.FC<ActiveGameProps> = ({
 
     const spawnBurst = (x: number, y: number, color: string, count = 14) => {
       for (let i = 0; i < count; i++) {
+        if (particles.length >= 90) particles.shift();
         const a = Math.random() * Math.PI * 2;
         const spd = 65 + Math.random() * 210;
         particles.push({
@@ -235,6 +237,7 @@ export const WhackAMoleGame: React.FC<ActiveGameProps> = ({
 
       if (!hitBurrow) {
         soundEngine.playClick();
+        if (shockwaves.length >= 16) shockwaves.shift();
         shockwaves.push({ x: p.x, y: p.y, r: 10, color: 'rgba(255,255,255,0.45)', life: 0.25 });
         return;
       }
@@ -248,7 +251,9 @@ export const WhackAMoleGame: React.FC<ActiveGameProps> = ({
         p.stunTimer = 0.55;
         soundEngine.playMoleBonk('helmet');
         spawnBurst(hitBurrow.cx, hitBurrow.cy - 22, '#94A3B8', 16);
+        if (shockwaves.length >= 16) shockwaves.shift();
         shockwaves.push({ x: hitBurrow.cx, y: hitBurrow.cy - 18, r: 16, color: '#EF4444', life: 0.38 });
+        if (callouts.length >= 14) callouts.shift();
         callouts.push({
           x: hitBurrow.cx,
           y: hitBurrow.cy - 48,
@@ -269,6 +274,7 @@ export const WhackAMoleGame: React.FC<ActiveGameProps> = ({
 
         soundEngine.playMoleBonk(isGold ? 'golden' : 'normal');
         spawnBurst(hitBurrow.cx, hitBurrow.cy - 24, isGold ? '#FACC15' : p.color, isGold ? 22 : 14);
+        if (shockwaves.length >= 16) shockwaves.shift();
         shockwaves.push({
           x: hitBurrow.cx,
           y: hitBurrow.cy - 16,
@@ -276,6 +282,7 @@ export const WhackAMoleGame: React.FC<ActiveGameProps> = ({
           color: isGold ? '#FDE047' : p.color,
           life: 0.36,
         });
+        if (callouts.length >= 14) callouts.shift();
         callouts.push({
           x: hitBurrow.cx,
           y: hitBurrow.cy - 52,
@@ -536,7 +543,9 @@ export const WhackAMoleGame: React.FC<ActiveGameProps> = ({
 
       // Wooden Garden Fence along horizon
       ctx.fillStyle = '#FEF3C7';
-      ctx.fillRect(stage.visibleLeft, 86, stage.visibleW, 12);
+      ctx.beginPath();
+      ctx.roundRect(stage.visibleLeft, 86, stage.visibleW, 12, 4);
+      ctx.fill();
       const startFenceX = Math.floor(stage.visibleLeft / 44) * 44 + 18;
       for (let fx = startFenceX; fx < stage.visibleRight; fx += 44) {
         ctx.beginPath();
@@ -675,7 +684,7 @@ export const WhackAMoleGame: React.FC<ActiveGameProps> = ({
     };
 
     const tick = (now: number) => {
-      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      const dt = Math.min(0.032, (now - lastTime) / 1000);
       lastTime = now;
 
       if (!isPausedRef.current && !finished) {
@@ -713,7 +722,8 @@ export const WhackAMoleGame: React.FC<ActiveGameProps> = ({
           if (countdownTimer <= 0) {
             setCountdownText('GO!');
             soundEngine.playCountdownTick(true);
-            setTimeout(() => setCountdownText(''), 500);
+            if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
+            countdownClearTimer = window.setTimeout(() => setCountdownText(''), 500);
           }
         } else {
           remaining = Math.max(0, remaining - dt);
@@ -857,6 +867,7 @@ export const WhackAMoleGame: React.FC<ActiveGameProps> = ({
 
     return () => {
       cancelAnimationFrame(rafId);
+      if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
       window.removeEventListener('keydown', keyDown);
       window.removeEventListener('keyup', keyUp);
       canvas.removeEventListener('pointerdown', onCanvasPointerDown);
@@ -919,7 +930,7 @@ export const WhackAMoleGame: React.FC<ActiveGameProps> = ({
         </div>
         <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5">
           <Hand className="h-3 w-3" aria-hidden="true" />
-          Whack!
+          {`${hud.score} pts`}
         </span>
       </button>
     );
@@ -986,6 +997,11 @@ export const WhackAMoleGame: React.FC<ActiveGameProps> = ({
 
         {playerCount === 1 ? (
           renderRoundCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : playerCount === 2 ? (
+          <>
+            {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
+            {renderRoundCorner(2, 'absolute top-2.5 right-2.5')}
+          </>
         ) : (
           <>
             {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}

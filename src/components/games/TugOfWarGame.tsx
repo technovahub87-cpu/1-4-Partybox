@@ -16,6 +16,7 @@ interface TugParticle {
   color: string;
   life: number;
   size: number;
+  isDust?: boolean;
 }
 
 const ARENA_W = 860;
@@ -112,25 +113,55 @@ export const TugOfWarGame: React.FC<ActiveGameProps> = ({
     let shake = 0;
     let finished = false;
     let rafId = 0;
+    let countdownClearTimer: number | null = null;
     let lastTime = performance.now();
+
+    const darkColors: Record<number, string> = {
+      1: '#881337',
+      2: '#1E3A8A',
+      3: '#14532D',
+      4: '#854D0E',
+    };
 
     soundEngine.playCountdownTick(false);
 
-    const spawnPullSparks = (x: number, y: number, color: string, dir: number, count: number) => {
+    const spawnPullEffects = (
+      ropeSparkX: number,
+      bootX: number,
+      deckGroundY: number,
+      color: string,
+      dir: number,
+      count: number
+    ) => {
       for (let i = 0; i < count; i++) {
+        if (particles.length >= 82) particles.shift();
         particles.push({
-          x,
-          y: y + (Math.random() - 0.5) * 24,
-          vx: dir * (70 + Math.random() * 170),
-          vy: -40 - Math.random() * 120,
+          x: ropeSparkX,
+          y: deckGroundY - 64 + (Math.random() - 0.5) * 20,
+          vx: dir * (75 + Math.random() * 175),
+          vy: -45 - Math.random() * 115,
           color,
-          life: 0.35 + Math.random() * 0.25,
+          life: 0.36 + Math.random() * 0.24,
           size: 3 + Math.random() * 3.5,
+        });
+      }
+      // Boot chalk/dust clouds kicking behind sliding heels
+      for (let d = 0; d < 2; d++) {
+        if (particles.length >= 82) particles.shift();
+        particles.push({
+          x: bootX + (Math.random() - 0.5) * 26,
+          y: deckGroundY - 6,
+          vx: dir * (35 + Math.random() * 65),
+          vy: -18 - Math.random() * 42,
+          color: '#E2E8F0',
+          life: 0.48 + Math.random() * 0.22,
+          size: 8 + Math.random() * 9,
+          isDust: true,
         });
       }
     };
 
-    const drawTugger = (
+    const drawMuscularAthlete = (
       x: number,
       y: number,
       slotId: 1 | 2 | 3 | 4,
@@ -139,126 +170,194 @@ export const TugOfWarGame: React.FC<ActiveGameProps> = ({
       isAi: boolean
     ) => {
       const slot = PLAYER_SLOTS.find((s) => s.id === slotId)!;
+      const dark = darkColors[slotId];
       const dir = facingRight ? 1 : -1;
       const pullDir = -dir;
-      const tilt = pullDir * (0.2 + lean * 0.3);
+      const tilt = pullDir * (0.22 + lean * 0.28);
 
       ctx.save();
       ctx.translate(x, y);
 
-      // Ground Shadow Ellipse
+      // Ground Contact Shadow
       ctx.fillStyle = 'rgba(0,0,0,0.52)';
       ctx.beginPath();
-      ctx.ellipse(0, 66, 52, 15, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 68, 56, 15, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.scale(1.72, 1.72);
-      ctx.rotate(tilt);
+      ctx.scale(1.68 * dir, 1.68);
+      ctx.rotate(dir * tilt);
 
-      // Back Leg & Armored Boot
+      // Back Braced Quad & Muscular Calf
+      ctx.fillStyle = '#D97757';
+      ctx.strokeStyle = '#090D16';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(-8, 10);
+      ctx.quadraticCurveTo(-22, 18, -22, 33);
+      ctx.lineTo(-10, 34);
+      ctx.quadraticCurveTo(-8, 22, -1, 12);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Back Athletic Cleat Boot
       ctx.fillStyle = '#1E293B';
-      ctx.strokeStyle = '#94A3B8';
-      ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.roundRect(-13 * dir - 5, 10, 12, 24, 5);
+      ctx.moveTo(-24, 32);
+      ctx.quadraticCurveTo(-18, 29, -8, 33);
+      ctx.quadraticCurveTo(-5, 40, -14, 41);
+      ctx.lineTo(-27, 41);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = '#0F172A';
+      // Back Muscular Triceps/Arm Reaching to Rope
+      const skinGrad = ctx.createLinearGradient(-14, -22, 22, 12);
+      skinGrad.addColorStop(0, '#FDBA9A');
+      skinGrad.addColorStop(0.55, '#E0926B');
+      skinGrad.addColorStop(1, '#9A4D2E');
+
+      ctx.fillStyle = skinGrad;
       ctx.beginPath();
-      ctx.roundRect(-15 * dir - 7, 29, 18, 10, 4);
+      ctx.moveTo(4, -14);
+      ctx.quadraticCurveTo(16, -15, 29, -4);
+      ctx.lineTo(25, 4);
+      ctx.quadraticCurveTo(13, -4, 1, -6);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
-      // Front Braced Leg & Armored Boot
-      ctx.fillStyle = '#334155';
+      // Front Dug-In Leg (Thick Quad + Shorts)
+      ctx.fillStyle = skinGrad;
       ctx.beginPath();
-      ctx.roundRect(10 * dir - 5, 11, 12, 23, 5);
+      ctx.moveTo(4, 10);
+      ctx.quadraticCurveTo(18, 17, 23, 33);
+      ctx.lineTo(11, 34);
+      ctx.quadraticCurveTo(7, 22, -3, 12);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
+      // Front Athletic Cleat Boot with Colored Trim
       ctx.fillStyle = slot.hex;
       ctx.beginPath();
-      ctx.roundRect(12 * dir - 6, 29, 19, 10, 4);
-      ctx.fill();
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.stroke();
-
-      // Muscular Sculpted Armored Torso
-      const bodyGrad = ctx.createLinearGradient(-20, -20, 20, 18);
-      bodyGrad.addColorStop(0, '#FFFFFF');
-      bodyGrad.addColorStop(0.28, slot.hex);
-      bodyGrad.addColorStop(1, '#0F172A');
-      ctx.fillStyle = bodyGrad;
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.roundRect(-19, -19, 38, 33, 12);
+      ctx.moveTo(9, 32);
+      ctx.quadraticCurveTo(20, 29, 28, 34);
+      ctx.quadraticCurveTo(29, 41, 20, 41);
+      ctx.lineTo(8, 41);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
-      // Chest Power Core Plate
-      ctx.fillStyle = 'rgba(9,5,20,0.62)';
+      // Athletic Shorts
+      ctx.fillStyle = dark;
       ctx.beginPath();
-      ctx.roundRect(-9, -10, 18, 13, 4);
+      ctx.moveTo(-12, 3);
+      ctx.lineTo(12, 3);
+      ctx.lineTo(15, 17);
+      ctx.quadraticCurveTo(2, 19, -1, 14);
+      ctx.quadraticCurveTo(-7, 19, -15, 16);
+      ctx.closePath();
       ctx.fill();
-      ctx.fillStyle = lean > 0.25 ? '#FACC15' : '#38BDF8';
-      ctx.beginPath();
-      ctx.arc(0, -3.5, 3.6, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.stroke();
 
-      // Heavy Shoulder Pauldron
+      // Broad V-Tapered Muscular Torso & Athletic Singlet
+      const singletGrad = ctx.createLinearGradient(-18, -24, 18, 8);
+      singletGrad.addColorStop(0, '#FFFFFF');
+      singletGrad.addColorStop(0.28, slot.hex);
+      singletGrad.addColorStop(1, dark);
+      ctx.fillStyle = singletGrad;
+      ctx.beginPath();
+      ctx.moveTo(-18, -21);
+      ctx.quadraticCurveTo(0, -25, 16, -20);
+      ctx.quadraticCurveTo(19, -6, 12, 6);
+      ctx.lineTo(-12, 6);
+      ctx.quadraticCurveTo(-19, -8, -18, -21);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Pectoral & Core Definition Highlight
+      ctx.strokeStyle = 'rgba(9, 13, 22, 0.35)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-9, -11);
+      ctx.quadraticCurveTo(-2, -8, 2, -11);
+      ctx.moveTo(3, -11);
+      ctx.quadraticCurveTo(8, -8, 13, -11);
+      ctx.stroke();
+
+      // Sculpted Shoulder Deltoid & Flexing Bicep Arm
+      ctx.fillStyle = skinGrad;
+      ctx.strokeStyle = '#090D16';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(-8, -16, 8.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(-11, -11);
+      ctx.quadraticCurveTo(-2, 4, 10, 1);
+      ctx.quadraticCurveTo(19, -1, 25, -5);
+      ctx.lineTo(22, 4);
+      ctx.quadraticCurveTo(9, 11, -4, 7);
+      ctx.quadraticCurveTo(-15, 2, -16, -12);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Taped Athlete Knuckles Gripping the Rope
+      ctx.fillStyle = '#F8FAFC';
+      ctx.beginPath();
+      ctx.ellipse(26, -2, 6.2, 5.4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Determined Athlete Head + Fluttering Headband
+      ctx.fillStyle = skinGrad;
+      ctx.beginPath();
+      ctx.arc(0, -33, 13.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Athletic Headband + Trailing Ribbons
       ctx.fillStyle = slot.hex;
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(-6 * dir, -12, 10.5, 0, Math.PI * 2);
+      ctx.moveTo(-13.5, -36);
+      ctx.quadraticCurveTo(0, -40, 13.5, -36);
+      ctx.lineTo(13, -31);
+      ctx.quadraticCurveTo(0, -34, -13, -31);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
-      // Sculpted Gladiator Helmet + Glowing Visor
-      const headGrad = ctx.createRadialGradient(-4, -38, 3, 0, -34, 17);
-      headGrad.addColorStop(0, '#FFFFFF');
-      headGrad.addColorStop(0.35, slot.hex);
-      headGrad.addColorStop(1, '#1E293B');
-      ctx.fillStyle = headGrad;
-      ctx.strokeStyle = '#FFFFFF';
+      const wave = Math.sin(ropePulseWave * 1.4) * (2 + lean * 3);
+      ctx.beginPath();
+      ctx.moveTo(-13, -34);
+      ctx.quadraticCurveTo(-24, -38 + wave, -31, -33 + wave);
+      ctx.lineTo(-28, -28 + wave);
+      ctx.quadraticCurveTo(-20, -32, -13, -31);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Gritty Brow, Focused Eye & Grit Teeth
+      ctx.strokeStyle = '#090D16';
       ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.arc(0, -34, 16, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.moveTo(4, -31);
+      ctx.lineTo(11, -28);
       ctx.stroke();
 
-      // Helmet Crest Fin
-      ctx.fillStyle = lean > 0.2 ? '#FACC15' : '#E2E8F0';
+      ctx.fillStyle = '#090D16';
       ctx.beginPath();
-      ctx.roundRect(-4, -54, 8, 8, 3);
+      ctx.arc(8, -26, 2.2, 0, Math.PI * 2);
       ctx.fill();
-
-      // Helmet Visor
-      ctx.fillStyle = '#090514';
-      ctx.beginPath();
-      ctx.roundRect(facingRight ? 1 : -14, -39, 13, 8.5, 4);
-      ctx.fill();
-      ctx.fillStyle = lean > 0.25 ? '#FACC15' : '#38BDF8';
-      ctx.beginPath();
-      ctx.roundRect(facingRight ? 4 : -11, -37, 7, 4.5, 2);
-      ctx.fill();
-
-      // Muscular Forearm + Heavy Gauntlet Gripping Rope
-      ctx.fillStyle = '#E2E8F0';
-      ctx.strokeStyle = '#0F172A';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.roundRect(facingRight ? 3 : -27, -7, 24, 10, 5);
-      ctx.fill();
-      ctx.stroke();
 
       ctx.fillStyle = '#FFFFFF';
-      ctx.strokeStyle = slot.hex;
-      ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.arc(facingRight ? 26 : -26, -1, 7.5, 0, Math.PI * 2);
+      ctx.roundRect(4, -22, 6.5, 3.2, 1.5);
       ctx.fill();
       ctx.stroke();
 
@@ -270,14 +369,84 @@ export const TugOfWarGame: React.FC<ActiveGameProps> = ({
       ctx.strokeStyle = '#090514';
       ctx.lineWidth = 4;
       const tagText = isAi ? 'AI' : slot.label;
-      ctx.strokeText(tagText, x, y - 102);
+      ctx.strokeText(tagText, x, y - 98);
       ctx.fillStyle = '#FFFFFF';
-      ctx.fillText(tagText, x, y - 102);
+      ctx.fillText(tagText, x, y - 98);
       ctx.restore();
     };
 
+    const drawBraidedRope = (leftX: number, rightX: number, centerX: number, ropeY: number, vibY: number) => {
+      const quadY = (t: number) => {
+        const omt = 1 - t;
+        return omt * omt * ropeY + 2 * omt * t * (ropeY + vibY) + t * t * ropeY;
+      };
+
+      // Tension Glow Aura behind rope proportional to speed & Power Surge
+      const tensionIntensity = Math.min(1, Math.abs(ropeVel) / 220 + (surgeRemaining > 0 ? 0.5 : 0));
+      if (tensionIntensity > 0.08) {
+        ctx.save();
+        ctx.strokeStyle = surgeRemaining > 0
+          ? `rgba(250, 204, 21, ${0.35 + tensionIntensity * 0.4})`
+          : `rgba(56, 189, 248, ${tensionIntensity * 0.45})`;
+        ctx.lineWidth = 28 + tensionIntensity * 12;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(leftX, ropeY);
+        ctx.quadraticCurveTo(centerX, ropeY + vibY, rightX, ropeY);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Drop shadow on deck
+      ctx.strokeStyle = 'rgba(0,0,0,0.48)';
+      ctx.lineWidth = 20;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(leftX, ropeY + 15);
+      ctx.quadraticCurveTo(centerX, ropeY + 15 + vibY, rightX, ropeY + 15);
+      ctx.stroke();
+
+      // Core dark ink rope silhouette
+      ctx.strokeStyle = '#090D16';
+      ctx.lineWidth = 21;
+      ctx.beginPath();
+      ctx.moveTo(leftX, ropeY);
+      ctx.quadraticCurveTo(centerX, ropeY + vibY, rightX, ropeY);
+      ctx.stroke();
+
+      // Base warm hemp fiber body
+      ctx.strokeStyle = '#B45309';
+      ctx.lineWidth = 15;
+      ctx.beginPath();
+      ctx.moveTo(leftX, ropeY);
+      ctx.quadraticCurveTo(centerX, ropeY + vibY, rightX, ropeY);
+      ctx.stroke();
+
+      // Two sinusoidal interwoven twisted strands
+      const steps = 64;
+      const drawStrand = (phase: number, color: string, width: number) => {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        for (let i = 0; i <= steps; i++) {
+          const t = i / steps;
+          const sx = leftX + (rightX - leftX) * t;
+          const baseSy = quadY(t);
+          const sy = baseSy + Math.sin(t * Math.PI * 22 + phase) * 4.4;
+          if (i === 0) ctx.moveTo(sx, sy);
+          else ctx.lineTo(sx, sy);
+        }
+        ctx.stroke();
+      };
+
+      drawStrand(0, '#F59E0B', 6.5);
+      drawStrand(Math.PI, surgeRemaining > 0 ? '#FEF08A' : '#FDE68A', 5.2);
+    };
+
     const tick = (now: number) => {
-      const dt = Math.min(0.035, (now - lastTime) / 1000);
+      const dt = Math.min(0.032, (now - lastTime) / 1000);
       lastTime = now;
 
       if (isPausedRef.current) {
@@ -298,7 +467,7 @@ export const TugOfWarGame: React.FC<ActiveGameProps> = ({
         if (countdown <= 0) {
           setCountdownText('PULL!');
           soundEngine.playCountdownTick(true);
-          window.setTimeout(() => setCountdownText(''), 550);
+          countdownClearTimer = window.setTimeout(() => setCountdownText(''), 550);
         }
       } else if (!finished) {
         if (surgeRemaining > 0) {
@@ -315,6 +484,7 @@ export const TugOfWarGame: React.FC<ActiveGameProps> = ({
         }
 
         const boostMult = surgeRemaining > 0 ? 1.85 : 1;
+        const deckY = ARENA_H * 0.5 + 80;
 
         for (const sid of leftSlots) {
           const count = pendingPullsRef.current[sid] ?? 0;
@@ -325,12 +495,13 @@ export const TugOfWarGame: React.FC<ActiveGameProps> = ({
             ropeVibration = Math.min(10, ropeVibration + count * 3.5);
             shake = Math.max(shake, surgeRemaining > 0 ? 6 : 2.5);
             soundEngine.playPull(surgeRemaining > 0);
-            spawnPullSparks(
-              ARENA_W / 2 + ropeOffset - 110,
-              ARENA_H / 2 + 28,
+            spawnPullEffects(
+              ARENA_W / 2 + ropeOffset - 105,
+              ARENA_W / 2 + ropeOffset - 155,
+              deckY,
               PLAYER_SLOTS.find((s) => s.id === sid)!.hex,
               -1,
-              surgeRemaining > 0 ? 7 : 3
+              surgeRemaining > 0 ? 6 : 3
             );
           }
         }
@@ -345,12 +516,13 @@ export const TugOfWarGame: React.FC<ActiveGameProps> = ({
             ropeVibration = Math.min(10, ropeVibration + count * 3.5);
             shake = Math.max(shake, surgeRemaining > 0 ? 6 : 2.5);
             soundEngine.playPull(surgeRemaining > 0);
-            spawnPullSparks(
-              ARENA_W / 2 + ropeOffset + 110,
-              ARENA_H / 2 + 28,
+            spawnPullEffects(
+              ARENA_W / 2 + ropeOffset + 105,
+              ARENA_W / 2 + ropeOffset + 155,
+              deckY,
               PLAYER_SLOTS.find((s) => s.id === sid)!.hex,
               1,
-              surgeRemaining > 0 ? 7 : 3
+              surgeRemaining > 0 ? 6 : 3
             );
           }
         }
@@ -364,7 +536,14 @@ export const TugOfWarGame: React.FC<ActiveGameProps> = ({
             leanRef.current[2] = 1;
             ropeVel += 66 * boostMult;
             ropeVibration = Math.min(10, ropeVibration + 2.6);
-            spawnPullSparks(ARENA_W / 2 + ropeOffset + 110, ARENA_H / 2 + 28, '#2D8CFF', 1, 3);
+            spawnPullEffects(
+              ARENA_W / 2 + ropeOffset + 105,
+              ARENA_W / 2 + ropeOffset + 155,
+              deckY,
+              '#2D8CFF',
+              1,
+              3
+            );
           }
         }
 
@@ -423,7 +602,7 @@ export const TugOfWarGame: React.FC<ActiveGameProps> = ({
                 : playerCount === 4
                   ? 'Right Team (P2 + P4) Wins!'
                   : 'P2 Blue Wins!',
-            subline: 'Dragged opponents across the laser chasm!',
+            subline: 'Dragged opponents across the arena chasm!',
             winningHumanIds,
             entries,
           };
@@ -437,7 +616,7 @@ export const TugOfWarGame: React.FC<ActiveGameProps> = ({
         const pt = particles[i];
         pt.x += pt.vx * dt;
         pt.y += pt.vy * dt;
-        pt.vy += 320 * dt;
+        if (!pt.isDust) pt.vy += 320 * dt;
         pt.life -= dt;
         if (pt.life <= 0) particles.splice(i, 1);
       }
@@ -461,7 +640,6 @@ export const TugOfWarGame: React.FC<ActiveGameProps> = ({
       const vBottom = stage.visibleBottom + 20;
       const deckY = ARENA_H * 0.5 + 80;
 
-      // Full-Bleed Crimson vs Cobalt Stadium Backdrops
       const leftBg = ctx.createLinearGradient(vLeft, vTop, ARENA_W / 2, vBottom);
       leftBg.addColorStop(0, '#4C0519');
       leftBg.addColorStop(0.55, '#881337');
@@ -476,7 +654,6 @@ export const TugOfWarGame: React.FC<ActiveGameProps> = ({
       ctx.fillStyle = rightBg;
       ctx.fillRect(ARENA_W / 2, vTop, vRight - ARENA_W / 2, vBottom - vTop);
 
-      // Sweeping Stadium Overhead Floodlights
       for (const beamX of [170, 430, 690]) {
         const beamGrad = ctx.createLinearGradient(beamX, vTop, beamX, deckY);
         beamGrad.addColorStop(0, 'rgba(255,255,255,0.14)');
@@ -491,7 +668,6 @@ export const TugOfWarGame: React.FC<ActiveGameProps> = ({
         ctx.fill();
       }
 
-      // Stylized Stadium Tier Bleachers & Crowd Sparkles
       ctx.fillStyle = 'rgba(9, 11, 22, 0.45)';
       ctx.fillRect(vLeft, deckY - 190, vRight - vLeft, 190);
       for (let gx = Math.floor(vLeft / 34) * 34; gx < vRight; gx += 34) {
@@ -505,7 +681,6 @@ export const TugOfWarGame: React.FC<ActiveGameProps> = ({
         }
       }
 
-      // Heavy Textured Armored Battle Deck Platform extending to bottom edge
       const deckGrad = ctx.createLinearGradient(0, deckY, 0, vBottom);
       deckGrad.addColorStop(0, '#272448');
       deckGrad.addColorStop(0.22, '#15152C');
@@ -520,7 +695,6 @@ export const TugOfWarGame: React.FC<ActiveGameProps> = ({
       ctx.lineTo(vRight, deckY);
       ctx.stroke();
 
-      // Deck Steel Seam Plates
       ctx.strokeStyle = 'rgba(255,255,255,0.08)';
       ctx.lineWidth = 2;
       for (let px = Math.floor(vLeft / 86) * 86; px < vRight; px += 86) {
@@ -559,47 +733,14 @@ export const TugOfWarGame: React.FC<ActiveGameProps> = ({
       ctx.lineTo(ARENA_W / 2, vBottom - 16);
       ctx.stroke();
 
-      // Thick Braided Multi-Strand Taut Rope with Vibration & Strain Pulses
       const ropeY = deckY - 64;
       const vibY = (Math.random() - 0.5) * ropeVibration;
-      const ropeLeftX = ARENA_W / 2 + ropeOffset - 350;
-      const ropeRightX = ARENA_W / 2 + ropeOffset + 350;
-
-      ctx.strokeStyle = 'rgba(0,0,0,0.52)';
-      ctx.lineWidth = 22;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(ropeLeftX, ropeY + 14);
-      ctx.quadraticCurveTo(ARENA_W / 2 + ropeOffset, ropeY + 14 + vibY, ropeRightX, ropeY + 14);
-      ctx.stroke();
-
-      ctx.strokeStyle = '#78350F';
-      ctx.lineWidth = 20;
-      ctx.beginPath();
-      ctx.moveTo(ropeLeftX, ropeY);
-      ctx.quadraticCurveTo(ARENA_W / 2 + ropeOffset, ropeY + vibY, ropeRightX, ropeY);
-      ctx.stroke();
-
-      ctx.strokeStyle = '#F59E0B';
-      ctx.lineWidth = 13;
-      ctx.beginPath();
-      ctx.moveTo(ropeLeftX, ropeY);
-      ctx.quadraticCurveTo(ARENA_W / 2 + ropeOffset, ropeY + vibY, ropeRightX, ropeY);
-      ctx.stroke();
-
-      // Diagonal Twist Weave Strands
-      ctx.strokeStyle = surgeRemaining > 0 ? '#FFFFFF' : '#FEF08A';
-      ctx.lineWidth = 6;
-      ctx.setLineDash([12, 12]);
-      ctx.lineDashOffset = -ropePulseWave * 6;
-      ctx.beginPath();
-      ctx.moveTo(ropeLeftX, ropeY);
-      ctx.quadraticCurveTo(ARENA_W / 2 + ropeOffset, ropeY + vibY, ropeRightX, ropeY);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      // Center Metallic Rope Clamp + Fluttering Pennant Flag
       const flagX = ARENA_W / 2 + ropeOffset;
+      const ropeLeftX = flagX - 350;
+      const ropeRightX = flagX + 350;
+
+      drawBraidedRope(ropeLeftX, ropeRightX, flagX, ropeY, vibY);
+
       const flagY = ropeY + vibY * 0.5;
       ctx.fillStyle = '#E2E8F0';
       ctx.strokeStyle = '#0F172A';
@@ -622,7 +763,7 @@ export const TugOfWarGame: React.FC<ActiveGameProps> = ({
       ctx.stroke();
 
       leftSlots.forEach((sid, idx) => {
-        drawTugger(
+        drawMuscularAthlete(
           flagX - 135 - idx * 96,
           ropeY + 18,
           sid,
@@ -633,7 +774,7 @@ export const TugOfWarGame: React.FC<ActiveGameProps> = ({
       });
 
       rightSlots.forEach((sid, idx) => {
-        drawTugger(
+        drawMuscularAthlete(
           flagX + 135 + idx * 96,
           ropeY + 18,
           sid,
@@ -645,7 +786,7 @@ export const TugOfWarGame: React.FC<ActiveGameProps> = ({
 
       for (const pt of particles) {
         ctx.save();
-        ctx.globalAlpha = Math.max(0, pt.life * 2);
+        ctx.globalAlpha = pt.isDust ? Math.max(0, pt.life * 0.85) : Math.max(0, pt.life * 2);
         ctx.fillStyle = pt.color;
         ctx.beginPath();
         ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
@@ -659,7 +800,10 @@ export const TugOfWarGame: React.FC<ActiveGameProps> = ({
     };
 
     rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
+    return () => {
+      cancelAnimationFrame(rafId);
+      if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
+    };
   }, [matchSeed, playerCount, leftSlots, rightSlots, rightIsAi, rightMultiplier, onMatchComplete]);
 
   useEffect(() => {
@@ -762,10 +906,7 @@ export const TugOfWarGame: React.FC<ActiveGameProps> = ({
       />
 
       <div className="relative flex flex-1 w-full h-full overflow-hidden">
-        <canvas
-          ref={canvasRef}
-          className="block h-full w-full"
-        />
+        <canvas ref={canvasRef} className="block h-full w-full" />
 
         {countdownText && (
           <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">
@@ -777,6 +918,11 @@ export const TugOfWarGame: React.FC<ActiveGameProps> = ({
 
         {playerCount === 1 ? (
           renderPullCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2', '◀')
+        ) : playerCount === 2 ? (
+          <>
+            {renderPullCorner(1, 'absolute bottom-2.5 left-2.5', '◀')}
+            {renderPullCorner(2, 'absolute top-2.5 right-2.5', '▶')}
+          </>
         ) : (
           <>
             {renderPullCorner(1, 'absolute bottom-2.5 left-2.5', '◀')}

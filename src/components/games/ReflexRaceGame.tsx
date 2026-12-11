@@ -29,12 +29,7 @@ interface RacerState {
   aiTapAccum: number;
 }
 
-const ARENA_W = 880;
-const ARENA_H = 720;
 const TOTAL_HEATS = 4;
-const START_X = 128;
-const FINISH_X = 772;
-const TRACK_SPAN = FINISH_X - START_X;
 
 export const ReflexRaceGame: React.FC<ActiveGameProps> = ({
   playerCount,
@@ -95,6 +90,29 @@ export const ReflexRaceGame: React.FC<ActiveGameProps> = ({
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
+
+    const getStageMetrics = () => {
+      const w = canvas.clientWidth || window.innerWidth || 980;
+      const h = canvas.clientHeight || window.innerHeight || 620;
+      const isPortrait = h > w * 1.04;
+      const arenaW = isPortrait ? 640 : 980;
+      const arenaH = isPortrait ? 860 : 620;
+      const startX = isPortrait ? 96 : 138;
+      const finishX = isPortrait ? 556 : 856;
+      const trackSpan = finishX - startX;
+      const laneTop = isPortrait ? 250 : 210;
+      const laneBottom = isPortrait ? 702 : 542;
+      return {
+        isPortrait,
+        arenaW,
+        arenaH,
+        startX,
+        finishX,
+        trackSpan,
+        laneTop,
+        laneBottom,
+      };
+    };
 
     const racers: RacerState[] = PLAYER_SLOTS.slice(0, playerCount === 1 ? 4 : playerCount).map(
       (slot) => {
@@ -182,6 +200,7 @@ export const ReflexRaceGame: React.FC<ActiveGameProps> = ({
 
     const spawnBurst = (x: number, y: number, color: string, count = 16) => {
       for (let i = 0; i < count; i++) {
+        if (particles.length >= 90) particles.shift();
         const a = Math.random() * Math.PI * 2;
         const s = 60 + Math.random() * 240;
         particles.push({
@@ -191,16 +210,18 @@ export const ReflexRaceGame: React.FC<ActiveGameProps> = ({
           vy: Math.sin(a) * s,
           color,
           life: 0.4 + Math.random() * 0.3,
-          size: 2.5 + Math.random() * 4,
+          size: 2.5 + Math.random() * 4.5,
         });
       }
     };
 
-    const getLaneY = (idx: number, total: number) => {
-      const top = 210;
-      const bottom = 610;
-      const spacing = (bottom - top) / total;
-      return top + spacing * (idx + 0.5);
+    const getLaneY = (
+      idx: number,
+      total: number,
+      m: ReturnType<typeof getStageMetrics>
+    ) => {
+      const spacing = (m.laneBottom - m.laneTop) / total;
+      return m.laneTop + spacing * (idx + 0.5);
     };
 
     const drawAeroSprinter = (
@@ -209,32 +230,43 @@ export const ReflexRaceGame: React.FC<ActiveGameProps> = ({
       r: RacerState,
       laneHeight: number
     ) => {
-      const scale = Math.min(1.68, laneHeight / 58);
+      const scale = Math.min(2.0, laneHeight / 50);
       ctx.save();
       ctx.translate(x, y);
       ctx.scale(scale, scale);
 
       // Ground hover shadow
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.44)';
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.46)';
       ctx.beginPath();
-      ctx.ellipse(-2, 22, 34, 8, 0, 0, Math.PI * 2);
+      ctx.ellipse(-2, 22, 36, 8.5, 0, 0, Math.PI * 2);
       ctx.fill();
 
       // Speed trail & plasma thruster exhaust
       if (r.speed > 0.04 || r.thrustFlame > 0.1) {
-        const flameLen = 18 + r.speed * 70 + r.thrustFlame * 26 + Math.sin(elapsed * 45) * 6;
+        const flameLen = 22 + r.speed * 78 + r.thrustFlame * 30 + Math.sin(elapsed * 45) * 6;
         const fGrad = ctx.createLinearGradient(-28, 0, -28 - flameLen, 0);
         fGrad.addColorStop(0, '#FFFFFF');
-        fGrad.addColorStop(0.3, '#38BDF8');
-        fGrad.addColorStop(0.75, r.color);
+        fGrad.addColorStop(0.28, '#38BDF8');
+        fGrad.addColorStop(0.72, r.color);
         fGrad.addColorStop(1, 'rgba(0,0,0,0)');
         ctx.fillStyle = fGrad;
         ctx.beginPath();
-        ctx.moveTo(-26, -6);
-        ctx.lineTo(-26 - flameLen, 0);
-        ctx.lineTo(-26, 6);
+        ctx.moveTo(-26, -7);
+        ctx.quadraticCurveTo(-26 - flameLen * 0.5, -3, -26 - flameLen, 0);
+        ctx.quadraticCurveTo(-26 - flameLen * 0.5, 3, -26, 7);
         ctx.closePath();
         ctx.fill();
+
+        if (r.thrustFlame > 0.25) {
+          ctx.save();
+          ctx.globalAlpha = Math.min(0.65, r.thrustFlame * 0.65);
+          ctx.strokeStyle = '#FDE047';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.ellipse(-26, 0, 5, 13 + r.thrustFlame * 4, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
       }
 
       // False start stun halo
@@ -242,55 +274,81 @@ export const ReflexRaceGame: React.FC<ActiveGameProps> = ({
         ctx.strokeStyle = '#EF4444';
         ctx.lineWidth = 3;
         ctx.beginPath();
-        ctx.arc(0, 0, 36 + Math.sin(elapsed * 32) * 3, 0, Math.PI * 2);
+        ctx.arc(0, 0, 38 + Math.sin(elapsed * 32) * 3, 0, Math.PI * 2);
         ctx.stroke();
       }
 
-      // Twin side thruster pods
+      // Sculpted Swept Hydro-Wings & Tapered Plasma Nacelles
       ctx.fillStyle = '#0F172A';
-      ctx.strokeStyle = '#94A3B8';
-      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.roundRect(-30, -14, 18, 8, 4);
-      ctx.roundRect(-30, 6, 18, 8, 4);
-      ctx.fill();
-      ctx.stroke();
-
-      // Sculpted futuristic aero-runner fuselage
-      const bodyGrad = ctx.createLinearGradient(-32, -16, 32, 16);
-      bodyGrad.addColorStop(0, '#FFFFFF');
-      bodyGrad.addColorStop(0.35, r.color);
-      bodyGrad.addColorStop(1, '#0F172A');
-      ctx.fillStyle = bodyGrad;
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(34, 0);
-      ctx.quadraticCurveTo(18, -16, -16, -14);
-      ctx.lineTo(-28, -8);
-      ctx.lineTo(-28, 8);
-      ctx.lineTo(-16, 14);
-      ctx.quadraticCurveTo(18, 16, 34, 0);
+      ctx.moveTo(-2, -11);
+      ctx.quadraticCurveTo(-18, -21, -33, -15);
+      ctx.quadraticCurveTo(-36, -11, -24, -8);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
+      ctx.beginPath();
+      ctx.moveTo(-2, 11);
+      ctx.quadraticCurveTo(-18, 21, -33, 15);
+      ctx.quadraticCurveTo(-36, 11, -24, 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Wing accent trim
+      ctx.strokeStyle = r.color;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-12, -13);
+      ctx.lineTo(-29, -13);
+      ctx.moveTo(-12, 13);
+      ctx.lineTo(-29, 13);
+      ctx.stroke();
+
+      // Sculpted futuristic aero-runner fuselage
+      const bodyGrad = ctx.createLinearGradient(-32, -16, 34, 16);
+      bodyGrad.addColorStop(0, '#FFFFFF');
+      bodyGrad.addColorStop(0.36, r.color);
+      bodyGrad.addColorStop(1, '#0F172A');
+      ctx.fillStyle = bodyGrad;
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(36, 0);
+      ctx.bezierCurveTo(22, -15, -4, -17, -26, -10);
+      ctx.quadraticCurveTo(-33, 0, -26, 10);
+      ctx.bezierCurveTo(-4, 17, 22, 15, 36, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Inner white rim highlight
+      ctx.strokeStyle = 'rgba(255,255,255,0.72)';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
       // Tinted cyber-visor cockpit canopy
-      const visorGrad = ctx.createLinearGradient(0, -9, 16, 9);
+      const visorGrad = ctx.createLinearGradient(0, -9, 18, 9);
       visorGrad.addColorStop(0, '#E0F2FE');
       visorGrad.addColorStop(0.5, '#0284C7');
       visorGrad.addColorStop(1, '#090514');
       ctx.fillStyle = visorGrad;
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.ellipse(6, 0, 14, 7.2, 0, 0, Math.PI * 2);
+      ctx.ellipse(8, 0, 14, 7.2, 0, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
 
       // Player Tag
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = '800 10px "Outfit", sans-serif';
+      ctx.font = '900 10px "Outfit", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(r.isAi ? 'AI' : `P${r.id}`, -12, 0);
+      ctx.fillText(r.isAi ? 'AI' : `P${r.id}`, -12, 0.5);
 
       ctx.restore();
     };
@@ -304,6 +362,7 @@ export const ReflexRaceGame: React.FC<ActiveGameProps> = ({
         return;
       }
 
+      const m = getStageMetrics();
       elapsed += dt;
 
       if (countdownTimer > 0) {
@@ -320,7 +379,6 @@ export const ReflexRaceGame: React.FC<ActiveGameProps> = ({
       } else if (!finished) {
         phaseTimer += dt;
 
-        // Check tap triggers
         for (const r of racers) {
           r.falseStartPenalty = Math.max(0, r.falseStartPenalty - dt);
           r.thrustFlame = Math.max(0, r.thrustFlame - dt * 3.5);
@@ -331,8 +389,8 @@ export const ReflexRaceGame: React.FC<ActiveGameProps> = ({
             if (taps > 0 && r.falseStartPenalty <= 0) {
               r.falseStartPenalty = 0.65;
               const laneIdx = racers.indexOf(r);
-              const ly = getLaneY(laneIdx, racers.length);
-              spawnBurst(START_X + 20, ly, '#EF4444', 18);
+              const ly = getLaneY(laneIdx, racers.length, m);
+              spawnBurst(m.startX + 20, ly, '#EF4444', 18);
               soundEngine.playFalseStart();
             }
           } else if (phase === 'GO' && !r.finishedHeat) {
@@ -359,7 +417,7 @@ export const ReflexRaceGame: React.FC<ActiveGameProps> = ({
                   r.speed = launchBonus;
                   r.thrustFlame = 1.2;
                   const laneIdx = racers.indexOf(r);
-                  spawnBurst(START_X + 24, getLaneY(laneIdx, racers.length), r.color, 18);
+                  spawnBurst(m.startX + 24, getLaneY(laneIdx, racers.length, m), r.color, 18);
                 }
                 if (taps > 0) {
                   r.speed = Math.min(0.62, r.speed + taps * 0.068);
@@ -379,10 +437,11 @@ export const ReflexRaceGame: React.FC<ActiveGameProps> = ({
                 r.finishedHeat = true;
                 heatFinishOrder += 1;
                 r.heatRank = heatFinishOrder;
-                const award = heatFinishOrder === 1 ? 4 : heatFinishOrder === 2 ? 2 : heatFinishOrder === 3 ? 1 : 0;
+                const award =
+                  heatFinishOrder === 1 ? 4 : heatFinishOrder === 2 ? 2 : heatFinishOrder === 3 ? 1 : 0;
                 r.points += award;
                 const laneIdx = racers.indexOf(r);
-                spawnBurst(FINISH_X, getLaneY(laneIdx, racers.length), r.color, 26);
+                spawnBurst(m.finishX, getLaneY(laneIdx, racers.length, m), r.color, 26);
                 soundEngine.playLapComplete();
                 syncHud();
               }
@@ -408,7 +467,6 @@ export const ReflexRaceGame: React.FC<ActiveGameProps> = ({
         } else if (phase === 'GO') {
           goElapsed += dt;
           if (racers.every((r) => r.finishedHeat) || goElapsed > 7.5) {
-            // Award points for any unfinished racers by progress order
             const remainingRacers = racers
               .filter((r) => !r.finishedHeat)
               .sort((a, b) => b.progress - a.progress);
@@ -416,10 +474,10 @@ export const ReflexRaceGame: React.FC<ActiveGameProps> = ({
               heatFinishOrder += 1;
               rr.finishedHeat = true;
               rr.heatRank = heatFinishOrder;
-              const award = heatFinishOrder === 1 ? 4 : heatFinishOrder === 2 ? 2 : heatFinishOrder === 3 ? 1 : 0;
+              const award =
+                heatFinishOrder === 1 ? 4 : heatFinishOrder === 2 ? 2 : heatFinishOrder === 3 ? 1 : 0;
               rr.points += award;
             }
-            // Fastest reflex bonus (+1)
             const reacted = racers.filter((r) => r.reactionMs !== null && r.falseStartPenalty <= 0);
             if (reacted.length > 0) {
               reacted.sort((a, b) => (a.reactionMs ?? 9999) - (b.reactionMs ?? 9999));
@@ -476,7 +534,10 @@ export const ReflexRaceGame: React.FC<ActiveGameProps> = ({
               winningHumanIds,
               entries: racers.map((r) => ({
                 slotId: r.id,
-                name: r.name,
+                name:
+                  selectedMode === '2v2'
+                    ? `${r.name} · Team ${r.id === 1 || r.id === 3 ? 'A' : 'B'}`
+                    : r.name,
                 isAi: r.isAi,
                 colorHex: r.color,
                 scoreLabel: `${r.points} PTS`,
@@ -500,104 +561,135 @@ export const ReflexRaceGame: React.FC<ActiveGameProps> = ({
       }
 
       // === RENDER NEON GRAND PRIX REFLEX TRACK FULL-BLEED ===
-      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, {
+      const stage = beginFullStage(ctx, canvas, m.arenaW, m.arenaH, {
         top: '#090418',
         mid: '#1E103C',
         bottom: '#060A17',
       });
-      const vLeft = stage.visibleLeft - 20;
-      const vTop = stage.visibleTop - 20;
-      const vRight = stage.visibleRight + 20;
-      const vBottom = stage.visibleBottom + 20;
+      const vLeft = stage.visibleLeft - 24;
+      const vTop = stage.visibleTop - 24;
+      const vRight = stage.visibleRight + 24;
+      const vBottom = stage.visibleBottom + 24;
+      const horizonY = m.laneTop - 10;
 
-      const sky = ctx.createLinearGradient(0, vTop, 0, 206);
+      const sky = ctx.createLinearGradient(0, vTop, 0, horizonY);
       sky.addColorStop(0, '#090418');
       sky.addColorStop(0.55, '#1E103C');
       sky.addColorStop(1, '#3B1D5E');
       ctx.fillStyle = sky;
-      ctx.fillRect(vLeft, vTop, vRight - vLeft, 206 - vTop);
+      ctx.fillRect(vLeft, vTop, vRight - vLeft, horizonY - vTop);
 
-      // Glowing Sunset Disc & Horizon
-      const sunGrad = ctx.createLinearGradient(0, 56, 0, 194);
+      // Glowing Sunset Horizon Disc
+      const sunGrad = ctx.createLinearGradient(0, horizonY - 120, 0, horizonY);
       sunGrad.addColorStop(0, '#FDE047');
       sunGrad.addColorStop(0.55, '#FB7185');
       sunGrad.addColorStop(1, '#C026D3');
       ctx.fillStyle = sunGrad;
       ctx.beginPath();
-      ctx.arc(ARENA_W / 2, 180, 84, Math.PI, Math.PI * 2);
+      ctx.arc(m.arenaW / 2, horizonY - 8, m.isPortrait ? 84 : 96, Math.PI, Math.PI * 2);
       ctx.fill();
 
-      // Overhead Starting Light Gantry
-      ctx.fillStyle = '#0F172A';
+      // Aerodynamic Contoured Starting Gantry Bridge (centered clear of corner pads)
+      const gantryCx = m.arenaW / 2;
+      const gantryY = m.isPortrait ? 88 : 56;
+      const gantryGrad = ctx.createLinearGradient(0, gantryY - 36, 0, gantryY + 36);
+      gantryGrad.addColorStop(0, '#1E293B');
+      gantryGrad.addColorStop(1, '#090D16');
+      ctx.fillStyle = gantryGrad;
       ctx.strokeStyle = '#38BDF8';
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.roundRect(ARENA_W / 2 - 165, 18, 330, 74, 16);
+      ctx.moveTo(gantryCx - 160, gantryY + 12);
+      ctx.quadraticCurveTo(gantryCx - 138, gantryY - 34, gantryCx, gantryY - 36);
+      ctx.quadraticCurveTo(gantryCx + 138, gantryY - 34, gantryCx + 160, gantryY + 12);
+      ctx.quadraticCurveTo(gantryCx + 136, gantryY + 38, gantryCx, gantryY + 34);
+      ctx.quadraticCurveTo(gantryCx - 136, gantryY + 38, gantryCx - 160, gantryY + 12);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
       const lamps = [
-        { x: ARENA_W / 2 - 92, color: '#EF4444', lit: phase === 'WAIT' || phase === 'STEADY' },
-        { x: ARENA_W / 2, color: '#FACC15', lit: phase === 'STEADY' },
-        { x: ARENA_W / 2 + 92, color: '#22C55E', lit: phase === 'GO' },
+        { x: gantryCx - 86, color: '#EF4444', lit: phase === 'WAIT' || phase === 'STEADY' },
+        { x: gantryCx, color: '#FACC15', lit: phase === 'STEADY' },
+        { x: gantryCx + 86, color: '#22C55E', lit: phase === 'GO' },
       ];
       for (const lamp of lamps) {
         ctx.save();
         if (lamp.lit) {
           ctx.shadowColor = lamp.color;
-          ctx.shadowBlur = 26;
+          ctx.shadowBlur = 28;
         }
         ctx.fillStyle = lamp.lit ? lamp.color : '#1E293B';
         ctx.strokeStyle = '#94A3B8';
-        ctx.lineWidth = 2.5;
+        ctx.lineWidth = 2.6;
         ctx.beginPath();
-        ctx.arc(lamp.x, 55, 20, 0, Math.PI * 2);
+        ctx.arc(lamp.x, gantryY, 21, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
         ctx.restore();
       }
 
       // Banner Callout under Gantry
-      ctx.font = '900 24px "Outfit", sans-serif';
+      ctx.font = `900 ${m.isPortrait ? 20 : 24}px "Outfit", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.strokeStyle = '#070312';
-      ctx.lineWidth = 5;
-      ctx.strokeText(bannerText, ARENA_W / 2, 122);
+      ctx.lineWidth = 5.5;
+      ctx.strokeText(bannerText, gantryCx, gantryY + 68);
       ctx.fillStyle = bannerColor;
-      ctx.fillText(bannerText, ARENA_W / 2, 122);
+      ctx.fillText(bannerText, gantryCx, gantryY + 68);
 
-      // Synthetic Track Surface extending full viewport
-      const trackGrad = ctx.createLinearGradient(0, 200, 0, vBottom);
+      // Full-Bleed Track Asphalt Surface
+      const trackGrad = ctx.createLinearGradient(0, horizonY, 0, vBottom);
       trackGrad.addColorStop(0, '#0F172A');
       trackGrad.addColorStop(1, '#060A17');
       ctx.fillStyle = trackGrad;
-      ctx.fillRect(vLeft, 200, vRight - vLeft, vBottom - 200);
+      ctx.fillRect(vLeft, horizonY, vRight - vLeft, vBottom - horizonY);
 
-      // Starting Line & Checkered Finish Line
-      ctx.strokeStyle = 'rgba(255,255,255,0.72)';
-      ctx.lineWidth = 4.5;
+      // Track Horizon Glowing Curb
+      ctx.strokeStyle = '#38BDF8';
+      ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.moveTo(START_X + 20, 206);
-      ctx.lineTo(START_X + 20, 618);
+      ctx.moveTo(vLeft, horizonY);
+      ctx.lineTo(vRight, horizonY);
       ctx.stroke();
 
-      for (let row = 0; row < 26; row++) {
+      // Starting Line & Waving Checkered Finish Ribbon
+      ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+      ctx.lineWidth = 4.5;
+      ctx.beginPath();
+      ctx.moveTo(m.startX + 20, m.laneTop - 4);
+      ctx.lineTo(m.startX + 20, m.laneBottom + 4);
+      ctx.stroke();
+
+      const checkRows = 24;
+      const checkSpanY = (m.laneBottom - m.laneTop + 8) / checkRows;
+      for (let row = 0; row < checkRows; row++) {
         for (let col = 0; col < 2; col++) {
           ctx.fillStyle = (row + col) % 2 === 0 ? '#FFFFFF' : '#0F172A';
-          ctx.fillRect(FINISH_X + col * 11, 206 + row * 15.8, 11, 15.8);
+          ctx.beginPath();
+          ctx.ellipse(
+            m.finishX + col * 11 + 5,
+            m.laneTop - 4 + (row + 0.5) * checkSpanY,
+            5.5,
+            checkSpanY * 0.48,
+            0,
+            0,
+            Math.PI * 2
+          );
+          ctx.fill();
         }
       }
 
       // Lanes & Aero-Sprinters
-      const laneH = (610 - 210) / racers.length;
+      const laneH = (m.laneBottom - m.laneTop) / racers.length;
       racers.forEach((r, idx) => {
-        const ly = getLaneY(idx, racers.length);
-        ctx.fillStyle = idx % 2 === 0 ? 'rgba(30, 41, 59, 0.52)' : 'rgba(15, 23, 42, 0.62)';
+        const ly = getLaneY(idx, racers.length, m);
+        ctx.fillStyle = idx % 2 === 0 ? 'rgba(30, 41, 59, 0.54)' : 'rgba(15, 23, 42, 0.64)';
         ctx.fillRect(vLeft, ly - laneH * 0.44, vRight - vLeft, laneH * 0.88);
 
-        ctx.strokeStyle = `${r.color}44`;
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = `${r.color}50`;
+        ctx.lineWidth = 2.2;
         ctx.beginPath();
         ctx.moveTo(vLeft, ly - laneH * 0.44);
         ctx.lineTo(vRight, ly - laneH * 0.44);
@@ -605,31 +697,30 @@ export const ReflexRaceGame: React.FC<ActiveGameProps> = ({
         ctx.lineTo(vRight, ly + laneH * 0.44);
         ctx.stroke();
 
-        // Distance Markers
-        ctx.strokeStyle = 'rgba(255,255,255,0.1)';
-        ctx.setLineDash([6, 8]);
+        // Center lane dashed speed lines
+        ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+        ctx.setLineDash([7, 9]);
         ctx.beginPath();
-        ctx.moveTo(START_X + 22, ly);
-        ctx.lineTo(FINISH_X, ly);
+        ctx.moveTo(m.startX + 22, ly);
+        ctx.lineTo(m.finishX, ly);
         ctx.stroke();
         ctx.setLineDash([]);
 
-        const rx = START_X + r.progress * TRACK_SPAN;
+        const rx = m.startX + r.progress * m.trackSpan;
         drawAeroSprinter(rx, ly, r, laneH);
 
-        // Reaction / False Start badge
         if (r.falseStartPenalty > 0) {
           ctx.fillStyle = '#EF4444';
           ctx.font = '900 15px "Outfit", sans-serif';
           ctx.textAlign = 'left';
-          ctx.fillText('FALSE START!', rx + 52, ly);
+          ctx.fillText('FALSE START!', rx + 54, ly);
         } else if (r.reactionMs !== null) {
           ctx.fillStyle = '#E2E8F0';
           ctx.font = '800 14px monospace';
           ctx.textAlign = 'right';
           ctx.fillText(
             r.heatRank > 0 ? `#${r.heatRank} · ${r.reactionMs}ms` : `${r.reactionMs}ms`,
-            FINISH_X - 18,
+            m.finishX - 18,
             ly - laneH * 0.25
           );
         }
@@ -739,7 +830,7 @@ export const ReflexRaceGame: React.FC<ActiveGameProps> = ({
         </div>
         <span className="mt-1 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-1">
           <Hand className="h-3.5 w-3.5" aria-hidden="true" />
-          {signalState === 'GO' ? 'BOOST!' : 'WAIT'}
+          {`${hud.points} pts · ${signalState === 'GO' ? 'BOOST!' : 'WAIT'}`}
         </span>
       </button>
     );
@@ -800,6 +891,11 @@ export const ReflexRaceGame: React.FC<ActiveGameProps> = ({
 
         {playerCount === 1 ? (
           renderRoundCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : playerCount === 2 ? (
+          <>
+            {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
+            {renderRoundCorner(2, 'absolute top-2.5 right-2.5')}
+          </>
         ) : (
           <>
             {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}

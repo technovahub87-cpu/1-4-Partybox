@@ -13,12 +13,14 @@ interface PaintRollerPlayer {
   name: string;
   isAi: boolean;
   color: string;
+  darkColor: string;
   glow: string;
   x: number;
   y: number;
   angle: number;
   rollSpin: number;
   speed: number;
+  turboTimer: number;
   burstCooldown: number;
   aiTargetX: number;
   aiTargetY: number;
@@ -35,8 +37,22 @@ interface PaintDroplet {
   life: number;
 }
 
+interface SplashWave {
+  x: number;
+  y: number;
+  color: string;
+  life: number;
+  maxR: number;
+}
+
+interface PaintBombPickup {
+  x: number;
+  y: number;
+  pulse: number;
+}
+
 const MATCH_DURATION = 30;
-const ROLLER_SPEED = 275;
+const ROLLER_SPEED = 315;
 
 export const PaintFightGame: React.FC<ActiveGameProps> = ({
   playerCount,
@@ -49,8 +65,11 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
   const [isPortrait] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerHeight > window.innerWidth * 1.05 : false
   );
-  const ARENA_W = isPortrait ? 620 : 880;
+  const ARENA_W = isPortrait ? 640 : 960;
   const ARENA_H = isPortrait ? 880 : 620;
+  const PAINT_W = isPortrait ? 680 : 980;
+  const PAINT_H = isPortrait ? 640 : 540;
+
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [matchSeed, setMatchSeed] = useState(0);
   const [timeLeft, setTimeLeft] = useState(MATCH_DURATION);
@@ -101,12 +120,29 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    const darkColors: Record<number, string> = {
+      1: '#991B1B',
+      2: '#1E40AF',
+      3: '#166534',
+      4: '#A16207',
+    };
+
     const paintLayer = document.createElement('canvas');
-    paintLayer.width = ARENA_W;
-    paintLayer.height = ARENA_H;
+    paintLayer.width = PAINT_W;
+    paintLayer.height = PAINT_H;
     const pCtx = paintLayer.getContext('2d')!;
-    pCtx.fillStyle = '#0F172A';
-    pCtx.fillRect(0, 0, ARENA_W, ARENA_H);
+    const studioBg = pCtx.createRadialGradient(
+      PAINT_W / 2,
+      PAINT_H / 2,
+      40,
+      PAINT_W / 2,
+      PAINT_H / 2,
+      PAINT_W * 0.72
+    );
+    studioBg.addColorStop(0, '#1E293B');
+    studioBg.addColorStop(1, '#0F172A');
+    pCtx.fillStyle = studioBg;
+    pCtx.fillRect(0, 0, PAINT_W, PAINT_H);
 
     const sampleCanvas = document.createElement('canvas');
     sampleCanvas.width = 80;
@@ -115,10 +151,12 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
 
     const totalParticipants = playerCount === 1 ? 4 : playerCount;
     const spawns = [
-      { x: 140, y: ARENA_H - 110, angle: -Math.PI / 4 },
-      { x: ARENA_W - 140, y: ARENA_H - 110, angle: -Math.PI * 0.75 },
-      { x: 140, y: 110, angle: Math.PI / 4 },
-      { x: ARENA_W - 140, y: 110, angle: Math.PI * 0.75 },
+      { x: 118, y: PAINT_H - 92, angle: -Math.PI / 4 },
+      playerCount === 2
+        ? { x: PAINT_W - 118, y: 92, angle: Math.PI * 0.75 }
+        : { x: PAINT_W - 118, y: PAINT_H - 92, angle: -Math.PI * 0.75 },
+      { x: 118, y: 92, angle: Math.PI / 4 },
+      { x: PAINT_W - 118, y: 92, angle: Math.PI * 0.75 },
     ];
 
     const players: PaintRollerPlayer[] = [];
@@ -131,28 +169,36 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
         name: isAi ? `AI ${slot.colorName}` : `${slot.label} ${slot.colorName}`,
         isAi,
         color: slot.hex,
+        darkColor: darkColors[slot.id],
         glow: slot.glowRgba,
         x: sp.x,
         y: sp.y,
         angle: sp.angle,
         rollSpin: 0,
         speed: ROLLER_SPEED,
+        turboTimer: 0,
         burstCooldown: 0,
-        aiTargetX: ARENA_W * (0.25 + Math.random() * 0.5),
-        aiTargetY: ARENA_H * (0.25 + Math.random() * 0.5),
-        aiTimer: 0.5,
+        aiTargetX: 70 + Math.random() * (PAINT_W - 140),
+        aiTargetY: 70 + Math.random() * (PAINT_H - 140),
+        aiTimer: 0.45,
       });
     }
 
     const droplets: PaintDroplet[] = [];
+    const waves: SplashWave[] = [];
+    const paintBombs: PaintBombPickup[] = [{ x: PAINT_W / 2, y: PAINT_H / 2, pulse: 0 }];
+    let bombSpawnTimer = 4.2;
     let remaining = MATCH_DURATION;
     let countdown = 2.4;
     let lastCountInt = 3;
     let lastSecondTick = MATCH_DURATION;
+    let frenzyStarted = false;
     let sampleAcc = 0;
     let shake = 0;
+    let elapsed = 0;
     let finished = false;
     let rafId = 0;
+    let countdownTimeoutId: number | null = null;
     let lastTime = performance.now();
 
     const rgbTargets = players.map((p) => {
@@ -168,7 +214,7 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
     });
 
     const measureCoverage = (): Array<{ id: 1 | 2 | 3 | 4; pct: number; isAi: boolean; color: string }> => {
-      sCtx.drawImage(paintLayer, 0, 0, 80, 52);
+      sCtx.drawImage(paintLayer, 0, 0, PAINT_W, PAINT_H, 0, 0, 80, 52);
       const data = sCtx.getImageData(0, 0, 80, 52).data;
       const counts: Record<number, number> = {};
       for (const t of rgbTargets) counts[t.id] = 0;
@@ -178,7 +224,7 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
         const r = data[idx];
         const g = data[idx + 1];
         const b = data[idx + 2];
-        if (r < 32 && g < 38 && b < 58) continue;
+        if (r < 42 && g < 52 && b < 72) continue;
 
         let bestId = 0;
         let bestDist = 999999;
@@ -189,7 +235,7 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
             bestId = t.id;
           }
         }
-        if (bestDist < 12000) {
+        if (bestDist < 14000) {
           counts[bestId] = (counts[bestId] ?? 0) + 1;
         }
       }
@@ -202,67 +248,80 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
       }));
     };
 
-    const stampPaintStroke = (x: number, y: number, angle: number, color: string) => {
+    const stampPaintStroke = (x: number, y: number, angle: number, color: string, turbo = false) => {
+      const halfW = turbo ? 30 : 25;
+      const halfH = turbo ? 48 : 42;
       pCtx.save();
       pCtx.translate(x, y);
       pCtx.rotate(angle);
       pCtx.fillStyle = color;
       pCtx.beginPath();
-      pCtx.roundRect(-22, -36, 44, 72, 14);
+      pCtx.roundRect(-halfW, -halfH, halfW * 2, halfH * 2, 16);
       pCtx.fill();
 
-      // Glossy wet highlight & bristle stipple edge
-      pCtx.fillStyle = 'rgba(255,255,255,0.18)';
+      // Glossy wet-paint ridge
+      pCtx.fillStyle = 'rgba(255,255,255,0.24)';
       pCtx.beginPath();
-      pCtx.roundRect(-11, -24, 17, 42, 7);
+      pCtx.roundRect(-halfW * 0.45, -halfH * 0.72, halfW * 0.72, halfH * 1.44, 8);
       pCtx.fill();
       pCtx.restore();
 
-      if (Math.random() < 0.45) {
-        const ox = x + (Math.random() - 0.5) * 68;
-        const oy = y + (Math.random() - 0.5) * 68;
+      if (Math.random() < (turbo ? 0.85 : 0.56)) {
+        const ox = x + (Math.random() - 0.5) * 86;
+        const oy = y + (Math.random() - 0.5) * 86;
         pCtx.fillStyle = color;
         pCtx.beginPath();
-        pCtx.arc(ox, oy, 3.5 + Math.random() * 5.5, 0, Math.PI * 2);
+        pCtx.arc(ox, oy, 4.5 + Math.random() * 6.5, 0, Math.PI * 2);
         pCtx.fill();
       }
     };
 
-    const triggerSplashBurst = (p: PaintRollerPlayer) => {
-      if (p.burstCooldown > 0) return;
-      p.burstCooldown = 1.8;
-      shake = Math.max(shake, 8);
+    const triggerSplashBurst = (p: PaintRollerPlayer, isMega = false, radius = 95) => {
+      if (!isMega && p.burstCooldown > 0) return;
+      if (!isMega) p.burstCooldown = 1.65;
+      shake = Math.max(shake, isMega ? 11 : 7.5);
       soundEngine.playSplash();
+
+      if (waves.length >= 10) waves.shift();
+      waves.push({ x: p.x, y: p.y, color: p.color, life: 0.48, maxR: radius * 1.45 });
 
       pCtx.save();
       pCtx.fillStyle = p.color;
       pCtx.beginPath();
-      pCtx.arc(p.x, p.y, 82, 0, Math.PI * 2);
+      pCtx.arc(p.x, p.y, radius, 0, Math.PI * 2);
       pCtx.fill();
-      for (let i = 0; i < 14; i++) {
-        const a = (i * Math.PI * 2) / 14 + Math.random() * 0.35;
-        const dist = 62 + Math.random() * 52;
+      const lobes = isMega ? 18 : 14;
+      for (let i = 0; i < lobes; i++) {
+        const a = (i * Math.PI * 2) / lobes + Math.random() * 0.35;
+        const dist = radius * 0.72 + Math.random() * (radius * 0.62);
         pCtx.beginPath();
-        pCtx.arc(p.x + Math.cos(a) * dist, p.y + Math.sin(a) * dist, 14 + Math.random() * 18, 0, Math.PI * 2);
+        pCtx.arc(
+          p.x + Math.cos(a) * dist,
+          p.y + Math.sin(a) * dist,
+          15 + Math.random() * 20,
+          0,
+          Math.PI * 2
+        );
         pCtx.fill();
       }
-      pCtx.strokeStyle = 'rgba(255,255,255,0.28)';
-      pCtx.lineWidth = 5;
+      pCtx.strokeStyle = 'rgba(255,255,255,0.36)';
+      pCtx.lineWidth = 6;
       pCtx.lineCap = 'round';
       pCtx.beginPath();
-      pCtx.arc(p.x - 14, p.y - 14, 36, -2.4, -0.8);
+      pCtx.arc(p.x - 16, p.y - 16, radius * 0.42, -2.4, -0.8);
       pCtx.stroke();
       pCtx.restore();
 
-      for (let i = 0; i < 20; i++) {
+      const dropCount = isMega ? 24 : 16;
+      for (let i = 0; i < dropCount && droplets.length < 75; i++) {
         const a = Math.random() * Math.PI * 2;
-        const spd = 140 + Math.random() * 250;
+        const spd = 150 + Math.random() * 260;
         droplets.push({
           x: p.x,
           y: p.y,
           vx: Math.cos(a) * spd,
           vy: Math.sin(a) * spd,
-          radius: 5 + Math.random() * 6,
+          radius: 5.5 + Math.random() * 6,
           color: p.color,
           life: 0.42,
         });
@@ -310,40 +369,59 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
       return { dx, dy, burst };
     };
 
-    const drawRoller = (p: PaintRollerPlayer) => {
+    const drawRoller = (
+      p: PaintRollerPlayer,
+      turfLeft: number,
+      turfTop: number,
+      turfW: number,
+      turfH: number
+    ) => {
+      const sx = turfLeft + (p.x / PAINT_W) * turfW;
+      const sy = turfTop + (p.y / PAINT_H) * turfH;
+
       ctx.save();
-      ctx.translate(p.x, p.y);
-      ctx.scale(1.55, 1.55);
+      ctx.translate(sx, sy);
+      ctx.scale(1.66, 1.66);
       ctx.rotate(p.angle);
 
+      if (p.turboTimer > 0) {
+        ctx.strokeStyle = '#FDE047';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(0, 0, 38 + Math.sin(elapsed * 14) * 3, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
       // Ground Drop Shadow
-      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      ctx.fillStyle = 'rgba(0,0,0,0.48)';
       ctx.beginPath();
       ctx.roundRect(-14, -22, 32, 54, 10);
       ctx.fill();
 
-      // Ergonomic Rubberized Handle with Grip Grooves
+      // Ergonomic Rubberized Handle
       ctx.fillStyle = '#E2E8F0';
-      ctx.beginPath();
-      ctx.roundRect(-24, -4, 16, 8, 3);
-      ctx.fill();
-
-      const handleGrad = ctx.createLinearGradient(-44, -8, -44, 8);
-      handleGrad.addColorStop(0, '#475569');
-      handleGrad.addColorStop(0.5, '#1E293B');
-      handleGrad.addColorStop(1, '#0F172A');
-      ctx.fillStyle = handleGrad;
-      ctx.strokeStyle = '#94A3B8';
+      ctx.strokeStyle = '#090D16';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.roundRect(-44, -7, 23, 14, 7);
+      ctx.roundRect(-24, -4.5, 16, 9, 3.5);
       ctx.fill();
       ctx.stroke();
 
-      // Grip Ridges
+      const handleGrad = ctx.createLinearGradient(-44, -8, -44, 8);
+      handleGrad.addColorStop(0, '#64748B');
+      handleGrad.addColorStop(0.45, '#1E293B');
+      handleGrad.addColorStop(1, '#090D16');
+      ctx.fillStyle = handleGrad;
+      ctx.strokeStyle = '#090D16';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.roundRect(-45, -7.5, 24, 15, 7.5);
+      ctx.fill();
+      ctx.stroke();
+
       ctx.strokeStyle = p.color;
-      ctx.lineWidth = 1.6;
-      [-38, -33, -28].forEach((gx) => {
+      ctx.lineWidth = 1.8;
+      [-39, -34, -29].forEach((gx) => {
         ctx.beginPath();
         ctx.moveTo(gx, -4.5);
         ctx.lineTo(gx, 4.5);
@@ -351,8 +429,8 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
       });
 
       // Dual-Arm Chrome Yoke Frame
-      ctx.strokeStyle = '#CBD5E1';
-      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = '#090D16';
+      ctx.lineWidth = 5.5;
       ctx.beginPath();
       ctx.moveTo(-12, 0);
       ctx.lineTo(-15, -25);
@@ -362,36 +440,46 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
       ctx.lineTo(0, 27);
       ctx.stroke();
 
-      // Chrome End-Caps
-      ctx.fillStyle = '#E2E8F0';
-      ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = '#E2E8F0';
+      ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.roundRect(-9, -29, 18, 5, 2);
-      ctx.roundRect(-9, 24, 18, 5, 2);
+      ctx.moveTo(-12, 0);
+      ctx.lineTo(-15, -25);
+      ctx.lineTo(0, -27);
+      ctx.moveTo(-12, 0);
+      ctx.lineTo(-15, 25);
+      ctx.lineTo(0, 27);
+      ctx.stroke();
+
+      ctx.fillStyle = '#E2E8F0';
+      ctx.strokeStyle = '#090D16';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(-9, -29.5, 18, 5.5, 2.2);
+      ctx.roundRect(-9, 24, 18, 5.5, 2.2);
       ctx.fill();
       ctx.stroke();
 
       // Plush 3D Paint Roller Drum
-      const drumGrad = ctx.createLinearGradient(-12, -24, 14, 24);
+      const drumGrad = ctx.createLinearGradient(-13, -25, 14, 25);
       drumGrad.addColorStop(0, '#FFFFFF');
-      drumGrad.addColorStop(0.28, p.color);
-      drumGrad.addColorStop(1, '#0F172A');
+      drumGrad.addColorStop(0.24, p.color);
+      drumGrad.addColorStop(0.8, p.darkColor);
+      drumGrad.addColorStop(1, '#090D16');
       ctx.fillStyle = drumGrad;
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#090D16';
+      ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.roundRect(-12, -25, 24, 50, 8);
+      ctx.roundRect(-13, -25.5, 26, 51, 9);
       ctx.fill();
       ctx.stroke();
 
-      // Rotating Woven Nap / Bristle Texture Bands
       ctx.save();
       ctx.beginPath();
-      ctx.roundRect(-11, -24, 22, 48, 7);
+      ctx.roundRect(-12, -24.5, 24, 49, 8);
       ctx.clip();
-      ctx.strokeStyle = 'rgba(255,255,255,0.28)';
-      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = 'rgba(255,255,255,0.34)';
+      ctx.lineWidth = 2.6;
       for (let b = -1; b <= 2; b++) {
         const offset = ((p.rollSpin * 7 + b * 7) % 24) - 12;
         ctx.beginPath();
@@ -403,21 +491,22 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
 
       if (p.burstCooldown <= 0) {
         ctx.strokeStyle = '#FACC15';
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 2.2;
         ctx.beginPath();
         ctx.arc(0, 0, 33, 0, Math.PI * 2);
         ctx.stroke();
       }
       ctx.restore();
 
-      // Upright Label
       ctx.save();
-      ctx.font = '800 15px "Outfit", sans-serif';
+      ctx.font = '900 15px "Outfit", sans-serif';
       ctx.textAlign = 'center';
       ctx.fillStyle = '#FFFFFF';
-      ctx.shadowColor = 'rgba(0,0,0,0.9)';
-      ctx.shadowBlur = 5;
-      ctx.fillText(p.isAi ? 'AI' : `P${p.id}`, p.x, p.y - 54);
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 4;
+      const tag = p.isAi ? 'AI' : `P${p.id}`;
+      ctx.strokeText(tag, sx, sy - 56);
+      ctx.fillText(tag, sx, sy - 56);
       ctx.restore();
     };
 
@@ -426,13 +515,15 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
     soundEngine.playCountdownTick(false);
 
     const tick = (now: number) => {
-      const dt = Math.min(0.035, (now - lastTime) / 1000);
+      const dt = Math.min(0.032, (now - lastTime) / 1000);
       lastTime = now;
 
       if (isPausedRef.current) {
         rafId = requestAnimationFrame(tick);
         return;
       }
+
+      elapsed += dt;
 
       if (countdown > 0) {
         countdown -= dt;
@@ -445,54 +536,88 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
         if (countdown <= 0) {
           setCountdownText('PAINT!');
           soundEngine.playCountdownTick(true);
-          window.setTimeout(() => setCountdownText(''), 550);
+          countdownTimeoutId = window.setTimeout(() => setCountdownText(''), 550);
         }
       } else if (!finished) {
         remaining = Math.max(0, remaining - dt);
+        const isFinalTen = remaining <= 10;
         const ceilSec = Math.ceil(remaining);
         if (ceilSec !== lastSecondTick) {
           lastSecondTick = ceilSec;
           setTimeLeft(ceilSec);
-          if (ceilSec <= 5 && ceilSec > 0) {
-            soundEngine.playCountdownTick(false);
-          }
+          if (ceilSec <= 5 && ceilSec > 0) soundEngine.playCountdownTick(false);
         }
+
+        if (isFinalTen && !frenzyStarted) {
+          frenzyStarted = true;
+          soundEngine.playFrenzyAlert();
+        }
+
+        // Periodic Mega Paint Bombs in open floor
+        bombSpawnTimer -= dt;
+        if (bombSpawnTimer <= 0 && paintBombs.length < 2) {
+          bombSpawnTimer = 5.2;
+          paintBombs.push({
+            x: 110 + Math.random() * (PAINT_W - 220),
+            y: 95 + Math.random() * (PAINT_H - 190),
+            pulse: 0,
+          });
+        }
+        for (const pb of paintBombs) pb.pulse += dt * 5;
 
         for (const p of players) {
           p.burstCooldown = Math.max(0, p.burstCooldown - dt);
+          p.turboTimer = Math.max(0, p.turboTimer - dt);
+          const turboMult = p.turboTimer > 0 ? 1.32 : 1;
 
           if (p.isAi) {
             p.aiTimer -= dt;
             const distTarget = Math.hypot(p.aiTargetX - p.x, p.aiTargetY - p.y);
-            if (p.aiTimer <= 0 || distTarget < 35) {
-              p.aiTargetX = 65 + Math.random() * (ARENA_W - 130);
-              p.aiTargetY = 65 + Math.random() * (ARENA_H - 130);
-              p.aiTimer = 0.8 + Math.random() * 1.1;
+            if (p.aiTimer <= 0 || distTarget < 40) {
+              if (paintBombs.length > 0 && Math.random() < 0.6) {
+                p.aiTargetX = paintBombs[0].x;
+                p.aiTargetY = paintBombs[0].y;
+              } else {
+                p.aiTargetX = 48 + Math.random() * (PAINT_W - 96);
+                p.aiTargetY = 48 + Math.random() * (PAINT_H - 96);
+              }
+              p.aiTimer = 0.75 + Math.random() * 1.05;
             }
             const ta = Math.atan2(p.aiTargetY - p.y, p.aiTargetX - p.x);
             p.angle = ta;
-            p.x += Math.cos(ta) * p.speed * 0.92 * dt;
-            p.y += Math.sin(ta) * p.speed * 0.92 * dt;
-            p.rollSpin += dt * 4.5;
+            const spd = p.speed * turboMult * (isFinalTen ? 1.08 : 0.94);
+            p.x += Math.cos(ta) * spd * dt;
+            p.y += Math.sin(ta) * spd * dt;
+            p.rollSpin += dt * 4.5 * turboMult;
             if (p.burstCooldown <= 0 && Math.random() < dt * 0.65) {
-              triggerSplashBurst(p);
+              triggerSplashBurst(p, false, isFinalTen ? 105 : 92);
             }
           } else {
             const { dx, dy, burst } = getPlayerMove(p.id);
             if (Math.hypot(dx, dy) > 0.15) {
               p.angle = Math.atan2(dy, dx);
-              p.x += dx * p.speed * dt;
-              p.y += dy * p.speed * dt;
-              p.rollSpin += dt * 5;
+              const spd = p.speed * turboMult * (isFinalTen ? 1.14 : 1);
+              p.x += dx * spd * dt;
+              p.y += dy * spd * dt;
+              p.rollSpin += dt * 5 * turboMult;
             }
             if (burst) {
-              triggerSplashBurst(p);
+              triggerSplashBurst(p, false, isFinalTen ? 108 : 95);
             }
           }
 
-          p.x = Math.max(36, Math.min(ARENA_W - 36, p.x));
-          p.y = Math.max(36, Math.min(ARENA_H - 36, p.y));
-          stampPaintStroke(p.x, p.y, p.angle, p.color);
+          p.x = Math.max(46, Math.min(PAINT_W - 46, p.x));
+          p.y = Math.max(46, Math.min(PAINT_H - 46, p.y));
+          stampPaintStroke(p.x, p.y, p.angle, p.color, p.turboTimer > 0);
+
+          for (let bi = paintBombs.length - 1; bi >= 0; bi--) {
+            if (Math.hypot(p.x - paintBombs[bi].x, p.y - paintBombs[bi].y) < 52) {
+              paintBombs.splice(bi, 1);
+              p.turboTimer = 3.0;
+              triggerSplashBurst(p, true, 134);
+              soundEngine.playPowerUp();
+            }
+          }
         }
 
         sampleAcc += dt;
@@ -541,6 +666,10 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
         d.life -= dt;
         if (d.life <= 0) droplets.splice(i, 1);
       }
+      for (let i = waves.length - 1; i >= 0; i--) {
+        waves[i].life -= dt;
+        if (waves[i].life <= 0) waves.splice(i, 1);
+      }
 
       shake *= Math.pow(0.02, dt);
 
@@ -550,53 +679,167 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
         bottom: '#070A14',
         gridColor: 'rgba(255,255,255,0.04)',
       });
+
+      const isWide = stage.cssW >= 640;
+      let cssPadSide = 14;
+      let cssPadTop = 14;
+      let cssPadBottom = isWide ? 142 : 132;
+
+      if (playerCount >= 2) {
+        const wingW = Math.max(0, stage.cssW - 404);
+        const wingH = Math.max(0, stage.cssH - 28);
+        const bandW = Math.max(0, stage.cssW - 28);
+        const bandTop = isWide ? 140 : 130;
+        const bandBot = isWide ? 140 : 130;
+        const bandH = Math.max(0, stage.cssH - bandTop - bandBot);
+        if (wingW >= 320 && wingW * wingH >= bandW * bandH) {
+          cssPadSide = 202;
+          cssPadTop = 14;
+          cssPadBottom = 14;
+        } else {
+          cssPadSide = 14;
+          cssPadTop = bandTop;
+          cssPadBottom = bandBot;
+        }
+      }
+
+      const turfLeft = stage.visibleLeft + cssPadSide / stage.scale;
+      const turfRight = stage.visibleRight - cssPadSide / stage.scale;
+      const turfTop = stage.visibleTop + cssPadTop / stage.scale;
+      const turfBottom = stage.visibleBottom - cssPadBottom / stage.scale;
+      const turfW = Math.max(240, turfRight - turfLeft);
+      const turfH = Math.max(200, turfBottom - turfTop);
+
       ctx.save();
       if (shake > 0.3) {
         ctx.translate((Math.random() - 0.5) * shake * 2, (Math.random() - 0.5) * shake * 2);
       }
 
-      // Subtle bordered canvas perimeter inside full-viewport stage
-      ctx.drawImage(paintLayer, 0, 0);
-      ctx.strokeStyle = 'rgba(255,255,255,0.18)';
-      ctx.lineWidth = 3;
-      ctx.strokeRect(1.5, 1.5, ARENA_W - 3, ARENA_H - 3);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.58)';
+      ctx.beginPath();
+      ctx.roundRect(turfLeft - 8, turfTop - 4, turfW + 16, turfH + 16, 22);
+      ctx.fill();
+
+      const rimGrad = ctx.createLinearGradient(turfLeft, turfTop, turfLeft + turfW, turfTop + turfH);
+      rimGrad.addColorStop(0, '#475569');
+      rimGrad.addColorStop(0.5, '#1E293B');
+      rimGrad.addColorStop(1, '#0F172A');
+      ctx.fillStyle = rimGrad;
+      ctx.strokeStyle = '#090D16';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.roundRect(turfLeft - 7, turfTop - 7, turfW + 14, turfH + 14, 20);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(turfLeft, turfTop, turfW, turfH, 16);
+      ctx.clip();
+      ctx.drawImage(paintLayer, 0, 0, PAINT_W, PAINT_H, turfLeft, turfTop, turfW, turfH);
 
       ctx.strokeStyle = 'rgba(255,255,255,0.06)';
-      ctx.lineWidth = 1;
-      for (let gx = 44; gx < ARENA_W; gx += 44) {
+      ctx.lineWidth = 1.2;
+      for (let gx = turfLeft + 48; gx < turfRight; gx += 48) {
         ctx.beginPath();
-        ctx.moveTo(gx, 0);
-        ctx.lineTo(gx, ARENA_H);
+        ctx.moveTo(gx, turfTop);
+        ctx.lineTo(gx, turfBottom);
         ctx.stroke();
       }
-      for (let gy = 44; gy < ARENA_H; gy += 44) {
+      for (let gy = turfTop + 48; gy < turfBottom; gy += 48) {
         ctx.beginPath();
-        ctx.moveTo(0, gy);
-        ctx.lineTo(ARENA_W, gy);
+        ctx.moveTo(turfLeft, gy);
+        ctx.lineTo(turfRight, gy);
         ctx.stroke();
       }
 
-      for (const p of players) drawRoller(p);
-
-      for (const d of droplets) {
+      // Expanding Paint Splash Shockwaves
+      for (const w of waves) {
+        const wx = turfLeft + (w.x / PAINT_W) * turfW;
+        const wy = turfTop + (w.y / PAINT_H) * turfH;
+        const prog = 1 - w.life / 0.48;
         ctx.save();
-        ctx.globalAlpha = Math.max(0, d.life * 2.4);
-        ctx.fillStyle = d.color;
+        ctx.globalAlpha = Math.max(0, w.life * 1.9);
+        ctx.strokeStyle = w.color;
+        ctx.lineWidth = 6 * (1 - prog * 0.6);
         ctx.beginPath();
-        ctx.arc(d.x, d.y, d.radius, 0, Math.PI * 2);
+        ctx.arc(wx, wy, 20 + prog * w.maxR, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore();
+
+      ctx.strokeStyle = remaining <= 10 ? '#FACC15' : 'rgba(255,255,255,0.34)';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.roundRect(turfLeft, turfTop, turfW, turfH, 16);
+      ctx.stroke();
+
+      // Mega Paint Bomb Pickups
+      for (const pb of paintBombs) {
+        const bx = turfLeft + (pb.x / PAINT_W) * turfW;
+        const by = turfTop + (pb.y / PAINT_H) * turfH;
+        const scale = 1 + Math.sin(pb.pulse) * 0.1;
+        ctx.save();
+        ctx.translate(bx, by);
+        ctx.scale(scale, scale);
+
+        const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, 34);
+        glow.addColorStop(0, 'rgba(250, 204, 21, 0.7)');
+        glow.addColorStop(1, 'rgba(250, 204, 21, 0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(0, 0, 34, 0, Math.PI * 2);
         ctx.fill();
+
+        const orbG = ctx.createRadialGradient(-5, -5, 2, 0, 0, 20);
+        orbG.addColorStop(0, '#FEF08A');
+        orbG.addColorStop(0.5, '#F59E0B');
+        orbG.addColorStop(1, '#B45309');
+        ctx.fillStyle = orbG;
+        ctx.strokeStyle = '#090D16';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, 19, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#090D16';
+        ctx.font = '900 13px "Outfit", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('2X', 0, 1);
         ctx.restore();
       }
 
-      void stage;
+      for (const p of players) drawRoller(p, turfLeft, turfTop, turfW, turfH);
+
+      for (const d of droplets) {
+        const dx = turfLeft + (d.x / PAINT_W) * turfW;
+        const dy = turfTop + (d.y / PAINT_H) * turfH;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, d.life * 2.4);
+        ctx.fillStyle = d.color;
+        ctx.strokeStyle = '#090D16';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(dx, dy, d.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+
       ctx.restore();
       endFullStage(ctx);
       rafId = requestAnimationFrame(tick);
     };
 
     rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
-  }, [ARENA_H, ARENA_W, matchSeed, playerCount, onMatchComplete]);
+    return () => {
+      cancelAnimationFrame(rafId);
+      if (countdownTimeoutId !== null) window.clearTimeout(countdownTimeoutId);
+    };
+  }, [ARENA_H, ARENA_W, PAINT_H, PAINT_W, matchSeed, playerCount, onMatchComplete]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -652,6 +895,7 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
     const slot = PLAYER_SLOTS.find((s) => s.id === slotId)!;
     const offset = stickVisuals[slotId] ?? { x: 0, y: 0 };
     const isRight = slotId === 2 || slotId === 4;
+    const covPct = coverage.find((c) => c.id === slotId)?.pct ?? 0;
 
     return (
       <div
@@ -688,13 +932,14 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
           style={{ borderColor: slot.metallicRim, touchAction: 'none' }}
         >
           <span
-            className={`corner-pad-round p${slotId} flex h-12 w-12 sm:h-14 sm:w-14 items-center justify-center font-display text-xs sm:text-sm font-extrabold transition-transform duration-75`}
+            className={`corner-pad-round p${slotId} flex h-14 w-14 sm:h-16 sm:w-16 flex-col items-center justify-center font-display text-xs sm:text-sm font-extrabold transition-transform duration-75`}
             style={{
               color: slot.id === 4 ? '#422006' : slot.id === 3 ? '#052E16' : '#FFFFFF',
               transform: `translate3d(${offset.x}px, ${offset.y}px, 0)`,
             }}
           >
-            {slot.label}
+            <span>{slot.label}</span>
+            <span className="font-mono text-[10px] font-bold tabular-nums opacity-95">{covPct}%</span>
           </span>
         </div>
 
@@ -724,7 +969,7 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
     <div className="relative z-10 flex h-[100dvh] w-full flex-col overflow-hidden bg-transparent">
       <GameTopBar
         title="Paint Fight"
-        subtitle="Drag pad or steer keys · Tap Splash for paint burst"
+        subtitle="Roll & hit 2X paint bombs · Keep spraying to claim the arena!"
         soundEnabled={soundEnabled}
         isPaused={isPaused}
         onToggleSound={onToggleSound}
@@ -778,10 +1023,7 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
       </div>
 
       <div className="relative flex flex-1 w-full h-full overflow-hidden">
-        <canvas
-          ref={canvasRef}
-          className="block h-full w-full"
-        />
+        <canvas ref={canvasRef} className="block h-full w-full" />
 
         {countdownText && (
           <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">
@@ -793,6 +1035,11 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
 
         {playerCount === 1 ? (
           renderTouchCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : playerCount === 2 ? (
+          <>
+            {renderTouchCorner(1, 'absolute bottom-2.5 left-2.5')}
+            {renderTouchCorner(2, 'absolute top-2.5 right-2.5')}
+          </>
         ) : (
           <>
             {renderTouchCorner(1, 'absolute bottom-2.5 left-2.5')}

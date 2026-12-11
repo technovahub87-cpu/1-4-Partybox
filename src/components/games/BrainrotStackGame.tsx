@@ -364,12 +364,14 @@ export const BrainrotStackGame: React.FC<ActiveGameProps> = ({
     let finished = false;
     let hudSync = 0;
     let skyPhase = 0;
+    let countdownClearTimer: number | null = null;
 
     setHudPlayers([...players]);
     setTimeLeft(MATCH_DURATION);
 
     const spawnSparks = (x: number, y: number, color: string, count = 14) => {
       for (let i = 0; i < count; i++) {
+        if (sparks.length >= 90) sparks.shift();
         const ang = (Math.PI * 2 * i) / count + Math.random() * 0.4;
         const spd = 70 + Math.random() * 190;
         sparks.push({
@@ -385,6 +387,7 @@ export const BrainrotStackGame: React.FC<ActiveGameProps> = ({
     };
 
     const spawnBanner = (x: number, y: number, text: string, color: string) => {
+      if (banners.length >= 14) banners.shift();
       banners.push({ x, y, text, color, life: 0.95 });
     };
 
@@ -662,7 +665,7 @@ export const BrainrotStackGame: React.FC<ActiveGameProps> = ({
     let rafId = 0;
 
     const tick = (now: number) => {
-      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      const dt = Math.min(0.032, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
 
       if (!isPausedRef.current && !finished) {
@@ -679,7 +682,7 @@ export const BrainrotStackGame: React.FC<ActiveGameProps> = ({
           if (countdownTimer <= 0) {
             soundEngine.playCountdownTick(true);
             setCountdownText('STACK!');
-            window.setTimeout(() => setCountdownText(''), 500);
+            countdownClearTimer = window.setTimeout(() => setCountdownText(''), 500);
           }
         } else {
           remaining = Math.max(0, remaining - dt);
@@ -752,6 +755,7 @@ export const BrainrotStackGame: React.FC<ActiveGameProps> = ({
                   // Missed & tumbled!
                   p.combo = 0;
                   p.score = Math.max(0, p.score - 10);
+                  if (tumbled.length >= 20) tumbled.shift();
                   tumbled.push({
                     kind: p.falling.kind,
                     x: p.falling.x,
@@ -815,6 +819,7 @@ export const BrainrotStackGame: React.FC<ActiveGameProps> = ({
 
     return () => {
       cancelAnimationFrame(rafId);
+      if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
       window.removeEventListener('keydown', keyDown);
     };
   }, [matchSeed, onMatchComplete, playerCount, selectedMode]);
@@ -861,9 +866,9 @@ export const BrainrotStackGame: React.FC<ActiveGameProps> = ({
           <Layers className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5">
+        <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5 tabular-nums">
           <Hand className="h-3 w-3" aria-hidden="true" />
-          Drop!
+          {`${hud.score} pts`}
         </span>
       </button>
     );
@@ -930,6 +935,11 @@ export const BrainrotStackGame: React.FC<ActiveGameProps> = ({
 
         {playerCount === 1 ? (
           renderRoundCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : playerCount === 2 ? (
+          <>
+            {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
+            {renderRoundCorner(2, 'absolute top-2.5 right-2.5')}
+          </>
         ) : (
           <>
             {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}

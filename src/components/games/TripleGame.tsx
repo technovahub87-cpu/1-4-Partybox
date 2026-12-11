@@ -1,15 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Clover,
-  Crown,
-  Flame,
-  Gem,
-  Hand,
-  Moon,
-  Sparkles,
-  Sun,
-  Timer,
-} from 'lucide-react';
+import { Flame, Hand, Sparkles, Timer } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
 import { soundEngine } from '../../utils/sound';
 import { GamePauseOverlay } from './GamePauseOverlay';
@@ -24,57 +14,190 @@ interface RelicDef {
   color: string;
   bgGradient: string;
   glow: string;
-  Icon: React.FC<{ className?: string; style?: React.CSSProperties }>;
+  renderSvg: () => React.ReactNode;
 }
 
 const RELICS: RelicDef[] = [
   {
     key: 'crown',
-    label: 'Crown',
+    label: 'Royal Crown',
     color: '#FACC15',
-    bgGradient: 'linear-gradient(145deg, #422006 0%, #713F12 100%)',
-    glow: 'rgba(250,204,21,0.45)',
-    Icon: Crown,
+    bgGradient: 'radial-gradient(circle at 32% 28%, #78350F 0%, #451A03 68%, #1C0A02 100%)',
+    glow: 'rgba(250,204,21,0.52)',
+    renderSvg: () => (
+      <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_4px_10px_rgba(0,0,0,0.6)]">
+        <defs>
+          <linearGradient id="tr-crown" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#FEF9C3" />
+            <stop offset="45%" stopColor="#FACC15" />
+            <stop offset="100%" stopColor="#B45309" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M10 45L14 20L25 30L32 13L39 30L50 20L54 45Z"
+          fill="url(#tr-crown)"
+          stroke="#090514"
+          strokeWidth="3"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M12 45C12 42 52 42 52 45C52 51 44 53 32 53C20 53 12 51 12 45Z"
+          fill="#D97706"
+          stroke="#090514"
+          strokeWidth="2.8"
+        />
+        <circle cx="32" cy="13" r="4.5" fill="#FB7185" stroke="#090514" strokeWidth="2.2" />
+        <circle cx="14" cy="20" r="3.8" fill="#38BDF8" stroke="#090514" strokeWidth="2" />
+        <circle cx="50" cy="20" r="3.8" fill="#4ADE80" stroke="#090514" strokeWidth="2" />
+        <circle cx="32" cy="47" r="3" fill="#FEF08A" />
+      </svg>
+    ),
   },
   {
     key: 'gem',
-    label: 'Sapphire',
+    label: 'Sapphire Prism',
     color: '#38BDF8',
-    bgGradient: 'linear-gradient(145deg, #082F49 0%, #0C4A6E 100%)',
-    glow: 'rgba(56,189,248,0.45)',
-    Icon: Gem,
+    bgGradient: 'radial-gradient(circle at 32% 28%, #075985 0%, #0C4A6E 68%, #061E31 100%)',
+    glow: 'rgba(56,189,248,0.52)',
+    renderSvg: () => (
+      <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_4px_10px_rgba(0,0,0,0.6)]">
+        <defs>
+          <linearGradient id="tr-gem" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#E0F2FE" />
+            <stop offset="48%" stopColor="#38BDF8" />
+            <stop offset="100%" stopColor="#1D4ED8" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M18 13L46 13L57 28L32 54L7 28Z"
+          fill="url(#tr-gem)"
+          stroke="#090514"
+          strokeWidth="3"
+          strokeLinejoin="round"
+        />
+        <path d="M18 13L46 13L39 28L25 28Z" fill="rgba(255,255,255,0.45)" />
+        <path d="M7 28L57 28M25 28L32 54M39 28L32 54" stroke="#E0F2FE" strokeWidth="2" strokeLinecap="round" />
+      </svg>
+    ),
   },
   {
     key: 'flame',
-    label: 'Ruby',
+    label: 'Ruby Ember',
     color: '#FB7185',
-    bgGradient: 'linear-gradient(145deg, #4C0519 0%, #881337 100%)',
-    glow: 'rgba(251,113,133,0.45)',
-    Icon: Flame,
+    bgGradient: 'radial-gradient(circle at 32% 28%, #9F1239 0%, #580923 68%, #250410 100%)',
+    glow: 'rgba(251,113,133,0.52)',
+    renderSvg: () => (
+      <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_4px_10px_rgba(0,0,0,0.6)]">
+        <defs>
+          <linearGradient id="tr-flame" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#FECDD3" />
+            <stop offset="45%" stopColor="#FB7185" />
+            <stop offset="100%" stopColor="#BE123C" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M34 8C44 19 51 28 50 39C49 49 41 55 32 55C21 55 14 47 14 37C14 29 19 22 23 19C23 24 25 26 27 26C26 19 29 12 34 8Z"
+          fill="url(#tr-flame)"
+          stroke="#090514"
+          strokeWidth="3"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M33 27C38 33 41 38 40 44C39 49 36 52 32 52C27 52 24 48 24 43C24 38 28 32 33 27Z"
+          fill="#FEF08A"
+          stroke="#090514"
+          strokeWidth="2"
+        />
+      </svg>
+    ),
   },
   {
     key: 'clover',
-    label: 'Emerald',
+    label: 'Emerald Leaf',
     color: '#4ADE80',
-    bgGradient: 'linear-gradient(145deg, #052E16 0%, #14532D 100%)',
-    glow: 'rgba(74,222,128,0.45)',
-    Icon: Clover,
+    bgGradient: 'radial-gradient(circle at 32% 28%, #166534 0%, #0D4424 68%, #041D0E 100%)',
+    glow: 'rgba(74,222,128,0.52)',
+    renderSvg: () => (
+      <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_4px_10px_rgba(0,0,0,0.6)]">
+        <defs>
+          <radialGradient id="tr-clov" cx="35%" cy="35%">
+            <stop offset="0%" stopColor="#DCFCE7" />
+            <stop offset="52%" stopColor="#4ADE80" />
+            <stop offset="100%" stopColor="#15803D" />
+          </radialGradient>
+        </defs>
+        <path
+          d="M32 35C33 47 30 53 22 56"
+          stroke="#22C55E"
+          strokeWidth="6"
+          strokeLinecap="round"
+          fill="none"
+        />
+        <circle cx="23" cy="23" r="10.5" fill="url(#tr-clov)" stroke="#090514" strokeWidth="2.8" />
+        <circle cx="41" cy="23" r="10.5" fill="url(#tr-clov)" stroke="#090514" strokeWidth="2.8" />
+        <circle cx="23" cy="38" r="10.5" fill="url(#tr-clov)" stroke="#090514" strokeWidth="2.8" />
+        <circle cx="41" cy="38" r="10.5" fill="url(#tr-clov)" stroke="#090514" strokeWidth="2.8" />
+        <circle cx="32" cy="30.5" r="4.5" fill="#BBF7D0" />
+      </svg>
+    ),
   },
   {
     key: 'moon',
-    label: 'Amethyst',
+    label: 'Amethyst Moon',
     color: '#C084FC',
-    bgGradient: 'linear-gradient(145deg, #2E1065 0%, #4C1D95 100%)',
-    glow: 'rgba(192,132,252,0.45)',
-    Icon: Moon,
+    bgGradient: 'radial-gradient(circle at 32% 28%, #5B21B6 0%, #3B0764 68%, #1A0330 100%)',
+    glow: 'rgba(192,132,252,0.52)',
+    renderSvg: () => (
+      <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_4px_10px_rgba(0,0,0,0.6)]">
+        <defs>
+          <linearGradient id="tr-moon" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#F3E8FF" />
+            <stop offset="50%" stopColor="#C084FC" />
+            <stop offset="100%" stopColor="#6B21A8" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M39 10C26 11 16 21 16 34C16 47 27 55 40 53C46 52 50 49 53 45C42 47 33 40 33 29C33 20 37 14 43 10C41 10 40 10 39 10Z"
+          fill="url(#tr-moon)"
+          stroke="#090514"
+          strokeWidth="3"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M46 16L48 21L53 23L48 25L46 30L44 25L39 23L44 21Z"
+          fill="#FEF08A"
+          stroke="#090514"
+          strokeWidth="2"
+          strokeLinejoin="round"
+        />
+      </svg>
+    ),
   },
   {
     key: 'sun',
-    label: 'Solar',
+    label: 'Solar Burst',
     color: '#FB923C',
-    bgGradient: 'linear-gradient(145deg, #431407 0%, #7C2D12 100%)',
-    glow: 'rgba(251,146,60,0.45)',
-    Icon: Sun,
+    bgGradient: 'radial-gradient(circle at 32% 28%, #9A3412 0%, #5A1B08 68%, #280A03 100%)',
+    glow: 'rgba(251,146,60,0.52)',
+    renderSvg: () => (
+      <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_4px_10px_rgba(0,0,0,0.6)]">
+        <defs>
+          <radialGradient id="tr-sun" cx="38%" cy="35%">
+            <stop offset="0%" stopColor="#FEF9C3" />
+            <stop offset="50%" stopColor="#FACC15" />
+            <stop offset="100%" stopColor="#EA580C" />
+          </radialGradient>
+        </defs>
+        <path
+          d="M32 6L37 16L48 11L45 22L57 25L48 33L55 43L43 44L44 56L34 49L26 57L24 45L12 48L18 37L8 30L18 24L13 13L25 17Z"
+          fill="url(#tr-sun)"
+          stroke="#090514"
+          strokeWidth="2.8"
+          strokeLinejoin="round"
+        />
+        <circle cx="32" cy="32" r="10.5" fill="#FEF08A" stroke="#090514" strokeWidth="2.4" />
+      </svg>
+    ),
   },
 ];
 
@@ -82,6 +205,7 @@ interface RelicTile {
   index: number;
   relicKey: string;
   burstKey: number;
+  justMatched: boolean;
 }
 
 interface TriplePlayer {
@@ -100,7 +224,7 @@ interface TriplePlayer {
 
 const GRID_COLS = 4;
 const GRID_ROWS = 4;
-const BOARD_SIZE = GRID_COLS * GRID_ROWS; // 16 tiles
+const BOARD_SIZE = GRID_COLS * GRID_ROWS;
 const MATCH_DURATION = 45;
 
 function ensureGuaranteedTriples(tiles: RelicTile[]): RelicTile[] {
@@ -111,11 +235,10 @@ function ensureGuaranteedTriples(tiles: RelicTile[]): RelicTile[] {
   const tripleKinds = Object.values(counts).filter((c) => c >= 3).length;
   if (tripleKinds >= 2) return tiles;
 
-  // Inject at least 2 valid triples cleanly
   const next = tiles.map((t) => ({ ...t }));
   const chosenA = RELICS[Math.floor(Math.random() * RELICS.length)].key;
   let chosenB = RELICS[Math.floor(Math.random() * RELICS.length)].key;
-  if (chosenB === chosenA) chosenB = RELICS[1].key;
+  if (chosenB === chosenA) chosenB = RELICS[(RELICS.findIndex((r) => r.key === chosenA) + 1) % RELICS.length].key;
 
   const indices = Array.from({ length: BOARD_SIZE }, (_, i) => i);
   for (let i = indices.length - 1; i > 0; i--) {
@@ -134,6 +257,7 @@ function createBoard(): RelicTile[] {
     index: idx,
     relicKey: RELICS[Math.floor(Math.random() * RELICS.length)].key,
     burstKey: 0,
+    justMatched: false,
   }));
   return ensureGuaranteedTriples(initial);
 }
@@ -152,7 +276,8 @@ export const TripleGame: React.FC<ActiveGameProps> = ({
   const [timeLeft, setTimeLeft] = useState<number>(MATCH_DURATION);
   const [board, setBoard] = useState<RelicTile[]>(createBoard);
   const [players, setPlayers] = useState<TriplePlayer[]>([]);
-  const [callout, setCallout] = useState<string>('Find 3 matching relics to score!');
+  const [callout, setCallout] = useState<string>('Claim 3 matching luminous relics!');
+  const [calloutTone, setCalloutTone] = useState<'normal' | 'burst'>('normal');
   const [result, setResult] = useState<MatchResult | null>(null);
   const [isPaused, setIsPaused] = useState(false);
   const [pressedPads, setPressedPads] = useState<Record<number, boolean>>({});
@@ -166,6 +291,7 @@ export const TripleGame: React.FC<ActiveGameProps> = ({
   boardRef.current = board;
   const playersRef = useRef<TriplePlayer[]>(players);
   playersRef.current = players;
+  const burstTimeoutRef = useRef<number | null>(null);
 
   const relicByKey = useMemo(() => {
     const map: Record<string, RelicDef> = {};
@@ -199,10 +325,9 @@ export const TripleGame: React.FC<ActiveGameProps> = ({
     setMatchSeed((s) => s + 1);
   }, []);
 
-  // Setup match & countdown + timer
   useEffect(() => {
     const totalParticipants = playerCount === 1 ? 2 : playerCount;
-    const startCursors = [0, 3, 12, 15];
+    const startCursors = playerCount === 2 ? [12, 3] : [0, 3, 12, 15];
     const roster: TriplePlayer[] = [];
     for (let i = 0; i < totalParticipants; i++) {
       const slot = PLAYER_SLOTS[i];
@@ -225,12 +350,14 @@ export const TripleGame: React.FC<ActiveGameProps> = ({
     setBoard(createBoard());
     setPlayers(roster);
     setCallout('Claim 3 matching luminous relics!');
+    setCalloutTone('normal');
     countdownDoneRef.current = false;
 
     let cd = 2.4;
     let lastShown = 3;
     let rem = MATCH_DURATION;
     let finished = false;
+    let countdownClearTimer: number | null = null;
     soundEngine.playCountdownTick(false);
 
     const intervalId = window.setInterval(() => {
@@ -247,7 +374,7 @@ export const TripleGame: React.FC<ActiveGameProps> = ({
           countdownDoneRef.current = true;
           setCountdownText('GO!');
           soundEngine.playCountdownTick(true);
-          window.setTimeout(() => setCountdownText(''), 480);
+          countdownClearTimer = window.setTimeout(() => setCountdownText(''), 480);
         }
       } else {
         rem = Math.max(0, rem - 0.1);
@@ -290,7 +417,10 @@ export const TripleGame: React.FC<ActiveGameProps> = ({
             winningHumanIds,
             entries: finalPlayers.map((p) => ({
               slotId: p.id,
-              name: p.name,
+              name:
+                selectedMode === '2v2'
+                  ? `${p.name} · Team ${p.id === 1 || p.id === 3 ? 'A' : 'B'}`
+                  : p.name,
               isAi: p.isAi,
               colorHex: p.color,
               scoreLabel: `${p.score} PTS`,
@@ -305,7 +435,11 @@ export const TripleGame: React.FC<ActiveGameProps> = ({
       }
     }, 100);
 
-    return () => window.clearInterval(intervalId);
+    return () => {
+      window.clearInterval(intervalId);
+      if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
+      if (burstTimeoutRef.current !== null) window.clearTimeout(burstTimeoutRef.current);
+    };
   }, [matchSeed, onMatchComplete, playerCount, selectedMode]);
 
   const moveCursor = useCallback((slotId: 1 | 2 | 3 | 4, dr: number, dc: number) => {
@@ -332,7 +466,6 @@ export const TripleGame: React.FC<ActiveGameProps> = ({
       const player = prev.find((p) => p.id === slotId);
       if (!player) return prev;
 
-      // Toggle off if already selected
       if (player.pickedIndices.includes(tileIndex)) {
         soundEngine.playDiceLock(false);
         return prev.map((p) =>
@@ -344,7 +477,6 @@ export const TripleGame: React.FC<ActiveGameProps> = ({
 
       const firstIdx = player.pickedIndices[0];
       if (firstIdx !== undefined && currentBoard[firstIdx]?.relicKey !== targetTile.relicKey) {
-        // Different relic clicked: smoothly start fresh from this relic
         soundEngine.playCardMismatch();
         return prev.map((p) =>
           p.id === slotId ? { ...p, cursor: tileIndex, pickedIndices: [tileIndex], streak: 0 } : p
@@ -359,13 +491,17 @@ export const TripleGame: React.FC<ActiveGameProps> = ({
         );
       }
 
-      // 3 MATCHING RELICS CLAIMED!
-      const streakBonus = player.streak >= 2 ? 2 : player.streak === 1 ? 1 : 0;
-      const earned = 3 + streakBonus;
-      soundEngine.playTripleMatch(player.streak + 1);
-      setCallout(`${player.name}: TRIPLE CLAIMED! +${earned} pts`);
+      const nextStreak = player.streak + 1;
+      const mult = Math.min(3, nextStreak);
+      const earned = 2 + mult;
+      soundEngine.playTripleMatch(nextStreak);
+      setCallout(
+        `${player.name} · TRIPLE BURST +${earned} pts${nextStreak >= 2 ? ` (${nextStreak}× Streak!)` : ''}`
+      );
+      setCalloutTone('burst');
+      if (burstTimeoutRef.current !== null) window.clearTimeout(burstTimeoutRef.current);
+      burstTimeoutRef.current = window.setTimeout(() => setCalloutTone('normal'), 650);
 
-      // Refill claimed 3 tiles on the board and clear any rival selections pointing to those 3 indices
       setBoard((prevBoard) => {
         const replaced = prevBoard.map((t) =>
           nextPicked.includes(t.index)
@@ -373,8 +509,9 @@ export const TripleGame: React.FC<ActiveGameProps> = ({
                 ...t,
                 relicKey: RELICS[Math.floor(Math.random() * RELICS.length)].key,
                 burstKey: t.burstKey + 1,
+                justMatched: true,
               }
-            : t
+            : { ...t, justMatched: false }
         );
         return ensureGuaranteedTriples(replaced);
       });
@@ -385,7 +522,7 @@ export const TripleGame: React.FC<ActiveGameProps> = ({
             ...p,
             cursor: tileIndex,
             score: p.score + earned,
-            streak: p.streak + 1,
+            streak: nextStreak,
             pickedIndices: [],
           };
         }
@@ -417,7 +554,6 @@ export const TripleGame: React.FC<ActiveGameProps> = ({
         }
       }
 
-      // Find any triple available on board
       const groups: Record<string, number[]> = {};
       for (const t of b) {
         groups[t.relicKey] = groups[t.relicKey] ?? [];
@@ -433,7 +569,6 @@ export const TripleGame: React.FC<ActiveGameProps> = ({
     return () => window.clearInterval(aiStep);
   }, [pickTileForPlayer, playerCount]);
 
-  // Keyboard Controls for P1-P4
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase();
@@ -444,7 +579,6 @@ export const TripleGame: React.FC<ActiveGameProps> = ({
       if (e.repeat) return;
       if (k === ' ' || k.startsWith('arrow')) e.preventDefault();
 
-      // P1
       if (k === 'w') moveCursor(1, -1, 0);
       else if (k === 's') moveCursor(1, 1, 0);
       else if (k === 'a') moveCursor(1, 0, -1);
@@ -454,7 +588,6 @@ export const TripleGame: React.FC<ActiveGameProps> = ({
         if (p1) pickTileForPlayer(1, p1.cursor);
       }
 
-      // P2
       if (playerCount >= 2) {
         if (k === 'arrowup') moveCursor(2, -1, 0);
         else if (k === 'arrowdown') moveCursor(2, 1, 0);
@@ -466,7 +599,6 @@ export const TripleGame: React.FC<ActiveGameProps> = ({
         }
       }
 
-      // P3
       if (playerCount >= 3) {
         if (k === 'i') moveCursor(3, -1, 0);
         else if (k === 'k') moveCursor(3, 1, 0);
@@ -478,7 +610,6 @@ export const TripleGame: React.FC<ActiveGameProps> = ({
         }
       }
 
-      // P4
       if (playerCount >= 4) {
         if (k === 't') moveCursor(4, -1, 0);
         else if (k === 'g') moveCursor(4, 1, 0);
@@ -558,10 +689,16 @@ export const TripleGame: React.FC<ActiveGameProps> = ({
           <Sparkles className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-1 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5">
+        <span className="mt-1 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5 tabular-nums">
           <Hand className="h-3 w-3" aria-hidden="true" />
-          Pick ({p.pickedIndices.length}/3)
+          {`${p.score} pts · ${p.pickedIndices.length}/3`}
         </span>
+        {p.streak >= 2 && (
+          <span className="mt-0.5 inline-flex items-center gap-0.5 text-[10px] font-black text-amber-200">
+            <Flame className="h-3 w-3" aria-hidden="true" />
+            {p.streak}× Streak
+          </span>
+        )}
       </button>
     );
   };
@@ -570,7 +707,7 @@ export const TripleGame: React.FC<ActiveGameProps> = ({
     <div className="relative z-10 flex h-[100dvh] w-full flex-col overflow-hidden bg-transparent">
       <GameTopBar
         title="Triple"
-        subtitle="Drag corner pad or tap 3 matching relics to claim Triples before time runs out!"
+        subtitle="Drag corner pad or tap 3 matching relics to build Streak Multipliers!"
         soundEnabled={soundEnabled}
         isPaused={isPaused}
         onToggleSound={onToggleSound}
@@ -604,25 +741,29 @@ export const TripleGame: React.FC<ActiveGameProps> = ({
         }
       />
 
-      {/* Full-Viewport Faceted Obsidian & Gold Relic Vault */}
+      {/* Full-Viewport Obsidian & Gold Relic Vault */}
       <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <div
-          className="flex h-full w-full flex-col items-center justify-center px-4 sm:px-28 pt-3 pb-28 sm:py-5"
+          className="flex h-full w-full flex-col items-center justify-center px-4 sm:px-36 pt-4 pb-32 sm:py-6"
           style={{
             background:
-              'radial-gradient(circle at 50% 35%, #2B124C 0%, #17092B 68%, #0C0518 100%)',
+              'radial-gradient(circle at 50% 38%, #34165E 0%, #18092E 64%, #090414 100%)',
           }}
         >
-          <div className="mb-2.5 text-center font-display text-xs sm:text-sm font-extrabold text-purple-200">
+          <div
+            className={`mb-3 text-center font-display text-sm sm:text-base font-extrabold transition-transform duration-150 ${
+              calloutTone === 'burst' ? 'scale-105 text-amber-300' : 'text-purple-100'
+            }`}
+          >
             {callout}
           </div>
 
-          <div className="grid w-full max-w-[520px] sm:max-w-[560px] grid-cols-4 gap-2.5 sm:gap-3.5">
+          <div className="grid w-full max-w-[440px] sm:max-w-[540px] lg:max-w-[590px] grid-cols-4 gap-3 sm:gap-4">
             {board.map((tile) => {
               const relic = relicByKey[tile.relicKey] ?? RELICS[0];
-              const Icon = relic.Icon;
               const ownersCursor = players.filter((p) => p.cursor === tile.index);
               const pickedBy = players.filter((p) => p.pickedIndices.includes(tile.index));
+              const cursorRingColor = ownersCursor[0]?.color;
 
               return (
                 <button
@@ -636,48 +777,53 @@ export const TripleGame: React.FC<ActiveGameProps> = ({
                     background: relic.bgGradient,
                     boxShadow:
                       pickedBy.length > 0
-                        ? `0 0 24px ${pickedBy[0].color}, inset 0 2px 6px rgba(255,255,255,0.35)`
-                        : `0 6px 16px rgba(0,0,0,0.45), inset 0 1px 4px rgba(255,255,255,0.18)`,
+                        ? `0 0 28px ${pickedBy[0].color}, inset 0 3px 10px rgba(255,255,255,0.45)`
+                        : cursorRingColor
+                          ? `0 0 0 3px ${cursorRingColor}, 0 10px 22px rgba(0,0,0,0.55)`
+                          : tile.justMatched
+                            ? `0 0 24px ${relic.glow}, 0 10px 22px rgba(0,0,0,0.55)`
+                            : '0 10px 22px rgba(0,0,0,0.55), inset 0 2px 6px rgba(255,255,255,0.22)',
                   }}
                   aria-label={`${relic.label} relic tile`}
-                  className={`relative flex aspect-square items-center justify-center rounded-2xl border-2 transition-transform duration-150 hover:scale-[1.03] active:scale-[0.95] cursor-pointer ${
-                    pickedBy.length > 0 ? 'scale-[1.04] border-amber-300' : 'border-white/15'
+                  className={`relative flex aspect-square items-center justify-center rounded-3xl border-[3px] transition-transform duration-150 hover:scale-[1.04] active:scale-[0.94] cursor-pointer ${
+                    pickedBy.length > 0
+                      ? 'scale-[1.06] border-amber-300'
+                      : 'border-[#090514]'
                   }`}
                 >
-                  {/* Faceted inner gem bevel */}
+                  {/* Faceted Medallion Rim */}
                   <div
-                    className="flex h-[74%] w-[74%] items-center justify-center rounded-xl border border-white/15"
+                    className="flex h-[82%] w-[82%] items-center justify-center rounded-2xl border border-white/20 p-2 sm:p-2.5"
                     style={{
-                      boxShadow: `inset 0 0 18px ${relic.glow}`,
+                      boxShadow: `inset 0 0 22px ${relic.glow}`,
                     }}
                   >
-                    <Icon
-                      className="h-8 w-8 sm:h-10 sm:w-10 drop-shadow-[0_2px_10px_rgba(255,255,255,0.35)]"
-                      style={{ color: relic.color }}
-                    />
+                    {relic.renderSvg()}
                   </div>
 
                   {/* Player Cursor Indicators */}
                   {ownersCursor.length > 0 && (
-                    <div className="pointer-events-none absolute -top-1.5 right-1 flex gap-0.5">
+                    <div className="pointer-events-none absolute -top-2 right-1.5 flex gap-1">
                       {ownersCursor.map((oc) => (
                         <span
                           key={oc.id}
                           style={{ backgroundColor: oc.color }}
-                          className="h-3 w-3 rounded-full border border-white shadow"
-                        />
+                          className="flex h-5 w-5 items-center justify-center rounded-full border-2 border-[#090514] text-[9px] font-black text-white shadow"
+                        >
+                          {oc.isAi ? 'A' : oc.id}
+                        </span>
                       ))}
                     </div>
                   )}
 
-                  {/* Selected Ring Badge */}
+                  {/* Selected Owner Tag */}
                   {pickedBy.length > 0 && (
-                    <div className="pointer-events-none absolute bottom-1 left-1 flex gap-0.5">
+                    <div className="pointer-events-none absolute -bottom-1.5 left-1.5 flex gap-1">
                       {pickedBy.map((pb) => (
                         <span
                           key={pb.id}
                           style={{ backgroundColor: pb.color }}
-                          className="rounded-full border border-white px-1.5 text-[9px] font-extrabold text-white shadow"
+                          className="rounded-full border-2 border-[#090514] px-1.5 py-0.5 text-[10px] font-extrabold text-white shadow"
                         >
                           {pb.isAi ? 'AI' : `P${pb.id}`}
                         </span>
@@ -700,6 +846,11 @@ export const TripleGame: React.FC<ActiveGameProps> = ({
 
         {playerCount === 1 ? (
           renderRoundCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : playerCount === 2 ? (
+          <>
+            {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
+            {renderRoundCorner(2, 'absolute top-2.5 right-2.5')}
+          </>
         ) : (
           <>
             {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}

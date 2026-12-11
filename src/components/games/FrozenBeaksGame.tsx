@@ -182,6 +182,7 @@ export const FrozenBeaksGame: React.FC<ActiveGameProps> = ({
     let floeRadius = 268;
 
     const spawnFish = (forceSalmon = false) => {
+      if (fishes.length >= 12) fishes.shift();
       const salmon = forceSalmon || Math.random() < 0.22;
       const ang = Math.random() * Math.PI * 2;
       const r = 35 + Math.random() * Math.max(60, floeRadius - 62);
@@ -199,6 +200,7 @@ export const FrozenBeaksGame: React.FC<ActiveGameProps> = ({
 
     const addBurst = (x: number, y: number, color: string, count = 12, ring = false) => {
       if (ring) {
+        if (particles.length >= 90) particles.shift();
         particles.push({
           x,
           y,
@@ -212,6 +214,7 @@ export const FrozenBeaksGame: React.FC<ActiveGameProps> = ({
         });
       }
       for (let i = 0; i < count; i++) {
+        if (particles.length >= 90) particles.shift();
         const a = (Math.PI * 2 * i) / count + Math.random() * 0.35;
         const s = 60 + Math.random() * 145;
         particles.push({
@@ -710,7 +713,7 @@ export const FrozenBeaksGame: React.FC<ActiveGameProps> = ({
     };
 
     const tick = (now: number) => {
-      const dt = Math.min(0.05, (now - prevTime) / 1000);
+      const dt = Math.min(0.032, (now - prevTime) / 1000);
       prevTime = now;
       const nowSec = now / 1000;
 
@@ -736,6 +739,7 @@ export const FrozenBeaksGame: React.FC<ActiveGameProps> = ({
             if (!shrinkAnnounced) {
               shrinkAnnounced = true;
               soundEngine.playPowerUp();
+              if (callouts.length >= 14) callouts.shift();
               callouts.push({
                 x: cx,
                 y: cy - 30,
@@ -880,6 +884,7 @@ export const FrozenBeaksGame: React.FC<ActiveGameProps> = ({
                 p.fishCaught += 1;
                 soundEngine.playStarCatch(f.kind === 'salmon');
                 addBurst(f.x, f.y, f.kind === 'salmon' ? '#FDE047' : '#7DD3FC', 10, false);
+                if (callouts.length >= 14) callouts.shift();
                 callouts.push({
                   x: f.x,
                   y: f.y - 16,
@@ -904,6 +909,7 @@ export const FrozenBeaksGame: React.FC<ActiveGameProps> = ({
                   const koPts = isFinalTen ? 60 : 30;
                   attacker.score += koPts;
                   attacker.knockouts += 1;
+                  if (callouts.length >= 14) callouts.shift();
                   callouts.push({
                     x: p.x,
                     y: p.y - 24,
@@ -914,6 +920,7 @@ export const FrozenBeaksGame: React.FC<ActiveGameProps> = ({
                   });
                 }
               } else {
+                if (callouts.length >= 14) callouts.shift();
                 callouts.push({
                   x: p.x,
                   y: p.y - 24,
@@ -1059,9 +1066,9 @@ export const FrozenBeaksGame: React.FC<ActiveGameProps> = ({
           <Snowflake className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 inline-flex items-center gap-1 text-[11px] sm:text-xs font-bold opacity-95">
+        <span className="mt-0.5 inline-flex items-center gap-1 text-[11px] sm:text-xs font-bold opacity-95 tabular-nums">
           <Hand className="h-3 w-3" aria-hidden="true" />
-          Slide!
+          {`${hud.score} pts`}
         </span>
       </button>
     );
@@ -1128,6 +1135,11 @@ export const FrozenBeaksGame: React.FC<ActiveGameProps> = ({
 
         {playerCount === 1 ? (
           renderRoundCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : playerCount === 2 ? (
+          <>
+            {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
+            {renderRoundCorner(2, 'absolute top-2.5 right-2.5')}
+          </>
         ) : (
           <>
             {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}

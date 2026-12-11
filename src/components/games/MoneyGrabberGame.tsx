@@ -190,8 +190,10 @@ export const MoneyGrabberGame: React.FC<ActiveGameProps> = ({
     let remaining = MATCH_DURATION;
     let finished = false;
     let hudSync = 0;
+    let countdownClearTimer: number | null = null;
 
     const spawnLoot = (kindOverride?: LootKind, px?: number, py?: number, burst = false) => {
+      if (loots.length >= 28) loots.shift();
       const roll = Math.random();
       const kind: LootKind =
         kindOverride ??
@@ -214,6 +216,7 @@ export const MoneyGrabberGame: React.FC<ActiveGameProps> = ({
     for (let i = 0; i < 12; i++) spawnLoot();
 
     const spawnLaser = () => {
+      if (lasers.length >= 10) lasers.shift();
       const horiz = Math.random() < 0.55;
       if (horiz) {
         const y = FLOOR_T + 65 + Math.random() * (FLOOR_B - FLOOR_T - 130);
@@ -227,6 +230,7 @@ export const MoneyGrabberGame: React.FC<ActiveGameProps> = ({
 
     const spawnSparks = (x: number, y: number, color: string, count = 12) => {
       for (let i = 0; i < count; i++) {
+        if (sparks.length >= 90) sparks.shift();
         const ang = (Math.PI * 2 * i) / count + Math.random() * 0.4;
         const spd = 70 + Math.random() * 180;
         sparks.push({
@@ -242,6 +246,7 @@ export const MoneyGrabberGame: React.FC<ActiveGameProps> = ({
     };
 
     const spawnPopup = (x: number, y: number, text: string, color: string) => {
+      if (popups.length >= 16) popups.shift();
       popups.push({ x, y, text, color, life: 0.9 });
     };
 
@@ -522,7 +527,9 @@ export const MoneyGrabberGame: React.FC<ActiveGameProps> = ({
           ctx.fill();
           ctx.stroke();
           ctx.fillStyle = '#DC2626';
-          ctx.fillRect(-8, -10, 16, 4);
+          ctx.beginPath();
+          ctx.roundRect(-8, -10, 16, 4, 2);
+          ctx.fill();
           ctx.fillStyle = '#FEF9C3';
           ctx.font = '900 16px Outfit, sans-serif';
           ctx.textAlign = 'center';
@@ -537,8 +544,10 @@ export const MoneyGrabberGame: React.FC<ActiveGameProps> = ({
           ctx.arc(0, 2, 11, Math.PI, 0, false);
           ctx.stroke();
           ctx.fillStyle = '#E2E8F0';
-          ctx.fillRect(-14.5, 2, 7, 9);
-          ctx.fillRect(7.5, 2, 7, 9);
+          ctx.beginPath();
+          ctx.roundRect(-14.5, 2, 7, 9, 2);
+          ctx.roundRect(7.5, 2, 7, 9, 2);
+          ctx.fill();
         }
 
         ctx.restore();
@@ -669,7 +678,7 @@ export const MoneyGrabberGame: React.FC<ActiveGameProps> = ({
     let rafId = 0;
 
     const tick = (now: number) => {
-      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      const dt = Math.min(0.032, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
 
       if (!isPausedRef.current && !finished) {
@@ -686,7 +695,7 @@ export const MoneyGrabberGame: React.FC<ActiveGameProps> = ({
           if (countdownTimer <= 0) {
             soundEngine.playCountdownTick(true);
             setCountdownText('HEIST!');
-            window.setTimeout(() => setCountdownText(''), 500);
+            countdownClearTimer = window.setTimeout(() => setCountdownText(''), 500);
           }
         } else {
           remaining = Math.max(0, remaining - dt);
@@ -934,6 +943,7 @@ export const MoneyGrabberGame: React.FC<ActiveGameProps> = ({
 
     return () => {
       cancelAnimationFrame(rafId);
+      if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
       window.removeEventListener('keydown', keyDown);
       window.removeEventListener('keyup', keyUp);
     };
@@ -993,9 +1003,9 @@ export const MoneyGrabberGame: React.FC<ActiveGameProps> = ({
           <Zap className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5">
+        <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5 tabular-nums">
           <Hand className="h-3 w-3" aria-hidden="true" />
-          Dash!
+          {`$${hud.score}`}
         </span>
       </button>
     );
@@ -1062,6 +1072,11 @@ export const MoneyGrabberGame: React.FC<ActiveGameProps> = ({
 
         {playerCount === 1 ? (
           renderRoundCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : playerCount === 2 ? (
+          <>
+            {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
+            {renderRoundCorner(2, 'absolute top-2.5 right-2.5')}
+          </>
         ) : (
           <>
             {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}

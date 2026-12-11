@@ -14,8 +14,7 @@ interface LudoPawn {
   progress: number; // -1 = yard, 0..50 = outer track, 51..55 = home stretch, 56 = home crown
   x: number;
   y: number;
-  targetX: number;
-  targetY: number;
+  squash: number;
 }
 
 interface LudoPlayer {
@@ -32,15 +31,8 @@ interface LudoPlayer {
   homeCount: number;
 }
 
-const ARENA_W = 1040;
-const ARENA_H = 600;
 const MATCH_DURATION = 75;
-const CELL = 32;
-const BOARD_PX = CELL * 15; // 480
-const BOARD_X0 = (ARENA_W - BOARD_PX) / 2;
-const BOARD_Y0 = (ARENA_H - BOARD_PX) / 2 + 4;
 
-// Exact 52-cell clockwise outer track on 15x15 Ludo grid
 const OUTER_TRACK: Array<[number, number]> = [
   [1, 6], [2, 6], [3, 6], [4, 6], [5, 6],
   [6, 5], [6, 4], [6, 3], [6, 2], [6, 1], [6, 0],
@@ -59,47 +51,25 @@ const OUTER_TRACK: Array<[number, number]> = [
 const SAFE_TRACK_INDICES = new Set([0, 8, 13, 21, 26, 34, 39, 47]);
 
 const HOME_STRETS: Record<1 | 2 | 3 | 4, Array<[number, number]>> = {
-  1: [[7, 13], [7, 12], [7, 11], [7, 10], [7, 9], [7, 7.65]], // Bottom-Left Red -> up col 7
-  2: [[7, 1], [7, 2], [7, 3], [7, 4], [7, 5], [7, 6.35]],    // Top-Right Blue -> down col 7
-  3: [[1, 7], [2, 7], [3, 7], [4, 7], [5, 7], [6.35, 7]],    // Top-Left Green -> right row 7
-  4: [[13, 7], [12, 7], [11, 7], [10, 7], [9, 7], [7.65, 7]], // Bottom-Right Yellow -> left row 7
+  1: [[7, 13], [7, 12], [7, 11], [7, 10], [7, 9], [7, 7.65]],
+  2: [[7, 1], [7, 2], [7, 3], [7, 4], [7, 5], [7, 6.35]],
+  3: [[1, 7], [2, 7], [3, 7], [4, 7], [5, 7], [6.35, 7]],
+  4: [[13, 7], [12, 7], [11, 7], [10, 7], [9, 7], [7.65, 7]],
 };
 
 const YARD_SPOTS: Record<1 | 2 | 3 | 4, Array<[number, number]>> = {
-  1: [[1.9, 11.4], [3.6, 11.4], [2.75, 13.0]],
-  2: [[10.4, 1.9], [12.1, 1.9], [11.25, 3.5]],
-  3: [[1.9, 1.9], [3.6, 1.9], [2.75, 3.5]],
-  4: [[10.4, 11.4], [12.1, 11.4], [11.25, 13.0]],
+  1: [[1.75, 11.2], [3.75, 11.2], [2.75, 13.0]],
+  2: [[10.25, 1.75], [12.25, 1.75], [11.25, 3.55]],
+  3: [[1.75, 1.75], [3.75, 1.75], [2.75, 3.55]],
+  4: [[10.25, 11.2], [12.25, 11.2], [11.25, 13.0]],
 };
 
 const START_INDICES: Record<1 | 2 | 3 | 4, number> = {
-  1: 39, // Bottom-Left Red (6,13)
-  2: 13, // Top-Right Blue (8,1)
-  3: 0,  // Top-Left Green (1,6)
-  4: 26, // Bottom-Right Yellow (13,8)
+  1: 39,
+  2: 13,
+  3: 0,
+  4: 26,
 };
-
-function gridToPx(col: number, row: number): { x: number; y: number } {
-  return {
-    x: BOARD_X0 + (col + 0.5) * CELL,
-    y: BOARD_Y0 + (row + 0.5) * CELL,
-  };
-}
-
-function getPawnCoords(player: LudoPlayer, pawnId: number, progress: number): { x: number; y: number } {
-  if (progress < 0) {
-    const [c, r] = YARD_SPOTS[player.id][pawnId];
-    return gridToPx(c, r);
-  }
-  if (progress <= 50) {
-    const idx = (player.startTrackIdx + progress) % 52;
-    const [c, r] = OUTER_TRACK[idx];
-    return gridToPx(c, r);
-  }
-  const homeIdx = Math.min(5, progress - 51);
-  const [c, r] = HOME_STRETS[player.id][homeIdx];
-  return gridToPx(c, r);
-}
 
 export const LudoGame: React.FC<ActiveGameProps> = ({
   playerCount,
@@ -110,6 +80,17 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
   onMatchComplete,
 }) => {
   const { selectedMode } = useGameModeContext();
+  const [isPortrait] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerHeight > window.innerWidth * 1.05 : false
+  );
+
+  const ARENA_W = isPortrait ? 660 : 980;
+  const ARENA_H = isPortrait ? 920 : 660;
+  const CELL = isPortrait ? 42 : 41;
+  const BOARD_PX = CELL * 15;
+  const BOARD_X0 = isPortrait ? (ARENA_W - BOARD_PX) / 2 : 292;
+  const BOARD_Y0 = isPortrait ? 148 : (ARENA_H - BOARD_PX) / 2;
+
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [matchSeed, setMatchSeed] = useState(0);
   const [countdownText, setCountdownText] = useState<string>('3');
@@ -160,6 +141,26 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    const gridToPx = (col: number, row: number): { x: number; y: number } => ({
+      x: BOARD_X0 + (col + 0.5) * CELL,
+      y: BOARD_Y0 + (row + 0.5) * CELL,
+    });
+
+    const getPawnCoords = (player: LudoPlayer, pawnId: number, progress: number): { x: number; y: number } => {
+      if (progress < 0) {
+        const [c, r] = YARD_SPOTS[player.id][pawnId];
+        return gridToPx(c, r);
+      }
+      if (progress <= 50) {
+        const idx = (player.startTrackIdx + progress) % 52;
+        const [c, r] = OUTER_TRACK[idx];
+        return gridToPx(c, r);
+      }
+      const homeIdx = Math.min(5, progress - 51);
+      const [c, r] = HOME_STRETS[player.id][homeIdx];
+      return gridToPx(c, r);
+    };
+
     const darkColors: Record<number, string> = {
       1: '#991B1B',
       2: '#1E40AF',
@@ -182,12 +183,11 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
         captures: 0,
         sixes: 0,
         homeCount: 0,
-        };
-      // Start 1 pawn already on Start Star for instant Turn-1 excitement, 2 in Yard
+      };
       p.pawns = [0, 1, 2].map((pid) => {
         const prog = pid === 0 ? 0 : -1;
         const pos = getPawnCoords(p, pid, prog);
-        return { id: pid, progress: prog, x: pos.x, y: pos.y, targetX: pos.x, targetY: pos.y };
+        return { id: pid, progress: prog, x: pos.x, y: pos.y, squash: 0 };
       });
       return p;
     });
@@ -197,14 +197,16 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
     let phase: TurnPhase = 'WAIT_ROLL';
     let diceValue = 6;
     let rollTimer = 0;
+    let diceFlash = 0;
     let autoChooseTimer = 0;
     let legalPawnIds: number[] = [];
     let selectedLegalIdx = 0;
     let streakSixes = 0;
-    let aiThinkTimer = 0.55;
+    let aiThinkTimer = 0.45;
 
     let hopPawn: { player: LudoPlayer; pawn: LudoPawn; stepsLeft: number; hopProgress: number } | null = null;
 
+    const ripples: Array<{ x: number; y: number; color: string; life: number }> = [];
     const particles: Array<{ x: number; y: number; vx: number; vy: number; color: string; life: number; size: number }> = [];
     const callouts: Array<{ x: number; y: number; text: string; color: string; life: number }> = [];
 
@@ -230,8 +232,18 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
       return teamA(a.id) === teamA(b.id);
     };
 
+    const addCallout = (x: number, y: number, text: string, color: string) => {
+      if (callouts.length >= 10) callouts.shift();
+      callouts.push({ x, y, text, color, life: 1.0 });
+    };
+
+    const spawnRipple = (x: number, y: number, color: string) => {
+      if (ripples.length >= 12) ripples.shift();
+      ripples.push({ x, y, color, life: 0.45 });
+    };
+
     const spawnBurst = (x: number, y: number, color: string, count = 16) => {
-      for (let i = 0; i < count; i++) {
+      for (let i = 0; i < count && particles.length < 75; i++) {
         const a = Math.random() * Math.PI * 2;
         const s = 50 + Math.random() * 190;
         particles.push({
@@ -241,7 +253,7 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
           vy: Math.sin(a) * s,
           color: i % 3 === 0 ? '#FEF08A' : color,
           life: 0.4 + Math.random() * 0.3,
-          size: 3 + Math.random() * 4,
+          size: 3.5 + Math.random() * 4,
         });
       }
     };
@@ -265,15 +277,14 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
         streakSixes = 0;
       }
       phase = 'WAIT_ROLL';
-      aiThinkTimer = 0.5;
+      aiThinkTimer = 0.44;
       syncHud();
     };
 
     const beginRoll = (p: LudoPlayer) => {
       if (phase !== 'WAIT_ROLL') return;
       phase = 'ROLLING';
-      rollTimer = 0.44;
-      // Slightly generous arcade die distribution so game stays lively
+      rollTimer = 0.42;
       diceValue = Math.random() < 0.22 ? 6 : 1 + Math.floor(Math.random() * 6);
       if (diceValue === 6) {
         p.sixes += 1;
@@ -291,11 +302,10 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
         return;
       }
       if (pw.progress === -1) {
-        // Deploy straight to Start Star
         pw.progress = 0;
         const pos = getPawnCoords(p, pw.id, 0);
-        pw.targetX = pos.x;
-        pw.targetY = pos.y;
+        pw.squash = 1;
+        spawnRipple(pos.x, pos.y, p.color);
         p.score += 6;
         spawnBurst(pos.x, pos.y, p.color, 12);
         soundEngine.playTokenHop();
@@ -308,159 +318,227 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
     };
 
     const drawTableAndBoard = (stage: StageFrame) => {
-      // Rich artisan walnut desk surface
+      const activeId = players[turnIdx].id;
+
+      // Royal Vault Walnut Desk edge-to-edge
       const desk = ctx.createRadialGradient(
+        BOARD_X0 + BOARD_PX / 2,
+        BOARD_Y0 + BOARD_PX / 2,
+        90,
         ARENA_W / 2,
         ARENA_H / 2,
-        100,
-        ARENA_W / 2,
-        ARENA_H / 2,
-        Math.max(stage.visibleW, stage.visibleH) * 0.65
+        Math.max(stage.visibleW, stage.visibleH) * 0.75
       );
-      desk.addColorStop(0, '#3F2312');
-      desk.addColorStop(0.6, '#241309');
-      desk.addColorStop(1, '#110804');
+      desk.addColorStop(0, '#5B3219');
+      desk.addColorStop(0.55, '#2A1409');
+      desk.addColorStop(1, '#100703');
       ctx.fillStyle = desk;
       ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
 
-      // Mahogany wood grain bands
+      // Polished Wood Grain & Gold Marquetry Corner Studs
       ctx.strokeStyle = 'rgba(0,0,0,0.22)';
-      ctx.lineWidth = 2;
-      for (let y = stage.visibleTop + 30; y < stage.visibleBottom; y += 68) {
+      ctx.lineWidth = 2.5;
+      for (let y = stage.visibleTop + 26; y < stage.visibleBottom; y += 64) {
         ctx.beginPath();
         ctx.moveTo(stage.visibleLeft, y);
         ctx.bezierCurveTo(
           stage.visibleLeft + stage.visibleW * 0.34,
-          y + 14,
+          y + 18,
           stage.visibleLeft + stage.visibleW * 0.68,
-          y - 14,
+          y - 18,
           stage.visibleRight,
           y
         );
         ctx.stroke();
       }
 
-      // Carved Oak Outer Frame & Drop Shadow
-      ctx.fillStyle = 'rgba(0,0,0,0.55)';
+      // Carved Mahogany + Brushed Brass Frame
+      ctx.fillStyle = 'rgba(0,0,0,0.65)';
       ctx.beginPath();
-      ctx.roundRect(BOARD_X0 - 16, BOARD_Y0 - 10, BOARD_PX + 32, BOARD_PX + 32, 22);
+      ctx.roundRect(BOARD_X0 - 22, BOARD_Y0 - 12, BOARD_PX + 44, BOARD_PX + 44, 28);
       ctx.fill();
 
       const oak = ctx.createLinearGradient(BOARD_X0, BOARD_Y0, BOARD_X0 + BOARD_PX, BOARD_Y0 + BOARD_PX);
-      oak.addColorStop(0, '#B45309');
-      oak.addColorStop(0.5, '#78350F');
+      oak.addColorStop(0, '#F59E0B');
+      oak.addColorStop(0.28, '#92400E');
+      oak.addColorStop(0.75, '#78350F');
       oak.addColorStop(1, '#451A03');
       ctx.fillStyle = oak;
-      ctx.strokeStyle = '#FCD34D';
-      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#090D16';
+      ctx.lineWidth = 5;
       ctx.beginPath();
-      ctx.roundRect(BOARD_X0 - 14, BOARD_Y0 - 14, BOARD_PX + 28, BOARD_PX + 28, 18);
+      ctx.roundRect(BOARD_X0 - 19, BOARD_Y0 - 19, BOARD_PX + 38, BOARD_PX + 38, 24);
       ctx.fill();
       ctx.stroke();
 
-      // Ivory Parchment Board Interior
-      ctx.fillStyle = '#FFFDF5';
+      ctx.strokeStyle = '#FDE047';
+      ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.roundRect(BOARD_X0, BOARD_Y0, BOARD_PX, BOARD_PX, 10);
+      ctx.roundRect(BOARD_X0 - 11, BOARD_Y0 - 11, BOARD_PX + 22, BOARD_PX + 22, 18);
+      ctx.stroke();
+
+      // Inlaid Warm Marble Interior
+      const marbleBg = ctx.createLinearGradient(BOARD_X0, BOARD_Y0, BOARD_X0 + BOARD_PX, BOARD_Y0 + BOARD_PX);
+      marbleBg.addColorStop(0, '#FFFDF7');
+      marbleBg.addColorStop(1, '#F1E8D6');
+      ctx.fillStyle = marbleBg;
+      ctx.beginPath();
+      ctx.roundRect(BOARD_X0, BOARD_Y0, BOARD_PX, BOARD_PX, 12);
       ctx.fill();
 
-      // Grid Track Squares
+      // Sculpted Beveled Marquetry Track Tiles
       for (let idx = 0; idx < OUTER_TRACK.length; idx++) {
         const [c, r] = OUTER_TRACK[idx];
         const x = BOARD_X0 + c * CELL;
         const y = BOARD_Y0 + r * CELL;
 
-        let fill = idx % 2 === 0 ? '#FEFCE8' : '#F5F0E1';
-        if (idx === 39) fill = '#FF3B5C';
-        else if (idx === 13) fill = '#2D8CFF';
-        else if (idx === 0) fill = '#22C55E';
-        else if (idx === 26) fill = '#FACC15';
+        let topC = idx % 2 === 0 ? '#FFFFFF' : '#F3ECD8';
+        let botC = idx % 2 === 0 ? '#EDE4CE' : '#DFD3B6';
+        if (idx === 39) { topC = '#FF6B84'; botC = '#BE123C'; }
+        else if (idx === 13) { topC = '#60A5FA'; botC = '#1D4ED8'; }
+        else if (idx === 0) { topC = '#4ADE80'; botC = '#15803D'; }
+        else if (idx === 26) { topC = '#FDE047'; botC = '#CA8A04'; }
 
-        ctx.fillStyle = fill;
-        ctx.strokeStyle = '#CBD5E1';
-        ctx.lineWidth = 1;
-        ctx.fillRect(x, y, CELL, CELL);
-        ctx.strokeRect(x, y, CELL, CELL);
+        const tg = ctx.createLinearGradient(x, y, x, y + CELL);
+        tg.addColorStop(0, topC);
+        tg.addColorStop(1, botC);
+        ctx.fillStyle = tg;
+        ctx.strokeStyle = '#1E293B';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.roundRect(x + 1.5, y + 1.5, CELL - 3, CELL - 3, 7);
+        ctx.fill();
+        ctx.stroke();
+
+        // Top gloss highlight lip
+        ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(x + 5, y + 4);
+        ctx.lineTo(x + CELL - 5, y + 4);
+        ctx.stroke();
 
         if (SAFE_TRACK_INDICES.has(idx)) {
-          ctx.fillStyle = fill === '#FEFCE8' || fill === '#F5F0E1' ? '#D97706' : '#FFFFFF';
-          ctx.font = '900 15px "Outfit", sans-serif';
+          ctx.fillStyle = topC === '#FFFFFF' || topC === '#F3ECD8' ? '#D97706' : '#FFFFFF';
+          ctx.font = '900 18px "Outfit", sans-serif';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           ctx.fillText('★', x + CELL / 2, y + CELL / 2 + 1);
         }
       }
 
-      // Colored Home-Stretch Lanes
-      const laneDefs: Array<{ pid: 1 | 2 | 3 | 4; color: string }> = [
-        { pid: 1, color: '#FF3B5C' },
-        { pid: 2, color: '#2D8CFF' },
-        { pid: 3, color: '#22C55E' },
-        { pid: 4, color: '#FACC15' },
+      // Jewel-Inlaid Home-Stretch Lanes
+      const laneDefs: Array<{ pid: 1 | 2 | 3 | 4; light: string; mid: string; dark: string }> = [
+        { pid: 1, light: '#FF758F', mid: '#FF3B5C', dark: '#991B1B' },
+        { pid: 2, light: '#60A5FA', mid: '#2D8CFF', dark: '#1E40AF' },
+        { pid: 3, light: '#86EFAC', mid: '#22C55E', dark: '#166534' },
+        { pid: 4, light: '#FEF08A', mid: '#FACC15', dark: '#A16207' },
       ];
       for (const l of laneDefs) {
         for (let s = 0; s < 5; s++) {
           const [c, r] = HOME_STRETS[l.pid][s];
           const x = BOARD_X0 + c * CELL;
           const y = BOARD_Y0 + r * CELL;
-          ctx.fillStyle = l.color;
-          ctx.strokeStyle = '#FFFFFF';
-          ctx.lineWidth = 1.2;
-          ctx.fillRect(x, y, CELL, CELL);
-          ctx.strokeRect(x, y, CELL, CELL);
-        }
-      }
-
-      // 4 Corner Yards
-      const yards: Array<{ col: number; row: number; color: string; pid: 1 | 2 | 3 | 4 }> = [
-        { col: 0, row: 0, color: '#22C55E', pid: 3 },
-        { col: 9, row: 0, color: '#2D8CFF', pid: 2 },
-        { col: 0, row: 9, color: '#FF3B5C', pid: 1 },
-        { col: 9, row: 9, color: '#FACC15', pid: 4 },
-      ];
-      for (const y of yards) {
-        const yx = BOARD_X0 + y.col * CELL;
-        const yy = BOARD_Y0 + y.row * CELL;
-        ctx.fillStyle = y.color;
-        ctx.strokeStyle = '#0F172A';
-        ctx.lineWidth = 2;
-        ctx.fillRect(yx, yy, CELL * 6, CELL * 6);
-        ctx.strokeRect(yx, yy, CELL * 6, CELL * 6);
-
-        // Cream inner paddock
-        ctx.fillStyle = '#FFFDF5';
-        ctx.beginPath();
-        ctx.roundRect(yx + 16, yy + 16, CELL * 6 - 32, CELL * 6 - 32, 14);
-        ctx.fill();
-        ctx.stroke();
-
-        // Pedestal sockets
-        for (const [sc, sr] of YARD_SPOTS[y.pid]) {
-          const pt = gridToPx(sc, sr);
-          ctx.fillStyle = '#E2E8F0';
-          ctx.strokeStyle = y.color;
-          ctx.lineWidth = 2;
+          const lg = ctx.createLinearGradient(x, y, x + CELL, y + CELL);
+          lg.addColorStop(0, l.light);
+          lg.addColorStop(0.5, l.mid);
+          lg.addColorStop(1, l.dark);
+          ctx.fillStyle = lg;
+          ctx.strokeStyle = '#090D16';
+          ctx.lineWidth = 1.8;
           ctx.beginPath();
-          ctx.arc(pt.x, pt.y, 13, 0, Math.PI * 2);
+          ctx.roundRect(x + 1.5, y + 1.5, CELL - 3, CELL - 3, 7);
           ctx.fill();
           ctx.stroke();
         }
       }
 
-      // Center 3x3 Crown Goal Triangles
+      // 4 Sculpted Corner Yards with Active-Turn Spotlight Glow
+      const yards: Array<{ col: number; row: number; light: string; color: string; dark: string; pid: 1 | 2 | 3 | 4 }> = [
+        { col: 0, row: 0, light: '#86EFAC', color: '#22C55E', dark: '#15803D', pid: 3 },
+        { col: 9, row: 0, light: '#93C5FD', color: '#2D8CFF', dark: '#1D4ED8', pid: 2 },
+        { col: 0, row: 9, light: '#FDA4AF', color: '#FF3B5C', dark: '#BE123C', pid: 1 },
+        { col: 9, row: 9, light: '#FEF08A', color: '#FACC15', dark: '#CA8A04', pid: 4 },
+      ];
+      for (const y of yards) {
+        const yx = BOARD_X0 + y.col * CELL;
+        const yy = BOARD_Y0 + y.row * CELL;
+        const isActive = activeId === y.pid;
+
+        const yg = ctx.createLinearGradient(yx, yy, yx + CELL * 6, yy + CELL * 6);
+        yg.addColorStop(0, y.light);
+        yg.addColorStop(0.45, y.color);
+        yg.addColorStop(1, y.dark);
+        ctx.fillStyle = yg;
+        ctx.strokeStyle = isActive ? '#FEF08A' : '#090D16';
+        ctx.lineWidth = isActive ? 4.8 : 2.8;
+        ctx.beginPath();
+        ctx.roundRect(yx + 1.5, yy + 1.5, CELL * 6 - 3, CELL * 6 - 3, 15);
+        ctx.fill();
+        ctx.stroke();
+
+        if (isActive) {
+          ctx.save();
+          ctx.strokeStyle = `rgba(254, 240, 138, ${0.48 + 0.48 * Math.sin(elapsed * 7)})`;
+          ctx.lineWidth = 4.2;
+          ctx.beginPath();
+          ctx.roundRect(yx + 7, yy + 7, CELL * 6 - 14, CELL * 6 - 14, 13);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Recessed Ivory Courtyard
+        const courtGrad = ctx.createRadialGradient(
+          yx + CELL * 3,
+          yy + CELL * 3,
+          12,
+          yx + CELL * 3,
+          yy + CELL * 3,
+          CELL * 2.5
+        );
+        courtGrad.addColorStop(0, '#FFFFFF');
+        courtGrad.addColorStop(1, '#F1E8D6');
+        ctx.fillStyle = courtGrad;
+        ctx.strokeStyle = '#090D16';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.roundRect(yx + 18, yy + 18, CELL * 6 - 36, CELL * 6 - 36, 18);
+        ctx.fill();
+        ctx.stroke();
+
+        for (const [sc, sr] of YARD_SPOTS[y.pid]) {
+          const pt = gridToPx(sc, sr);
+          const sg = ctx.createRadialGradient(pt.x - 4, pt.y - 4, 2, pt.x, pt.y, 20);
+          sg.addColorStop(0, '#FFFFFF');
+          sg.addColorStop(0.7, '#E2E8F0');
+          sg.addColorStop(1, '#94A3B8');
+          ctx.fillStyle = sg;
+          ctx.strokeStyle = y.color;
+          ctx.lineWidth = 3.2;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, 18, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+
+      // Center 3x3 Crown Jewel Goal Triangles & Medallion
       const cx = BOARD_X0 + 7.5 * CELL;
       const cy = BOARD_Y0 + 7.5 * CELL;
       const half = 1.5 * CELL;
-      const tris: Array<{ pts: Array<[number, number]>; color: string }> = [
-        { pts: [[cx - half, cy - half], [cx + half, cy - half], [cx, cy]], color: '#2D8CFF' },
-        { pts: [[cx + half, cy - half], [cx + half, cy + half], [cx, cy]], color: '#FACC15' },
-        { pts: [[cx - half, cy + half], [cx + half, cy + half], [cx, cy]], color: '#FF3B5C' },
-        { pts: [[cx - half, cy - half], [cx - half, cy + half], [cx, cy]], color: '#22C55E' },
+      const tris: Array<{ pts: Array<[number, number]>; light: string; dark: string }> = [
+        { pts: [[cx - half, cy - half], [cx + half, cy - half], [cx, cy]], light: '#60A5FA', dark: '#1E40AF' },
+        { pts: [[cx + half, cy - half], [cx + half, cy + half], [cx, cy]], light: '#FEF08A', dark: '#B45309' },
+        { pts: [[cx - half, cy + half], [cx + half, cy + half], [cx, cy]], light: '#FDA4AF', dark: '#BE123C' },
+        { pts: [[cx - half, cy - half], [cx - half, cy + half], [cx, cy]], light: '#86EFAC', dark: '#15803D' },
       ];
       for (const tr of tris) {
-        ctx.fillStyle = tr.color;
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 1.5;
+        const tg = ctx.createLinearGradient(tr.pts[0][0], tr.pts[0][1], cx, cy);
+        tg.addColorStop(0, tr.light);
+        tg.addColorStop(1, tr.dark);
+        ctx.fillStyle = tg;
+        ctx.strokeStyle = '#090D16';
+        ctx.lineWidth = 2.2;
         ctx.beginPath();
         ctx.moveTo(tr.pts[0][0], tr.pts[0][1]);
         ctx.lineTo(tr.pts[1][0], tr.pts[1][1]);
@@ -469,13 +547,73 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
         ctx.fill();
         ctx.stroke();
       }
-      ctx.fillStyle = '#FEF08A';
-      ctx.strokeStyle = '#78350F';
-      ctx.lineWidth = 2;
+      // Golden Rotating Crown Sun-Rays
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(elapsed * 0.4);
+      ctx.strokeStyle = 'rgba(254, 240, 138, 0.35)';
+      ctx.lineWidth = 2.4;
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * 19, Math.sin(a) * 19);
+        ctx.lineTo(Math.cos(a) * 28, Math.sin(a) * 28);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      const crownGrad = ctx.createRadialGradient(cx - 4, cy - 4, 2, cx, cy, 20);
+      crownGrad.addColorStop(0, '#FFFFFF');
+      crownGrad.addColorStop(0.45, '#FDE047');
+      crownGrad.addColorStop(1, '#B45309');
+      ctx.fillStyle = crownGrad;
+      ctx.strokeStyle = '#090D16';
+      ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.arc(cx, cy, 13, 0, Math.PI * 2);
+      ctx.arc(cx, cy, 18.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 14.5, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = '#78350F';
+      ctx.font = '900 18px "Outfit", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('♛', cx, cy + 1);
+    };
+
+    const drawDestinationGuide = (p: LudoPlayer, pw: LudoPawn) => {
+      const nextProg = pw.progress === -1 ? 0 : pw.progress + diceValue;
+      if (nextProg > 56) return;
+      const dest = getPawnCoords(p, pw.id, nextProg);
+
+      ctx.save();
+      const pulse = 18 + Math.sin(elapsed * 8) * 3;
+      ctx.strokeStyle = '#FDE047';
+      ctx.lineWidth = 3.2;
+      ctx.setLineDash([7, 5]);
+      ctx.lineDashOffset = -elapsed * 32;
+      ctx.beginPath();
+      const midX = (pw.x + dest.x) * 0.5;
+      const midY = (pw.y + dest.y) * 0.5 - 32;
+      ctx.moveTo(pw.x, pw.y - 12);
+      ctx.quadraticCurveTo(midX, midY, dest.x, dest.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.25)';
+      ctx.strokeStyle = '#FDE047';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(dest.x, dest.y, pulse, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
     };
 
     const drawSculptedPawn = (
@@ -485,71 +623,98 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
       isSelected: boolean,
       hopLift: number
     ) => {
+      const pawnScale = isPortrait ? 1.62 : 1.58;
+      const squashX = 1 + pw.squash * 0.22;
+      const squashY = 1 - pw.squash * 0.16;
+
       ctx.save();
       ctx.translate(pw.x, pw.y);
-      ctx.scale(1.18, 1.18);
+      ctx.scale(pawnScale, pawnScale);
 
-      // Soft cast shadow
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
+      const shadowScale = Math.max(0.55, 1 - hopLift / 32);
+      ctx.fillStyle = 'rgba(9, 13, 22, 0.45)';
       ctx.beginPath();
-      ctx.ellipse(0, 8, 12, 5, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 8, 12.5 * shadowScale, 5.5 * shadowScale, 0, 0, Math.PI * 2);
       ctx.fill();
 
       if (isLegal) {
         const pulse = 16 + Math.sin(elapsed * 9) * 3;
         ctx.strokeStyle = isSelected ? '#FDE047' : '#FFFFFF';
-        ctx.lineWidth = isSelected ? 3.5 : 2;
+        ctx.lineWidth = isSelected ? 3.5 : 2.2;
         ctx.beginPath();
         ctx.arc(0, 2, pulse, 0, Math.PI * 2);
         ctx.stroke();
       }
 
       ctx.translate(0, -hopLift);
+      ctx.scale(squashX, squashY);
 
-      // Sculpted crown pedestal & tapered chess-like body
       ctx.fillStyle = p.darkColor;
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = '#090D16';
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.ellipse(0, 5, 11, 5, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 5, 11.5, 5.5, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
       const bodyGrad = ctx.createLinearGradient(-8, -14, 8, 4);
       bodyGrad.addColorStop(0, '#FFFFFF');
-      bodyGrad.addColorStop(0.35, p.color);
+      bodyGrad.addColorStop(0.28, p.color);
       bodyGrad.addColorStop(1, p.darkColor);
       ctx.fillStyle = bodyGrad;
       ctx.beginPath();
-      ctx.moveTo(-9, 4);
-      ctx.lineTo(-5, -10);
-      ctx.lineTo(5, -10);
-      ctx.lineTo(9, 4);
+      ctx.moveTo(-9.5, 4);
+      ctx.lineTo(-5.2, -10.5);
+      ctx.lineTo(5.2, -10.5);
+      ctx.lineTo(9.5, 4);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
-      // Glossy Crown Head
-      const headGrad = ctx.createRadialGradient(-2, -16, 1, 0, -14, 7.5);
-      headGrad.addColorStop(0, '#FFFFFF');
-      headGrad.addColorStop(0.45, p.color);
-      headGrad.addColorStop(1, p.darkColor);
-      ctx.fillStyle = headGrad;
+      ctx.fillStyle = '#FACC15';
       ctx.beginPath();
-      ctx.arc(0, -14, 7.2, 0, Math.PI * 2);
+      ctx.roundRect(-6, -11.5, 12, 3.2, 1.5);
       ctx.fill();
       ctx.stroke();
 
+      const headGrad = ctx.createRadialGradient(-2.5, -17, 1.2, 0, -15, 8);
+      headGrad.addColorStop(0, '#FFFFFF');
+      headGrad.addColorStop(0.35, p.color);
+      headGrad.addColorStop(1, p.darkColor);
+      ctx.fillStyle = headGrad;
+      ctx.beginPath();
+      ctx.arc(0, -15, 7.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Glossy specular sheen on crown head & pedestal
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+      ctx.beginPath();
+      ctx.ellipse(-2.6, -17.8, 2.5, 1.4, -0.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+      ctx.beginPath();
+      ctx.moveTo(-5.8, 1.5);
+      ctx.lineTo(-3.2, -8.5);
+      ctx.lineTo(-0.5, -8.5);
+      ctx.lineTo(-2.4, 1.5);
+      ctx.closePath();
+      ctx.fill();
+
       if (isSelected) {
-        ctx.fillStyle = '#0F172A';
+        const arrowBob = Math.sin(elapsed * 8) * 2.5;
+        ctx.fillStyle = '#090D16';
+        ctx.strokeStyle = '#FDE047';
+        ctx.lineWidth = 1.6;
         ctx.beginPath();
-        ctx.arc(0, -29, 8, 0, Math.PI * 2);
+        ctx.arc(0, -30 + arrowBob, 8.2, 0, Math.PI * 2);
         ctx.fill();
+        ctx.stroke();
         ctx.fillStyle = '#FDE047';
         ctx.font = '900 10px "Outfit", sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('▼', 0, -28.5);
+        ctx.fillText('▼', 0, -29.5 + arrowBob);
       }
 
       ctx.restore();
@@ -557,81 +722,200 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
 
     const drawDiceTray = () => {
       const activeP = players[turnIdx];
-      const trayX = 128;
-      const trayY = ARENA_H / 2;
+      const trayX = isPortrait ? ARENA_W / 2 : 142;
+      const trayY = isPortrait ? 72 : ARENA_H / 2;
 
       ctx.save();
       ctx.translate(trayX, trayY);
 
-      // Stitched leather dice cup/pad
-      ctx.fillStyle = '#1E1B18';
-      ctx.strokeStyle = activeP.color;
-      ctx.lineWidth = 3.5;
-      ctx.beginPath();
-      ctx.roundRect(-62, -88, 124, 176, 20);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = '#F8FAFC';
-      ctx.font = '800 13px "Outfit", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(`${activeP.name}`, 0, -64);
-
-      ctx.fillStyle = activeP.color;
-      ctx.font = '700 11px "Plus Jakarta Sans", sans-serif';
-      ctx.fillText(
-        phase === 'WAIT_ROLL'
-          ? 'TAP TO ROLL!'
-          : phase === 'ROLLING'
-            ? 'ROLLING...'
-            : phase === 'CHOOSE'
-              ? 'PICK PAWN!'
-              : 'HOPPING...',
-        0,
-        -46
-      );
-
-      // 3D Rounded Ivory Die
-      ctx.save();
-      ctx.translate(0, 14);
-      if (phase === 'ROLLING') {
-        ctx.rotate(elapsed * 22);
-        const s = 1 + Math.sin(elapsed * 30) * 0.12;
-        ctx.scale(s, s);
-      }
-
-      const dieGrad = ctx.createLinearGradient(-34, -34, 34, 34);
-      dieGrad.addColorStop(0, '#FFFFFF');
-      dieGrad.addColorStop(1, '#CBD5E1');
-      ctx.fillStyle = dieGrad;
-      ctx.strokeStyle = phase === 'WAIT_ROLL' ? '#FDE047' : '#475569';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.roundRect(-34, -34, 68, 68, 14);
-      ctx.fill();
-      ctx.stroke();
-
-      const shownVal = phase === 'ROLLING' ? 1 + (Math.floor(elapsed * 22) % 6) : diceValue;
-      const pipCoords: Record<number, Array<[number, number]>> = {
-        1: [[0, 0]],
-        2: [[-15, -15], [15, 15]],
-        3: [[-15, -15], [0, 0], [15, 15]],
-        4: [[-15, -15], [15, -15], [-15, 15], [15, 15]],
-        5: [[-15, -15], [15, -15], [0, 0], [-15, 15], [15, 15]],
-        6: [[-15, -16], [15, -16], [-15, 0], [15, 0], [-15, 16], [15, 16]],
-      };
-      ctx.fillStyle = shownVal === 6 ? '#DC2626' : '#0F172A';
-      for (const [px, py] of pipCoords[shownVal] ?? pipCoords[1]) {
+      if (isPortrait) {
+        ctx.fillStyle = 'rgba(0,0,0,0.48)';
         ctx.beginPath();
-        ctx.arc(px, py, 5.8, 0, Math.PI * 2);
+        ctx.roundRect(-116, -46, 232, 102, 24);
         ctx.fill();
-      }
-      ctx.restore();
 
-      if (phase === 'CHOOSE' && legalPawnIds.length > 1) {
-        ctx.fillStyle = '#FDE047';
-        ctx.font = '800 11px "Outfit", sans-serif';
-        ctx.fillText(`Auto in ${Math.ceil(autoChooseTimer)}s`, 0, 72);
+        const podGrad = ctx.createLinearGradient(-116, -50, 116, 50);
+        podGrad.addColorStop(0, '#29201B');
+        podGrad.addColorStop(1, '#120D0A');
+        ctx.fillStyle = podGrad;
+        ctx.strokeStyle = activeP.color;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.roundRect(-116, -50, 232, 100, 24);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#F8FAFC';
+        ctx.font = '900 15px "Outfit", sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(activeP.name, -94, -12);
+
+        ctx.fillStyle = activeP.color;
+        ctx.font = '800 13px "Plus Jakarta Sans", sans-serif';
+        ctx.fillText(
+          phase === 'WAIT_ROLL'
+            ? 'TAP TO ROLL!'
+            : phase === 'ROLLING'
+              ? 'ROLLING...'
+              : phase === 'CHOOSE'
+                ? 'PICK PAWN!'
+                : 'HOPPING...',
+          -94,
+          14
+        );
+
+        ctx.save();
+        ctx.translate(66, 0);
+        if (phase === 'ROLLING') {
+          ctx.rotate(elapsed * 22);
+          const s = 1 + Math.sin(elapsed * 30) * 0.14;
+          ctx.scale(s, s);
+        } else if (diceFlash > 0) {
+          const s = 1 + diceFlash * 0.18;
+          ctx.scale(s, s);
+        }
+        if (diceFlash > 0 && diceValue === 6) {
+          ctx.strokeStyle = `rgba(250, 204, 21, ${diceFlash})`;
+          ctx.lineWidth = 5;
+          ctx.beginPath();
+          ctx.arc(0, 0, 44 + (1 - diceFlash) * 18, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        const dieGrad = ctx.createLinearGradient(-34, -34, 34, 34);
+        dieGrad.addColorStop(0, '#FFFFFF');
+        dieGrad.addColorStop(0.65, '#F1F5F9');
+        dieGrad.addColorStop(1, '#94A3B8');
+        ctx.fillStyle = dieGrad;
+        ctx.strokeStyle = phase === 'WAIT_ROLL' || diceFlash > 0 ? '#FDE047' : '#090D16';
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.roundRect(-34, -34, 68, 68, 15);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(-29, -29, 58, 58, 12);
+        ctx.stroke();
+
+        const shownVal = phase === 'ROLLING' ? 1 + (Math.floor(elapsed * 22) % 6) : diceValue;
+        const pipCoords: Record<number, Array<[number, number]>> = {
+          1: [[0, 0]],
+          2: [[-15, -15], [15, 15]],
+          3: [[-15, -15], [0, 0], [15, 15]],
+          4: [[-15, -15], [15, -15], [-15, 15], [15, 15]],
+          5: [[-15, -15], [15, -15], [0, 0], [-15, 15], [15, 15]],
+          6: [[-15, -16], [15, -16], [-15, 0], [15, 0], [-15, 16], [15, 16]],
+        };
+        ctx.fillStyle = shownVal === 6 ? '#DC2626' : '#090D16';
+        for (const [px, py] of pipCoords[shownVal] ?? pipCoords[1]) {
+          ctx.beginPath();
+          ctx.arc(px, py, 6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      } else {
+        ctx.fillStyle = 'rgba(0,0,0,0.48)';
+        ctx.beginPath();
+        ctx.roundRect(-94, -124, 188, 256, 26);
+        ctx.fill();
+
+        const cupGrad = ctx.createLinearGradient(-92, -126, 92, 126);
+        cupGrad.addColorStop(0, '#29201B');
+        cupGrad.addColorStop(1, '#120D0A');
+        ctx.fillStyle = cupGrad;
+        ctx.strokeStyle = activeP.color;
+        ctx.lineWidth = 4.5;
+        ctx.beginPath();
+        ctx.roundRect(-92, -126, 184, 252, 26);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#F8FAFC';
+        ctx.font = '900 17px "Outfit", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(activeP.name, 0, -88);
+
+        ctx.fillStyle = activeP.color;
+        ctx.font = '800 13px "Plus Jakarta Sans", sans-serif';
+        ctx.fillText(
+          phase === 'WAIT_ROLL'
+            ? 'TAP TO ROLL!'
+            : phase === 'ROLLING'
+              ? 'ROLLING...'
+              : phase === 'CHOOSE'
+                ? 'PICK PAWN!'
+                : 'HOPPING...',
+          0,
+          -64
+        );
+
+        ctx.save();
+        ctx.translate(0, 14);
+        if (phase === 'ROLLING') {
+          ctx.rotate(elapsed * 22);
+          const s = 1 + Math.sin(elapsed * 30) * 0.14;
+          ctx.scale(s, s);
+        } else if (diceFlash > 0) {
+          const s = 1 + diceFlash * 0.18;
+          ctx.scale(s, s);
+        }
+
+        if (diceFlash > 0 && diceValue === 6) {
+          ctx.strokeStyle = `rgba(250, 204, 21, ${diceFlash})`;
+          ctx.lineWidth = 6;
+          ctx.beginPath();
+          ctx.arc(0, 0, 56 + (1 - diceFlash) * 20, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        const dieGrad = ctx.createLinearGradient(-46, -46, 46, 46);
+        dieGrad.addColorStop(0, '#FFFFFF');
+        dieGrad.addColorStop(0.68, '#F1F5F9');
+        dieGrad.addColorStop(1, '#94A3B8');
+        ctx.fillStyle = dieGrad;
+        ctx.strokeStyle = phase === 'WAIT_ROLL' || diceFlash > 0 ? '#FDE047' : '#090D16';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.roundRect(-46, -46, 92, 92, 18);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.roundRect(-40, -40, 80, 80, 14);
+        ctx.stroke();
+
+        // Top-left glossy beveled specular highlight
+        ctx.fillStyle = 'rgba(255,255,255,0.42)';
+        ctx.beginPath();
+        ctx.roundRect(-38, -38, 76, 22, 10);
+        ctx.fill();
+
+        const shownVal = phase === 'ROLLING' ? 1 + (Math.floor(elapsed * 22) % 6) : diceValue;
+        const pipCoords: Record<number, Array<[number, number]>> = {
+          1: [[0, 0]],
+          2: [[-20, -20], [20, 20]],
+          3: [[-20, -20], [0, 0], [20, 20]],
+          4: [[-20, -20], [20, -20], [-20, 20], [20, 20]],
+          5: [[-20, -20], [20, -20], [0, 0], [-20, 20], [20, 20]],
+          6: [[-20, -22], [20, -22], [-20, 0], [20, 0], [-20, 22], [20, 22]],
+        };
+        ctx.fillStyle = shownVal === 6 ? '#DC2626' : '#090D16';
+        for (const [px, py] of pipCoords[shownVal] ?? pipCoords[1]) {
+          ctx.beginPath();
+          ctx.arc(px, py, 8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+
+        if (phase === 'CHOOSE' && legalPawnIds.length > 1) {
+          ctx.fillStyle = '#FDE047';
+          ctx.font = '800 13px "Outfit", sans-serif';
+          ctx.fillText(`Auto in ${Math.ceil(autoChooseTimer)}s`, 0, 98);
+        }
       }
 
       ctx.restore();
@@ -686,7 +970,7 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
           name: p.name,
           isAi: p.isAi,
           colorHex: p.color,
-          scoreLabel: `${p.score} PTS · ${p.homeCount}/3🏠`,
+          scoreLabel: `${p.score} PTS · ${p.homeCount}/3 Home`,
           numericScore: p.score,
           isWinner: isTeamWinner(p),
         })),
@@ -695,6 +979,8 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
       setResult(matchResult);
       onMatchComplete(matchResult);
     };
+
+    let countdownClearTimer: number | null = null;
 
     const tick = (now: number) => {
       const dt = Math.min(0.032, (now - lastTime) / 1000);
@@ -706,6 +992,7 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
       }
 
       elapsed += dt;
+      diceFlash = Math.max(0, diceFlash - dt * 2.1);
 
       if (countdownTimer > 0) {
         countdownTimer -= dt;
@@ -718,13 +1005,12 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
         if (countdownTimer <= 0) {
           setCountdownText('ROLL!');
           soundEngine.playCountdownTick(true);
-          window.setTimeout(() => setCountdownText(''), 520);
+          countdownClearTimer = window.setTimeout(() => setCountdownText(''), 520);
         }
       } else if (!finished) {
         remaining = Math.max(0, remaining - dt);
         const curPlayer = players[turnIdx];
 
-        // Handle optional canvas click for rolling die or selecting a glowing pawn
         const click = canvasClickRef.current;
         if (click) {
           canvasClickRef.current = null;
@@ -734,7 +1020,7 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
             } else if (phase === 'CHOOSE') {
               for (const pid of legalPawnIds) {
                 const pw = curPlayer.pawns[pid];
-                if (Math.hypot(click.x - pw.x, click.y - pw.y) < 26) {
+                if (Math.hypot(click.x - pw.x, click.y - pw.y) < 36) {
                   executePawnMove(curPlayer, pid);
                   break;
                 }
@@ -754,19 +1040,18 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
         } else if (phase === 'ROLLING') {
           rollTimer -= dt;
           if (rollTimer <= 0) {
+            diceFlash = 1;
             legalPawnIds = getLegalPawns(curPlayer, diceValue);
             selectedLegalIdx = 0;
             if (legalPawnIds.length === 0) {
-              callouts.push({
-                x: BOARD_X0 + BOARD_PX / 2,
-                y: BOARD_Y0 + BOARD_PX / 2 - 30,
-                text: `${curPlayer.name}: NO MOVES`,
-                color: curPlayer.color,
-                life: 0.75,
-              });
+              addCallout(
+                BOARD_X0 + BOARD_PX / 2,
+                BOARD_Y0 + BOARD_PX / 2 - 30,
+                `${curPlayer.name}: NO MOVES`,
+                curPlayer.color
+              );
               advanceTurn(false);
             } else if (curPlayer.isAi) {
-              // Smart AI chooses best pawn (capture > home > deploy > furthest)
               let bestPid = legalPawnIds[0];
               let bestScore = -999;
               for (const pid of legalPawnIds) {
@@ -819,7 +1104,7 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
             executePawnMove(curPlayer, legalPawnIds[selectedLegalIdx]);
           }
         } else if (phase === 'HOPPING' && hopPawn) {
-          hopPawn.hopProgress += dt * 4.5;
+          hopPawn.hopProgress += dt * 5.2;
           if (hopPawn.hopProgress >= 1) {
             hopPawn.hopProgress = 0;
             if (hopPawn.stepsLeft > 0) {
@@ -829,6 +1114,8 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
               const nextPos = getPawnCoords(hopPawn.player, hopPawn.pawn.id, hopPawn.pawn.progress);
               hopPawn.pawn.x = nextPos.x;
               hopPawn.pawn.y = nextPos.y;
+              hopPawn.pawn.squash = 1;
+              spawnRipple(nextPos.x, nextPos.y, hopPawn.player.color);
               soundEngine.playTokenHop();
             }
 
@@ -838,6 +1125,7 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
               const finalPos = getPawnCoords(p, pw.id, pw.progress);
               pw.x = finalPos.x;
               pw.y = finalPos.y;
+              pw.squash = 1;
 
               let earnedBonus = diceValue === 6;
 
@@ -846,20 +1134,13 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
                 p.score += 50;
                 earnedBonus = true;
                 spawnBurst(pw.x, pw.y, '#FDE047', 24);
-                callouts.push({
-                  x: pw.x,
-                  y: pw.y - 26,
-                  text: 'HOME CROWN +50!',
-                  color: '#FDE047',
-                  life: 1.0,
-                });
+                addCallout(pw.x, pw.y - 26, 'HOME CROWN +50!', '#FDE047');
                 soundEngine.playLudoCapture();
               } else if (pw.progress >= 0 && pw.progress <= 50) {
                 const trackIdx = (p.startTrackIdx + pw.progress) % 52;
                 if (SAFE_TRACK_INDICES.has(trackIdx)) {
                   p.score += 4;
                 } else {
-                  // Check captures against non-teammates!
                   for (const rival of players) {
                     if (rival.id === p.id || isTeammate(p, rival)) continue;
                     for (const rp of rival.pawns) {
@@ -873,14 +1154,8 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
                           p.captures += 1;
                           p.score += 25;
                           earnedBonus = true;
-                          spawnBurst(pw.x, pw.y, p.color, 22);
-                          callouts.push({
-                            x: pw.x,
-                            y: pw.y - 26,
-                            text: 'CAPTURED +25!',
-                            color: p.color,
-                            life: 1.0,
-                          });
+                          spawnBurst(pw.x, pw.y, p.color, 24);
+                          addCallout(pw.x, pw.y - 26, 'CAPTURED +25!', p.color);
                           soundEngine.playLudoCapture();
                         }
                       }
@@ -891,7 +1166,6 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
 
               hopPawn = null;
 
-              // Check instant all-3-home victory!
               if (p.homeCount >= 3) {
                 syncHud();
                 finishMatch();
@@ -903,12 +1177,12 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
           }
         }
 
-        // Smooth lerp visual positions for non-hopping pawns
         for (const p of players) {
           for (const pw of p.pawns) {
             const target = getPawnCoords(p, pw.id, pw.progress);
-            pw.x += (target.x - pw.x) * Math.min(1, dt * 14);
-            pw.y += (target.y - pw.y) * Math.min(1, dt * 14);
+            pw.x += (target.x - pw.x) * Math.min(1, dt * 15);
+            pw.y += (target.y - pw.y) * Math.min(1, dt * 15);
+            pw.squash = Math.max(0, pw.squash - dt * 5.2);
           }
         }
 
@@ -926,6 +1200,10 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
         }
       }
 
+      for (let i = ripples.length - 1; i >= 0; i--) {
+        ripples[i].life -= dt;
+        if (ripples[i].life <= 0) ripples.splice(i, 1);
+      }
       for (let i = particles.length - 1; i >= 0; i--) {
         const pt = particles[i];
         pt.x += pt.vx * dt;
@@ -944,7 +1222,27 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
       drawTableAndBoard(stage);
       drawDiceTray();
 
-      // Draw all sculpted pawns (active player's pawns on top)
+      // Square landing ripples
+      for (const rp of ripples) {
+        ctx.save();
+        const prog = 1 - rp.life / 0.45;
+        ctx.globalAlpha = Math.max(0, rp.life * 2);
+        ctx.strokeStyle = rp.color;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(rp.x, rp.y, 10 + prog * 22, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Highlight landing square for currently selected legal pawn
+      if (phase === 'CHOOSE' && legalPawnIds.length > 0) {
+        const activePlayer = players[turnIdx];
+        const selId = legalPawnIds[selectedLegalIdx];
+        const selPawn = activePlayer.pawns[selId];
+        if (selPawn) drawDestinationGuide(activePlayer, selPawn);
+      }
+
       const orderedPlayers = [
         ...players.filter((_, idx) => idx !== turnIdx),
         players[turnIdx],
@@ -955,7 +1253,7 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
           const isLegal = isCurrent && phase === 'CHOOSE' && legalPawnIds.includes(pw.id);
           const isSel = isLegal && legalPawnIds[selectedLegalIdx] === pw.id;
           const isHopping = hopPawn && hopPawn.player.id === p.id && hopPawn.pawn.id === pw.id;
-          const hopLift = isHopping ? Math.sin(hopPawn!.hopProgress * Math.PI) * 16 : 0;
+          const hopLift = isHopping ? Math.sin(hopPawn!.hopProgress * Math.PI) * 19 : 0;
           drawSculptedPawn(p, pw, isLegal, isSel, hopLift);
         }
       }
@@ -975,8 +1273,8 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
         ctx.globalAlpha = Math.min(1, c.life * 1.4);
         ctx.font = '900 18px "Outfit", sans-serif';
         ctx.textAlign = 'center';
-        ctx.strokeStyle = '#0F172A';
-        ctx.lineWidth = 4;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 4.5;
         ctx.strokeText(c.text, c.x, c.y);
         ctx.fillStyle = c.color;
         ctx.fillText(c.text, c.x, c.y);
@@ -988,8 +1286,11 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
     };
 
     rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
-  }, [matchSeed, onMatchComplete, playerCount, selectedMode]);
+    return () => {
+      cancelAnimationFrame(rafId);
+      if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
+    };
+  }, [ARENA_H, ARENA_W, BOARD_PX, BOARD_X0, BOARD_Y0, CELL, isPortrait, matchSeed, onMatchComplete, playerCount, selectedMode]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1073,7 +1374,10 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
           <Dices className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5">
+        <div className="font-mono text-[11px] sm:text-xs font-extrabold tabular-nums opacity-95">
+          {hud.score} pts
+        </div>
+        <span className="text-[10px] sm:text-[11px] font-bold opacity-90 inline-flex items-center gap-0.5">
           <Hand className="h-3 w-3" aria-hidden="true" />
           {isMyTurn ? 'Roll!' : 'Wait'}
         </span>
@@ -1085,7 +1389,7 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
     <div className="relative z-10 flex h-[100dvh] w-full flex-col overflow-hidden bg-transparent">
       <GameTopBar
         title="Ludo"
-        subtitle="Tap corner / Space on your turn to roll · Capture rival pawns & reach the Center Crown!"
+        subtitle="Tap corner / Space on your turn · Hop tiles, capture rivals & reach the Crown!"
         soundEnabled={soundEnabled}
         isPaused={isPaused}
         onToggleSound={onToggleSound}
@@ -1144,6 +1448,11 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
 
         {playerCount === 1 ? (
           renderRoundCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : playerCount === 2 ? (
+          <>
+            {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
+            {renderRoundCorner(2, 'absolute top-2.5 right-2.5')}
+          </>
         ) : (
           <>
             {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}

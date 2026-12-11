@@ -246,6 +246,7 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
     let hudSyncTimer = 0;
     let finished = false;
     let rafId = 0;
+    let countdownClearTimer: number | null = null;
     let lastTime = performance.now();
 
     const syncHud = () => {
@@ -257,6 +258,7 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
 
     const spawnBurst = (x: number, y: number, color: string, count = 16) => {
       for (let i = 0; i < count; i++) {
+        if (particles.length >= 90) particles.shift();
         const a = Math.random() * Math.PI * 2;
         const spd = 60 + Math.random() * 195;
         particles.push({
@@ -338,6 +340,7 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
         p.boxes += boxesWonNow;
         soundEngine.playBoxClaim(p.curChain);
 
+        if (callouts.length >= 14) callouts.shift();
         callouts.push({
           x: edge.cx,
           y: edge.cy - 22,
@@ -356,6 +359,7 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
           p.score += 15 * mult;
           boardsCleared += 1;
           boardResetTimer = 0.85;
+          if (callouts.length >= 14) callouts.shift();
           callouts.push({
             x: ARENA_W / 2,
             y: gy0 - 30,
@@ -771,7 +775,7 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
     };
 
     const tick = (now: number) => {
-      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      const dt = Math.min(0.032, (now - lastTime) / 1000);
       lastTime = now;
 
       if (!isPausedRef.current && !finished) {
@@ -813,7 +817,7 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
           if (countdownTimer <= 0) {
             setCountdownText('GO!');
             soundEngine.playCountdownTick(true);
-            setTimeout(() => setCountdownText(''), 500);
+            countdownClearTimer = window.setTimeout(() => setCountdownText(''), 500);
           }
         } else {
           remaining = Math.max(0, remaining - dt);
@@ -873,6 +877,7 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
 
     return () => {
       cancelAnimationFrame(rafId);
+      if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
       window.removeEventListener('keydown', keyHandler);
       canvas.removeEventListener('pointermove', onCanvasPointerMove);
       canvas.removeEventListener('pointerdown', onCanvasPointerDown);
@@ -941,7 +946,7 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
         </div>
         <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5">
           <Hand className="h-3 w-3" aria-hidden="true" />
-          Link!
+          {hud.score} pts · {isTurn ? 'Link!' : 'Wait'}
         </span>
       </button>
     );
@@ -1010,6 +1015,11 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
 
         {playerCount === 1 ? (
           renderRoundCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : playerCount === 2 ? (
+          <>
+            {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
+            {renderRoundCorner(2, 'absolute top-2.5 right-2.5')}
+          </>
         ) : (
           <>
             {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}

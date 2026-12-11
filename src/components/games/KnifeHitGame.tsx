@@ -51,6 +51,17 @@ interface DeflectedKnife {
   life: number;
 }
 
+interface SlicedAppleHalf {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  angle: number;
+  spin: number;
+  side: 1 | -1;
+  life: number;
+}
+
 interface RimTarget {
   kind: 'apple' | 'gem';
   localAngle: number;
@@ -79,15 +90,12 @@ interface FloatingLabel {
 
 const LOGICAL_SIZE = 720;
 const CENTER = LOGICAL_SIZE / 2;
-const LOG_RADIUS = 118;
-const STATION_DIST = 266;
+const LOG_RADIUS = 148;
+const STATION_DIST = 282;
 const MATCH_DURATION = 28;
 
 function normalizeAngleDiff(a: number, b: number): number {
-  let diff = a - b;
-  while (diff > Math.PI) diff -= Math.PI * 2;
-  while (diff < -Math.PI) diff += Math.PI * 2;
-  return diff;
+  return Math.atan2(Math.sin(a - b), Math.cos(a - b));
 }
 
 export const KnifeHitGame: React.FC<ActiveGameProps> = ({
@@ -181,6 +189,7 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
     const flyingKnives: ThrownKnife[] = [];
     const stuckKnives: StuckKnife[] = [];
     const deflectedKnives: DeflectedKnife[] = [];
+    const appleHalves: SlicedAppleHalf[] = [];
     const targets: RimTarget[] = [
       { kind: 'apple', localAngle: 0.4, bob: 0 },
       { kind: 'gem', localAngle: 2.5, bob: 1.5 },
@@ -189,8 +198,11 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
     const particles: WoodParticle[] = [];
     const floatLabels: FloatingLabel[] = [];
 
+    let targetCooldown = 0;
+    let frenzyStarted = false;
     let logAngle = 0;
     let logKick = 0;
+    let ringFlash = 0;
     let elapsed = 0;
     let remaining = MATCH_DURATION;
     let countdown = 2.4;
@@ -199,38 +211,66 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
     let shake = 0;
     let finished = false;
     let rafId = 0;
+    let clearCountdownTimeoutId: number | null = null;
     let lastTime = performance.now();
 
     soundEngine.playCountdownTick(false);
 
-    const spawnTarget = () => {
-      for (let attempt = 0; attempt < 12; attempt++) {
+    const spawnTarget = (preferGem = false): boolean => {
+      if (targets.length >= 4) return false;
+      for (let attempt = 0; attempt < 16; attempt++) {
         const candidate = Math.random() * Math.PI * 2;
         const blocked =
-          stuckKnives.some((k) => Math.abs(normalizeAngleDiff(k.localAngle, candidate)) < 0.35) ||
-          targets.some((t) => Math.abs(normalizeAngleDiff(t.localAngle, candidate)) < 0.55);
+          stuckKnives.some((k) => Math.abs(normalizeAngleDiff(k.localAngle, candidate)) < 0.34) ||
+          targets.some((t) => Math.abs(normalizeAngleDiff(t.localAngle, candidate)) < 0.52);
         if (!blocked) {
           targets.push({
-            kind: Math.random() < 0.42 ? 'gem' : 'apple',
+            kind: preferGem || Math.random() < 0.45 ? 'gem' : 'apple',
             localAngle: candidate,
             bob: Math.random() * Math.PI * 2,
           });
-          return;
+          return true;
         }
       }
+      let bestAngle = 0;
+      let bestGap = -1;
+      const samples = 24;
+      for (let i = 0; i < samples; i++) {
+        const cand = (i * Math.PI * 2) / samples;
+        let minSep = Math.PI;
+        for (const k of stuckKnives) {
+          minSep = Math.min(minSep, Math.abs(normalizeAngleDiff(k.localAngle, cand)));
+        }
+        for (const t of targets) {
+          minSep = Math.min(minSep, Math.abs(normalizeAngleDiff(t.localAngle, cand)));
+        }
+        if (minSep > bestGap) {
+          bestGap = minSep;
+          bestAngle = cand;
+        }
+      }
+      if (bestGap >= 0.24) {
+        targets.push({
+          kind: preferGem || Math.random() < 0.45 ? 'gem' : 'apple',
+          localAngle: bestAngle,
+          bob: Math.random() * Math.PI * 2,
+        });
+        return true;
+      }
+      return false;
     };
 
     const spawnThrow = (p: KnifePlayer) => {
-      if (p.cooldown > 0 || p.stunTimer > 0) return;
-      p.cooldown = 0.24;
+      if (p.cooldown > 0 || p.stunTimer > 0 || flyingKnives.length >= 10) return;
+      p.cooldown = 0.22;
       p.recoil = 1;
       const aimToCenter = p.stationAngle + Math.PI;
-      const speed = 1040;
+      const speed = 1120;
       flyingKnives.push({
         ownerId: p.id,
         color: p.color,
-        x: p.x + Math.cos(aimToCenter) * 28,
-        y: p.y + Math.sin(aimToCenter) * 28,
+        x: p.x + Math.cos(aimToCenter) * 32,
+        y: p.y + Math.sin(aimToCenter) * 32,
         vx: Math.cos(aimToCenter) * speed,
         vy: Math.sin(aimToCenter) * speed,
         angle: aimToCenter,
@@ -238,94 +278,106 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
       soundEngine.playDash();
     };
 
-    // Draw gleaming beveled steel throwing knife pointing along +X
-    const drawSteelKnife = (x: number, y: number, angle: number, gripColor: string, scale = 1) => {
+    const drawSteelKnife = (
+      x: number,
+      y: number,
+      angle: number,
+      gripColor: string,
+      scale = 1,
+      showTrail = false
+    ) => {
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(angle);
       ctx.scale(scale, scale);
 
-      // Blade Shadow
+      if (showTrail) {
+        const tg = ctx.createLinearGradient(-56, 0, 12, 0);
+        tg.addColorStop(0, 'rgba(255,255,255,0)');
+        tg.addColorStop(1, 'rgba(255,255,255,0.48)');
+        ctx.fillStyle = tg;
+        ctx.beginPath();
+        ctx.moveTo(14, -5);
+        ctx.lineTo(-56, 0);
+        ctx.lineTo(14, 5);
+        ctx.closePath();
+        ctx.fill();
+      }
+
       ctx.fillStyle = 'rgba(0,0,0,0.42)';
       ctx.beginPath();
-      ctx.moveTo(32, 3);
+      ctx.moveTo(33, 3);
       ctx.lineTo(2, -4);
       ctx.lineTo(2, 10);
       ctx.closePath();
       ctx.fill();
 
-      // Upper Specular Steel Blade Half
-      ctx.fillStyle = '#F8FAFC';
+      ctx.fillStyle = '#FFFFFF';
       ctx.beginPath();
-      ctx.moveTo(32, 0);
-      ctx.lineTo(2, -6);
+      ctx.moveTo(33, 0);
+      ctx.lineTo(2, -6.5);
       ctx.lineTo(2, 0);
       ctx.closePath();
       ctx.fill();
 
-      // Lower Shaded Steel Blade Half
       ctx.fillStyle = '#94A3B8';
       ctx.beginPath();
-      ctx.moveTo(32, 0);
-      ctx.lineTo(2, 6);
+      ctx.moveTo(33, 0);
+      ctx.lineTo(2, 6.5);
       ctx.lineTo(2, 0);
       ctx.closePath();
       ctx.fill();
 
-      // Blade Edge Outline
-      ctx.strokeStyle = '#0F172A';
-      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = '#090D16';
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.moveTo(32, 0);
-      ctx.lineTo(2, -6);
-      ctx.lineTo(2, 6);
+      ctx.moveTo(33, 0);
+      ctx.lineTo(2, -6.5);
+      ctx.lineTo(2, 6.5);
       ctx.closePath();
       ctx.stroke();
 
-      // Metallic Crossguard
       ctx.fillStyle = '#FBBF24';
-      ctx.strokeStyle = '#451A03';
+      ctx.strokeStyle = '#090D16';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.roundRect(-2, -10, 6, 20, 2.5);
+      ctx.roundRect(-2, -10.5, 6, 21, 2.5);
       ctx.fill();
       ctx.stroke();
 
-      // Colored Leather Grip
-      const gripGrad = ctx.createLinearGradient(-22, -5, -22, 5);
+      const gripGrad = ctx.createLinearGradient(-24, -5, -24, 5);
       gripGrad.addColorStop(0, '#FFFFFF');
       gripGrad.addColorStop(0.28, gripColor);
       gripGrad.addColorStop(1, '#0F172A');
       ctx.fillStyle = gripGrad;
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = '#090D16';
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.roundRect(-24, -4.5, 22, 9, 3.5);
+      ctx.roundRect(-25, -4.5, 23, 9, 3.5);
       ctx.fill();
       ctx.stroke();
 
-      // Pommel Ring
-      ctx.fillStyle = '#CBD5E1';
+      ctx.fillStyle = '#E2E8F0';
       ctx.beginPath();
-      ctx.arc(-26, 0, 3.5, 0, Math.PI * 2);
+      ctx.arc(-27, 0, 3.5, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
       ctx.restore();
     };
 
     const drawRimTarget = (t: RimTarget) => {
       const worldAng = logAngle + t.localAngle;
-      const dist = LOG_RADIUS + 21 + Math.sin(t.bob) * 2;
+      const dist = LOG_RADIUS + 22 + Math.sin(t.bob) * 2;
       const tx = CENTER + Math.cos(worldAng) * dist;
       const ty = CENTER + Math.sin(worldAng) * dist;
 
       ctx.save();
       ctx.translate(tx, ty);
       ctx.rotate(worldAng + Math.PI / 2);
-      ctx.scale(1.22, 1.22);
+      ctx.scale(1.26, 1.26);
 
       if (t.kind === 'apple') {
-        // Shaded Juicy Red Apple + Leaf
-        ctx.fillStyle = 'rgba(0,0,0,0.4)';
+        ctx.fillStyle = 'rgba(0,0,0,0.42)';
         ctx.beginPath();
         ctx.arc(2, 4, 13, 0, Math.PI * 2);
         ctx.fill();
@@ -335,14 +387,13 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
         appleGrad.addColorStop(0.35, '#EF4444');
         appleGrad.addColorStop(1, '#7F1D1D');
         ctx.fillStyle = appleGrad;
-        ctx.strokeStyle = '#FECACA';
-        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = '#090D16';
+        ctx.lineWidth = 1.8;
         ctx.beginPath();
         ctx.arc(0, 0, 12.5, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
 
-        // Stem + Green Leaf
         ctx.strokeStyle = '#78350F';
         ctx.lineWidth = 2.5;
         ctx.beginPath();
@@ -355,7 +406,6 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
         ctx.ellipse(6, -14, 6, 3, -0.4, 0, Math.PI * 2);
         ctx.fill();
       } else {
-        // Faceted Emerald Gem
         ctx.fillStyle = 'rgba(16, 185, 129, 0.35)';
         ctx.beginPath();
         ctx.arc(0, 0, 17, 0, Math.PI * 2);
@@ -374,7 +424,7 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
         gemGrad.addColorStop(0.4, '#34D399');
         gemGrad.addColorStop(1, '#047857');
         ctx.fillStyle = gemGrad;
-        ctx.strokeStyle = '#A7F3D0';
+        ctx.strokeStyle = '#090D16';
         ctx.lineWidth = 1.8;
         ctx.fill();
         ctx.stroke();
@@ -383,39 +433,44 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
     };
 
     const drawWoodLog = () => {
-      const r = LOG_RADIUS + logKick * 5;
+      const r = LOG_RADIUS + logKick * 5.5;
       ctx.save();
       ctx.translate(CENTER, CENTER);
 
-      // Deep Drop Shadow
-      ctx.fillStyle = 'rgba(0,0,0,0.58)';
+      ctx.fillStyle = 'rgba(0,0,0,0.6)';
       ctx.beginPath();
       ctx.arc(6, 12, r + 10, 0, Math.PI * 2);
       ctx.fill();
 
+      if (ringFlash > 0.05) {
+        ctx.strokeStyle = `rgba(253, 224, 71, ${ringFlash})`;
+        ctx.lineWidth = 6 * ringFlash;
+        ctx.beginPath();
+        ctx.arc(0, 0, r + 18 + (1 - ringFlash) * 24, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
       ctx.rotate(logAngle);
 
-      // Outer Textured Bark Rim (16 notches)
       ctx.beginPath();
       const notches = 18;
       for (let i = 0; i < notches * 2; i++) {
         const a = (i * Math.PI) / notches;
-        const rad = i % 2 === 0 ? r + 5 : r - 1;
+        const rad = i % 2 === 0 ? r + 6 : r - 1;
         if (i === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
         else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
       }
       ctx.closePath();
       ctx.fillStyle = '#451A03';
-      ctx.strokeStyle = '#271002';
-      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#090D16';
+      ctx.lineWidth = 3.5;
       ctx.fill();
       ctx.stroke();
 
-      // Main Timber Face Gradient
       const woodGrad = ctx.createRadialGradient(-18, -18, 8, 0, 0, r - 6);
-      woodGrad.addColorStop(0, '#FDE68A');
-      woodGrad.addColorStop(0.45, '#D97706');
-      woodGrad.addColorStop(0.85, '#92400E');
+      woodGrad.addColorStop(0, '#FEF08A');
+      woodGrad.addColorStop(0.42, '#D97706');
+      woodGrad.addColorStop(0.84, '#92400E');
       woodGrad.addColorStop(1, '#78350F');
       ctx.fillStyle = woodGrad;
       ctx.strokeStyle = '#F59E0B';
@@ -425,18 +480,16 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
       ctx.fill();
       ctx.stroke();
 
-      // Concentric Growth Rings
-      ctx.strokeStyle = 'rgba(120, 53, 15, 0.42)';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(120, 53, 15, 0.44)';
+      ctx.lineWidth = 2.2;
       [0.24, 0.42, 0.62, 0.79].forEach((ratio) => {
         ctx.beginPath();
         ctx.arc(0, 0, r * ratio, 0, Math.PI * 2);
         ctx.stroke();
       });
 
-      // Radial Wood Grain Cracks
-      ctx.strokeStyle = 'rgba(69, 26, 3, 0.52)';
-      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = 'rgba(69, 26, 3, 0.56)';
+      ctx.lineWidth = 2.6;
       [0.4, 2.2, 4.1].forEach((ca) => {
         ctx.beginPath();
         ctx.moveTo(Math.cos(ca) * 18, Math.sin(ca) * 18);
@@ -444,10 +497,9 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
         ctx.stroke();
       });
 
-      // Center Brass Target Pin
       ctx.fillStyle = '#F59E0B';
-      ctx.strokeStyle = '#FEF3C7';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#090D16';
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
       ctx.arc(0, 0, 12, 0, Math.PI * 2);
       ctx.fill();
@@ -457,13 +509,15 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
     };
 
     const tick = (now: number) => {
-      const dt = Math.min(0.035, (now - lastTime) / 1000);
+      const dt = Math.min(0.032, (now - lastTime) / 1000);
       lastTime = now;
 
       if (isPausedRef.current) {
         rafId = requestAnimationFrame(tick);
         return;
       }
+
+      ringFlash = Math.max(0, ringFlash - dt * 3.4);
 
       if (countdown > 0) {
         countdown -= dt;
@@ -476,11 +530,12 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
         if (countdown <= 0) {
           setCountdownText('THROW!');
           soundEngine.playCountdownTick(true);
-          window.setTimeout(() => setCountdownText(''), 550);
+          clearCountdownTimeoutId = window.setTimeout(() => setCountdownText(''), 550);
         }
       } else if (!finished) {
         elapsed += dt;
         remaining = Math.max(0, remaining - dt);
+        const isFinalTen = remaining <= 10;
         const ceilSec = Math.ceil(remaining);
         if (ceilSec !== lastSecondTick) {
           lastSecondTick = ceilSec;
@@ -488,17 +543,32 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
           if (ceilSec <= 5 && ceilSec > 0) soundEngine.playCountdownTick(false);
         }
 
-        // Dynamic Timber Spin Speed with rhythmic shifts
-        const spinSpeed = 1.65 + Math.sin(elapsed * 0.95) * 1.15;
+        if (isFinalTen && !frenzyStarted) {
+          frenzyStarted = true;
+          soundEngine.playFrenzyAlert();
+          if (floatLabels.length >= 10) floatLabels.shift();
+          floatLabels.push({
+            x: CENTER,
+            y: CENTER - LOG_RADIUS - 42,
+            text: 'FINAL 10s · 2X SLICE FRENZY!',
+            color: '#FDE047',
+            life: 1.5,
+          });
+        }
+
+        const spinSpeed = (1.65 + Math.sin(elapsed * 0.95) * 1.15) * (isFinalTen ? 1.18 : 1);
         logAngle += spinSpeed * dt;
         logKick = Math.max(0, logKick - dt * 5.5);
 
-        while (targets.length < 3) spawnTarget();
+        targetCooldown = Math.max(0, targetCooldown - dt);
+        if (targets.length < 3 && targetCooldown <= 0) {
+          spawnTarget(isFinalTen);
+          targetCooldown = 0.14;
+        }
         for (const t of targets) t.bob += dt * 4.5;
 
         let scoreChanged = false;
 
-        // Player Input & AI Decision
         for (const p of players) {
           p.cooldown = Math.max(0, p.cooldown - dt);
           p.stunTimer = Math.max(0, p.stunTimer - dt);
@@ -513,7 +583,7 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
               );
               if (safeGap) {
                 spawnThrow(p);
-                p.aiTimer = 0.55 + Math.random() * 0.5;
+                p.aiTimer = 0.5 + Math.random() * 0.45;
               } else {
                 p.aiTimer = 0.14;
               }
@@ -524,89 +594,102 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
           }
         }
 
-        // Update Flying Knives
         for (let fi = flyingKnives.length - 1; fi >= 0; fi--) {
           const fk = flyingKnives[fi];
           fk.x += fk.vx * dt;
           fk.y += fk.vy * dt;
           const dist = Math.hypot(fk.x - CENTER, fk.y - CENTER);
 
-          if (dist <= LOG_RADIUS + 24) {
+          if (dist <= LOG_RADIUS + 26) {
             const impactWorldAngle = Math.atan2(fk.y - CENTER, fk.x - CENTER);
             const impactLocalAngle = impactWorldAngle - logAngle;
 
-            // Check collision with existing embedded blades
             const hitOther = stuckKnives.some(
-              (sk) => Math.abs(normalizeAngleDiff(sk.localAngle, impactLocalAngle)) < 0.21
+              (sk) => Math.abs(normalizeAngleDiff(sk.localAngle, impactLocalAngle)) < 0.2
             );
 
             const owner = players.find((p) => p.id === fk.ownerId)!;
 
             if (hitOther) {
-              // CLANG! Deflect knife
               soundEngine.playKnifeClang();
-              shake = 10;
-              owner.stunTimer = 0.85;
+              shake = 9;
+              owner.stunTimer = 0.78;
               owner.score = Math.max(0, owner.score - 1);
               scoreChanged = true;
 
               const outAngle = impactWorldAngle + (Math.random() - 0.5) * 0.9;
+              if (deflectedKnives.length >= 8) deflectedKnives.shift();
               deflectedKnives.push({
                 color: fk.color,
-                x: CENTER + Math.cos(impactWorldAngle) * (LOG_RADIUS + 26),
-                y: CENTER + Math.sin(impactWorldAngle) * (LOG_RADIUS + 26),
+                x: CENTER + Math.cos(impactWorldAngle) * (LOG_RADIUS + 28),
+                y: CENTER + Math.sin(impactWorldAngle) * (LOG_RADIUS + 28),
                 vx: Math.cos(outAngle) * 340,
                 vy: Math.sin(outAngle) * 340 + 120,
                 angle: fk.angle,
                 spin: (Math.random() < 0.5 ? 1 : -1) * 14,
-                life: 0.7,
+                life: 0.62,
               });
 
-              for (let s = 0; s < 14; s++) {
+              for (let s = 0; s < 8 && particles.length < 72; s++) {
                 const sa = Math.random() * Math.PI * 2;
-                const ss = 120 + Math.random() * 240;
+                const ss = 120 + Math.random() * 220;
                 particles.push({
-                  x: CENTER + Math.cos(impactWorldAngle) * (LOG_RADIUS + 24),
-                  y: CENTER + Math.sin(impactWorldAngle) * (LOG_RADIUS + 24),
+                  x: CENTER + Math.cos(impactWorldAngle) * (LOG_RADIUS + 26),
+                  y: CENTER + Math.sin(impactWorldAngle) * (LOG_RADIUS + 26),
                   vx: Math.cos(sa) * ss,
                   vy: Math.sin(sa) * ss,
                   color: s % 2 === 0 ? '#FEF08A' : '#FFFFFF',
-                  size: 2.5 + Math.random() * 3,
-                  life: 0.35,
+                  size: 2.8 + Math.random() * 3,
+                  life: 0.34,
                 });
               }
 
+              if (floatLabels.length >= 10) floatLabels.shift();
               floatLabels.push({
-                x: CENTER + Math.cos(impactWorldAngle) * (LOG_RADIUS + 46),
-                y: CENTER + Math.sin(impactWorldAngle) * (LOG_RADIUS + 46),
+                x: CENTER + Math.cos(impactWorldAngle) * (LOG_RADIUS + 48),
+                y: CENTER + Math.sin(impactWorldAngle) * (LOG_RADIUS + 48),
                 text: 'CLANG! -1',
                 color: '#FB7185',
                 life: 0.85,
               });
             } else {
-              // Clean Timber Embed!
               soundEngine.playKnifeThud();
               logKick = 1;
+              ringFlash = 1;
               shake = Math.max(shake, 4);
               stuckKnives.push({
                 ownerId: fk.ownerId,
                 color: fk.color,
                 localAngle: impactLocalAngle,
               });
-              if (stuckKnives.length > 16) stuckKnives.shift();
+              if (stuckKnives.length > 14) stuckKnives.shift();
 
               let earned = 1;
-              // Check bonus fruit/gem slice
               for (let ti = targets.length - 1; ti >= 0; ti--) {
                 const t = targets[ti];
-                if (Math.abs(normalizeAngleDiff(t.localAngle, impactLocalAngle)) < 0.24) {
-                  earned += 3;
+                if (Math.abs(normalizeAngleDiff(t.localAngle, impactLocalAngle)) < 0.26) {
+                  earned += isFinalTen ? 5 : 3;
                   soundEngine.playOrbEat('gold');
-                  const tx = CENTER + Math.cos(impactWorldAngle) * (LOG_RADIUS + 18);
-                  const ty = CENTER + Math.sin(impactWorldAngle) * (LOG_RADIUS + 18);
-                  for (let p = 0; p < 12; p++) {
+                  const tx = CENTER + Math.cos(impactWorldAngle) * (LOG_RADIUS + 20);
+                  const ty = CENTER + Math.sin(impactWorldAngle) * (LOG_RADIUS + 20);
+                  if (t.kind === 'apple') {
+                    for (const side of [-1, 1] as const) {
+                      if (appleHalves.length >= 10) appleHalves.shift();
+                      appleHalves.push({
+                        x: tx,
+                        y: ty,
+                        vx: Math.cos(impactWorldAngle + side * 0.85) * 180,
+                        vy: Math.sin(impactWorldAngle + side * 0.85) * 180 - 60,
+                        angle: impactWorldAngle,
+                        spin: side * 9,
+                        side,
+                        life: 0.55,
+                      });
+                    }
+                  }
+                  for (let p = 0; p < 8 && particles.length < 72; p++) {
                     const pa = Math.random() * Math.PI * 2;
-                    const ps = 90 + Math.random() * 180;
+                    const ps = 90 + Math.random() * 170;
                     particles.push({
                       x: tx,
                       y: ty,
@@ -614,7 +697,7 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
                       vy: Math.sin(pa) * ps,
                       color: t.kind === 'gem' ? '#34D399' : '#EF4444',
                       size: 3.5 + Math.random() * 3.5,
-                      life: 0.45,
+                      life: 0.42,
                     });
                   }
                   targets.splice(ti, 1);
@@ -624,10 +707,9 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
               owner.score += earned;
               scoreChanged = true;
 
-              // Wood splinters
               const hitX = CENTER + Math.cos(impactWorldAngle) * LOG_RADIUS;
               const hitY = CENTER + Math.sin(impactWorldAngle) * LOG_RADIUS;
-              for (let s = 0; s < 8; s++) {
+              for (let s = 0; s < 6 && particles.length < 72; s++) {
                 const sa = impactWorldAngle + (Math.random() - 0.5) * 1.4;
                 const ss = 90 + Math.random() * 140;
                 particles.push({
@@ -636,13 +718,14 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
                   vx: Math.cos(sa) * ss,
                   vy: Math.sin(sa) * ss,
                   color: s % 2 === 0 ? '#FDE68A' : '#B45309',
-                  size: 3 + Math.random() * 2.5,
-                  life: 0.35,
+                  size: 3.4 + Math.random() * 2.5,
+                  life: 0.34,
                   isSplinter: true,
                   rot: Math.random() * Math.PI,
                 });
               }
 
+              if (floatLabels.length >= 10) floatLabels.shift();
               floatLabels.push({
                 x: hitX,
                 y: hitY - 12,
@@ -685,7 +768,6 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
         }
       }
 
-      // Deflected Knives & Particles
       for (let i = deflectedKnives.length - 1; i >= 0; i--) {
         const dk = deflectedKnives[i];
         dk.x += dk.vx * dt;
@@ -694,6 +776,16 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
         dk.angle += dk.spin * dt;
         dk.life -= dt;
         if (dk.life <= 0) deflectedKnives.splice(i, 1);
+      }
+
+      for (let i = appleHalves.length - 1; i >= 0; i--) {
+        const ah = appleHalves[i];
+        ah.x += ah.vx * dt;
+        ah.y += ah.vy * dt;
+        ah.vy += 420 * dt;
+        ah.angle += ah.spin * dt;
+        ah.life -= dt;
+        if (ah.life <= 0) appleHalves.splice(i, 1);
       }
 
       for (let i = particles.length - 1; i >= 0; i--) {
@@ -714,7 +806,6 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
 
       shake *= Math.pow(0.02, dt);
 
-      // Render Scene
       const stage = beginFullStage(ctx, canvas, LOGICAL_SIZE, LOGICAL_SIZE, '#080412');
       ctx.save();
       if (shake > 0.2) {
@@ -729,41 +820,55 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
       ctx.fillStyle = bgGrad;
       ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
 
-      // Subtle Target Distance Ring
-      ctx.strokeStyle = 'rgba(251, 191, 36, 0.14)';
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.16)';
       ctx.lineWidth = 2;
       ctx.setLineDash([10, 10]);
       ctx.beginPath();
-      ctx.arc(CENTER, CENTER, LOG_RADIUS + 52, 0, Math.PI * 2);
+      ctx.arc(CENTER, CENTER, LOG_RADIUS + 54, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Draw Embedded Knives Behind Rim
       for (const sk of stuckKnives) {
         const worldAng = logAngle + sk.localAngle;
-        const kx = CENTER + Math.cos(worldAng) * (LOG_RADIUS + 22);
-        const ky = CENTER + Math.sin(worldAng) * (LOG_RADIUS + 22);
-        drawSteelKnife(kx, ky, worldAng + Math.PI, sk.color, 1.12);
+        const kx = CENTER + Math.cos(worldAng) * (LOG_RADIUS + 26);
+        const ky = CENTER + Math.sin(worldAng) * (LOG_RADIUS + 26);
+        drawSteelKnife(kx, ky, worldAng + Math.PI, sk.color, 1.32);
       }
 
-      // Draw Rim Fruits & Gems
       for (const t of targets) drawRimTarget(t);
 
-      // Draw Spinning Timber Wheel
       drawWoodLog();
 
-      // Draw Flying & Deflected Knives
       for (const fk of flyingKnives) {
-        drawSteelKnife(fk.x, fk.y, fk.angle, fk.color, 1.22);
+        drawSteelKnife(fk.x, fk.y, fk.angle, fk.color, 1.4, true);
       }
       for (const dk of deflectedKnives) {
         ctx.save();
         ctx.globalAlpha = Math.max(0, dk.life * 1.6);
-        drawSteelKnife(dk.x, dk.y, dk.angle, dk.color, 1.12);
+        drawSteelKnife(dk.x, dk.y, dk.angle, dk.color, 1.3);
+        ctx.restore();
+      }
+      for (const ah of appleHalves) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, ah.life * 1.8);
+        ctx.translate(ah.x, ah.y);
+        ctx.rotate(ah.angle);
+        ctx.fillStyle = '#EF4444';
+        ctx.strokeStyle = '#090D16';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(0, 0, 12, ah.side > 0 ? 0 : Math.PI, ah.side > 0 ? Math.PI : Math.PI * 2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#FEF3C7';
+        ctx.beginPath();
+        ctx.arc(0, 0, 8, ah.side > 0 ? 0 : Math.PI, ah.side > 0 ? Math.PI : Math.PI * 2);
+        ctx.closePath();
+        ctx.fill();
         ctx.restore();
       }
 
-      // Draw Corner Throwing Pedestals & Ready Knives
       for (const p of players) {
         const aimAngle = p.stationAngle + Math.PI;
         const recoilPush = p.recoil * 10;
@@ -796,7 +901,7 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
             ry + Math.sin(aimAngle) * 20,
             aimAngle,
             p.color,
-            1.22
+            1.38
           );
         }
 
@@ -804,17 +909,15 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
         ctx.font = '800 13px "Outfit", sans-serif';
         ctx.textAlign = 'center';
         ctx.fillStyle = p.stunTimer > 0 ? '#FB7185' : '#FFFFFF';
-        ctx.shadowColor = 'rgba(0,0,0,0.9)';
-        ctx.shadowBlur = 4;
-        ctx.fillText(
-          p.stunTimer > 0 ? 'STUN!' : `${p.isAi ? 'AI' : `P${p.id}`}: ${p.score}`,
-          p.x,
-          p.y + (p.stationAngle > 0 ? 44 : -36)
-        );
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 3.5;
+        const txt = p.stunTimer > 0 ? 'STUN!' : `${p.isAi ? 'AI' : `P${p.id}`}: ${p.score}`;
+        const ly = p.y + (p.stationAngle > 0 ? 44 : -36);
+        ctx.strokeText(txt, p.x, ly);
+        ctx.fillText(txt, p.x, ly);
         ctx.restore();
       }
 
-      // Particles
       for (const pt of particles) {
         ctx.save();
         ctx.globalAlpha = Math.max(0, pt.life * 2.4);
@@ -822,7 +925,12 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
         if (pt.isSplinter) {
           ctx.translate(pt.x, pt.y);
           ctx.rotate(pt.rot ?? 0);
-          ctx.fillRect(-pt.size, -1.5, pt.size * 2, 3);
+          ctx.beginPath();
+          ctx.moveTo(-pt.size * 1.4, -1.6);
+          ctx.lineTo(pt.size * 1.5, 0);
+          ctx.lineTo(-pt.size * 1.1, 2.2);
+          ctx.closePath();
+          ctx.fill();
         } else {
           ctx.beginPath();
           ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
@@ -831,7 +939,6 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
         ctx.restore();
       }
 
-      // Floating Labels
       for (const fl of floatLabels) {
         ctx.save();
         ctx.globalAlpha = Math.max(0, fl.life * 1.4);
@@ -851,7 +958,10 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
     };
 
     rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
+    return () => {
+      cancelAnimationFrame(rafId);
+      if (clearCountdownTimeoutId !== null) window.clearTimeout(clearCountdownTimeoutId);
+    };
   }, [matchSeed, playerCount, onMatchComplete]);
 
   useEffect(() => {
@@ -927,7 +1037,7 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
     <div className="relative z-10 flex h-[100dvh] w-full flex-col overflow-hidden bg-transparent">
       <GameTopBar
         title="Knife Hit"
-        subtitle="Hit clean timber (+1) & Apples/Gems (+3) · Avoid other blades!"
+        subtitle="Hit clean timber (+1) & slice Apples/Gems (+3) · Zero-lag precision!"
         soundEnabled={soundEnabled}
         isPaused={isPaused}
         onToggleSound={onToggleSound}
@@ -946,10 +1056,7 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
       />
 
       <div className="relative flex flex-1 w-full h-full overflow-hidden">
-        <canvas
-          ref={canvasRef}
-          className="block h-full w-full"
-        />
+        <canvas ref={canvasRef} className="block h-full w-full" />
 
         {countdownText && (
           <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">
@@ -961,6 +1068,11 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
 
         {playerCount === 1 ? (
           renderThrowCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : playerCount === 2 ? (
+          <>
+            {renderThrowCorner(1, 'absolute bottom-2.5 left-2.5')}
+            {renderThrowCorner(2, 'absolute top-2.5 right-2.5')}
+          </>
         ) : (
           <>
             {renderThrowCorner(1, 'absolute bottom-2.5 left-2.5')}

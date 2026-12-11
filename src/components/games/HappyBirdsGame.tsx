@@ -170,6 +170,7 @@ export const HappyBirdsGame: React.FC<ActiveGameProps> = ({
     }));
 
     const spawnRing = (startX: number) => {
+      if (rings.length >= 12) rings.shift();
       const y = 135 + Math.random() * (ARENA_H - 290);
       const isRainbow = Math.random() < 0.24;
       rings.push({
@@ -180,6 +181,7 @@ export const HappyBirdsGame: React.FC<ActiveGameProps> = ({
         isRainbow,
       });
       if (Math.random() < 0.7) {
+        if (feathers.length >= 12) feathers.shift();
         feathers.push({
           id: itemId++,
           x: startX + 125,
@@ -188,6 +190,7 @@ export const HappyBirdsGame: React.FC<ActiveGameProps> = ({
         });
       }
       if (Math.random() < 0.62) {
+        if (clouds.length >= 10) clouds.shift();
         const cy = y < ARENA_H / 2 ? y + 145 + Math.random() * 55 : y - 145 - Math.random() * 55;
         clouds.push({
           id: itemId++,
@@ -204,6 +207,7 @@ export const HappyBirdsGame: React.FC<ActiveGameProps> = ({
 
     const addBurst = (x: number, y: number, color: string, count = 12) => {
       for (let i = 0; i < count; i++) {
+        if (particles.length >= 90) particles.shift();
         const a = (Math.PI * 2 * i) / count + Math.random() * 0.3;
         const s = 65 + Math.random() * 145;
         particles.push({
@@ -614,7 +618,7 @@ export const HappyBirdsGame: React.FC<ActiveGameProps> = ({
     };
 
     const tick = (now: number) => {
-      const dt = Math.min(0.05, (now - prevTime) / 1000);
+      const dt = Math.min(0.032, (now - prevTime) / 1000);
       prevTime = now;
       const nowSec = now / 1000;
 
@@ -640,6 +644,7 @@ export const HappyBirdsGame: React.FC<ActiveGameProps> = ({
           if (isFinalTen && !tailwindAnnounced) {
             tailwindAnnounced = true;
             soundEngine.playPowerUp();
+            if (callouts.length >= 14) callouts.shift();
             callouts.push({
               x: ARENA_W / 2,
               y: ARENA_H / 2 - 20,
@@ -717,6 +722,7 @@ export const HappyBirdsGame: React.FC<ActiveGameProps> = ({
                   p.score += pts;
                   soundEngine.playRingWhoosh(p.combo);
                   addBurst(p.x, p.y, r.isRainbow ? '#F472B6' : '#FDE047', 12);
+                  if (callouts.length >= 14) callouts.shift();
                   callouts.push({
                     x: p.x,
                     y: p.y - 28,
@@ -739,6 +745,7 @@ export const HappyBirdsGame: React.FC<ActiveGameProps> = ({
                 p.score += pts;
                 soundEngine.playStarCatch(false);
                 addBurst(f.x, f.y, '#FBBF24', 8);
+                if (callouts.length >= 14) callouts.shift();
                 callouts.push({
                   x: f.x,
                   y: f.y - 16,
@@ -760,6 +767,7 @@ export const HappyBirdsGame: React.FC<ActiveGameProps> = ({
                 p.vy = 190;
                 soundEngine.playMeteorHit();
                 addBurst(p.x, p.y, '#94A3B8', 10);
+                if (callouts.length >= 14) callouts.shift();
                 callouts.push({
                   x: p.x,
                   y: p.y - 26,
@@ -848,9 +856,9 @@ export const HappyBirdsGame: React.FC<ActiveGameProps> = ({
           <Bird className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-0.5 inline-flex items-center gap-0.5 text-[11px] sm:text-xs font-bold opacity-95">
+        <span className="mt-0.5 inline-flex items-center gap-0.5 text-[11px] sm:text-xs font-bold opacity-95 tabular-nums">
           <Hand className="h-3 w-3" aria-hidden="true" />
-          Flap!
+          {`${hud.score} pts`}
         </span>
       </button>
     );
@@ -917,6 +925,11 @@ export const HappyBirdsGame: React.FC<ActiveGameProps> = ({
 
         {playerCount === 1 ? (
           renderRoundCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : playerCount === 2 ? (
+          <>
+            {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
+            {renderRoundCorner(2, 'absolute top-2.5 right-2.5')}
+          </>
         ) : (
           <>
             {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}

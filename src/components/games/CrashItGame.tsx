@@ -1,19 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Flame, Zap } from 'lucide-react';
 import { PLAYER_SLOTS, PlayerCount } from '../../data/games';
-import { soundEngine } from '../../utils/sound';
 import { beginFullStage, endFullStage } from '../../utils/canvasStage';
+import { soundEngine } from '../../utils/sound';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
 import { GameTopBar } from './GameTopBar';
+import { useGameModeContext } from './modeContext';
 import { ActiveGameProps, MatchResult } from './types';
 
-const ARENA_W = 860;
-const ARENA_H = 560;
-const CENTER_X = ARENA_W / 2;
-const CENTER_Y = ARENA_H / 2;
-const BOWL_RX = 375;
-const BOWL_RY = 235;
 const MATCH_DURATION = 45;
 
 interface BumperPod {
@@ -33,7 +28,6 @@ interface BumperPod {
   invulnTime: number;
   score: number;
   kos: number;
-  aiTurnBias: number;
 }
 
 interface ArenaPillar {
@@ -70,23 +64,51 @@ interface CrashSpark {
   size: number;
 }
 
-function buildPods(playerCount: PlayerCount): BumperPod[] {
+interface ShockRing {
+  x: number;
+  y: number;
+  r: number;
+  maxR: number;
+  color: string;
+  life: number;
+}
+
+function getArenaDims(canvas: HTMLCanvasElement | null) {
+  const w = canvas?.clientWidth || window.innerWidth || 940;
+  const h = canvas?.clientHeight || window.innerHeight || 600;
+  const isPortrait = h > w * 1.04;
+  const arenaW = isPortrait ? 640 : 940;
+  const arenaH = isPortrait ? 860 : 600;
+  const cx = arenaW / 2;
+  const cy = arenaH / 2;
+  const bowlRx = isPortrait ? 285 : 412;
+  const bowlRy = isPortrait ? 316 : 254;
+  return { isPortrait, arenaW, arenaH, cx, cy, bowlRx, bowlRy };
+}
+
+function buildPods(playerCount: PlayerCount, dims: ReturnType<typeof getArenaDims>): BumperPod[] {
   const total = playerCount === 1 ? 2 : playerCount;
-  const spawns = [
-    { x: CENTER_X - 180, y: CENTER_Y + 95, angle: -0.45 },
-    { x: CENTER_X + 180, y: CENTER_Y + 95, angle: -Math.PI + 0.45 },
-    { x: CENTER_X - 180, y: CENTER_Y - 95, angle: 0.45 },
-    { x: CENTER_X + 180, y: CENTER_Y - 95, angle: Math.PI - 0.45 },
-  ];
+  const dx = dims.bowlRx * 0.46;
+  const dy = dims.bowlRy * 0.42;
+
+  const spawnsBySlot: Record<1 | 2 | 3 | 4, { x: number; y: number; angle: number }> = {
+    1: { x: dims.cx - dx, y: dims.cy + dy, angle: -0.5 },
+    2:
+      playerCount === 2
+        ? { x: dims.cx + dx, y: dims.cy - dy, angle: Math.PI - 0.5 }
+        : { x: dims.cx + dx, y: dims.cy + dy, angle: -Math.PI + 0.5 },
+    3: { x: dims.cx - dx, y: dims.cy - dy, angle: 0.5 },
+    4: { x: dims.cx + dx, y: dims.cy - dy, angle: Math.PI - 0.5 },
+  };
 
   return Array.from({ length: total }, (_, idx) => {
     const id = (idx + 1) as 1 | 2 | 3 | 4;
     const slot = PLAYER_SLOTS.find((s) => s.id === id)!;
     const isAi = playerCount === 1 && id === 2;
-    const sp = spawns[idx];
+    const sp = spawnsBySlot[id];
     return {
       id,
-      name: isAi ? 'AI Bot' : slot.label,
+      name: isAi ? `AI ${slot.colorName}` : `${slot.label} ${slot.colorName}`,
       isAi,
       color: slot.hex,
       x: sp.x,
@@ -101,7 +123,6 @@ function buildPods(playerCount: PlayerCount): BumperPod[] {
       invulnTime: 0,
       score: 0,
       kos: 0,
-      aiTurnBias: 0,
     };
   });
 }
@@ -114,15 +135,18 @@ export const CrashItGame: React.FC<ActiveGameProps> = ({
   onSurpriseNextGame,
   onMatchComplete,
 }) => {
+  const { selectedMode } = useGameModeContext();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const podsRef = useRef<BumperPod[]>(buildPods(playerCount));
+  const initDims = getArenaDims(null);
+  const podsRef = useRef<BumperPod[]>(buildPods(playerCount, initDims));
   const pillarsRef = useRef<ArenaPillar[]>([
-    { x: CENTER_X - 115, y: CENTER_Y, r: 28, pulse: 0 },
-    { x: CENTER_X + 115, y: CENTER_Y, r: 28, pulse: 0 },
+    { x: initDims.cx - 125, y: initDims.cy, r: 30, pulse: 0 },
+    { x: initDims.cx + 125, y: initDims.cy, r: 30, pulse: 0 },
   ]);
   const batteriesRef = useRef<NitroBattery[]>([]);
   const skidsRef = useRef<SkidMark[]>([]);
   const sparksRef = useRef<CrashSpark[]>([]);
+  const shockRingsRef = useRef<ShockRing[]>([]);
   const keysRef = useRef<Set<string>>(new Set());
   const stickVecRef = useRef<Record<number, { dx: number; dy: number }>>({});
   const stickOriginRef = useRef<Record<number, { x: number; y: number; pointerId: number } | null>>({});
@@ -131,7 +155,7 @@ export const CrashItGame: React.FC<ActiveGameProps> = ({
   const phaseRef = useRef<'countdown' | 'playing' | 'ended'>('countdown');
   const countdownTimerRef = useRef<number>(2.4);
   const matchTimerRef = useRef<number>(MATCH_DURATION);
-  const batterySpawnRef = useRef<number>(1.5);
+  const batterySpawnRef = useRef<number>(1.4);
   const nextBatteryIdRef = useRef<number>(1);
   const shakeRef = useRef<number>(0);
   const isPausedRef = useRef<boolean>(false);
@@ -158,8 +182,9 @@ export const CrashItGame: React.FC<ActiveGameProps> = ({
 
   const spawnSparks = useCallback((x: number, y: number, color: string, count = 14) => {
     for (let i = 0; i < count; i++) {
+      if (sparksRef.current.length >= 90) sparksRef.current.shift();
       const a = Math.random() * Math.PI * 2;
-      const spd = 90 + Math.random() * 240;
+      const spd = 95 + Math.random() * 250;
       sparksRef.current.push({
         x,
         y,
@@ -168,9 +193,14 @@ export const CrashItGame: React.FC<ActiveGameProps> = ({
         life: 0.35 + Math.random() * 0.25,
         maxLife: 0.6,
         color,
-        size: 2.5 + Math.random() * 3.5,
+        size: 3 + Math.random() * 4,
       });
     }
+  }, []);
+
+  const spawnShockRing = useCallback((x: number, y: number, maxR: number, color: string) => {
+    if (shockRingsRef.current.length >= 16) shockRingsRef.current.shift();
+    shockRingsRef.current.push({ x, y, r: 12, maxR, color, life: 0.28 });
   }, []);
 
   const triggerNitroRam = useCallback(
@@ -179,19 +209,20 @@ export const CrashItGame: React.FC<ActiveGameProps> = ({
       const pod = podsRef.current.find((p) => p.id === slotId);
       if (!pod || pod.boostCooldown > 0) return;
 
-      pod.boostTime = 0.42;
-      pod.boostCooldown = 1.15;
-      pod.vx += Math.cos(pod.angle) * 340;
-      pod.vy += Math.sin(pod.angle) * 340;
+      pod.boostTime = 0.44;
+      pod.boostCooldown = 1.1;
+      pod.vx += Math.cos(pod.angle) * 360;
+      pod.vy += Math.sin(pod.angle) * 360;
       soundEngine.playEngineBoost();
       spawnSparks(
-        pod.x - Math.cos(pod.angle) * 20,
-        pod.y - Math.sin(pod.angle) * 20,
+        pod.x - Math.cos(pod.angle) * 22,
+        pod.y - Math.sin(pod.angle) * 22,
         '#FB923C',
-        10
+        12
       );
+      spawnShockRing(pod.x, pod.y, 64, pod.color);
     },
-    [spawnSparks]
+    [spawnShockRing, spawnSparks]
   );
 
   const finishMatch = useCallback(() => {
@@ -202,37 +233,78 @@ export const CrashItGame: React.FC<ActiveGameProps> = ({
     const sorted = [...podsRef.current].sort((a, b) => b.score - a.score);
     const topScore = sorted[0]?.score ?? 0;
 
+    let headline =
+      podsRef.current.filter((p) => p.score === topScore).length > 1
+        ? 'Tie Demolition Derby!'
+        : `${sorted[0]?.name ?? 'Player 1'} Rules the Pit!`;
+    let winningHumanIds = podsRef.current
+      .filter((p) => p.score === topScore && !p.isAi)
+      .map((p) => p.id);
+    let isTeamWinner = (p: BumperPod) => p.score === topScore;
+
+    if (selectedMode === '2v2') {
+      const teamA = podsRef.current
+        .filter((p) => p.id === 1 || p.id === 3)
+        .reduce((sum, p) => sum + p.score, 0);
+      const teamB = podsRef.current
+        .filter((p) => p.id === 2 || p.id === 4)
+        .reduce((sum, p) => sum + p.score, 0);
+      if (teamA > teamB) {
+        headline = `Team A (P1+P3) Wins ${teamA}-${teamB}!`;
+        winningHumanIds = [1, 3];
+        isTeamWinner = (p) => p.id === 1 || p.id === 3;
+      } else if (teamB > teamA) {
+        headline = `Team B (P2+P4) Wins ${teamB}-${teamA}!`;
+        winningHumanIds = [2, 4];
+        isTeamWinner = (p) => p.id === 2 || p.id === 4;
+      } else {
+        headline = `2v2 Crash Draw (${teamA}-${teamB})!`;
+        winningHumanIds = [1, 2, 3, 4];
+        isTeamWinner = () => true;
+      }
+    }
+
     const entries = podsRef.current.map((p) => ({
       slotId: p.id,
-      name: p.name,
+      name:
+        selectedMode === '2v2'
+          ? `${p.name} · Team ${p.id === 1 || p.id === 3 ? 'A' : 'B'}`
+          : p.name,
       isAi: p.isAi,
       colorHex: p.color,
       scoreLabel: `${p.score} pts · ${p.kos} KOs`,
       numericScore: p.score,
-      isWinner: p.score === topScore,
+      isWinner: isTeamWinner(p),
     }));
 
-    const winners = entries.filter((e) => e.isWinner);
     const finalResult: MatchResult = {
-      headline:
-        winners.length > 1
-          ? 'Tie Demolition Derby!'
-          : `${winners[0]?.name ?? 'Player 1'} Rules the Pit!`,
+      headline,
       subline: `Highest bumper smash score after ${MATCH_DURATION}s`,
-      winningHumanIds: winners.filter((w) => !w.isAi).map((w) => w.slotId),
+      winningHumanIds,
       entries,
     };
 
     setResult(finalResult);
     onMatchComplete(finalResult);
-  }, [onMatchComplete]);
+  }, [onMatchComplete, selectedMode]);
 
   const handleRestart = useCallback(() => {
     soundEngine.playStartGame();
-    podsRef.current = buildPods(playerCount);
+    const dims = getArenaDims(canvasRef.current);
+    podsRef.current = buildPods(playerCount, dims);
+    pillarsRef.current = dims.isPortrait
+      ? [
+          { x: dims.cx, y: dims.cy - 115, r: 30, pulse: 0 },
+          { x: dims.cx, y: dims.cy + 115, r: 30, pulse: 0 },
+        ]
+      : [
+          { x: dims.cx - 135, y: dims.cy, r: 30, pulse: 0 },
+          { x: dims.cx + 135, y: dims.cy, r: 30, pulse: 0 },
+        ];
     batteriesRef.current = [];
     skidsRef.current = [];
     sparksRef.current = [];
+    shockRingsRef.current = [];
     phaseRef.current = 'countdown';
     countdownTimerRef.current = 2.4;
     matchTimerRef.current = MATCH_DURATION;
@@ -295,8 +367,9 @@ export const CrashItGame: React.FC<ActiveGameProps> = ({
     let hudTick = 0;
 
     const step = (now: number) => {
-      const dt = Math.min(0.05, (now - last) / 1000);
+      const dt = Math.min(0.032, (now - last) / 1000);
       last = now;
+      const dims = getArenaDims(canvasRef.current);
 
       if (!isPausedRef.current) {
         if (phaseRef.current === 'countdown') {
@@ -327,16 +400,15 @@ export const CrashItGame: React.FC<ActiveGameProps> = ({
             syncHud();
           }
 
-          // Spawn nitro batteries
           batterySpawnRef.current -= dt;
           if (batterySpawnRef.current <= 0 && batteriesRef.current.length < 3) {
-            batterySpawnRef.current = 2.6;
+            batterySpawnRef.current = 2.4;
             const ang = Math.random() * Math.PI * 2;
-            const rad = 0.35 + Math.random() * 0.45;
+            const rad = 0.34 + Math.random() * 0.45;
             batteriesRef.current.push({
               id: nextBatteryIdRef.current++,
-              x: CENTER_X + Math.cos(ang) * BOWL_RX * rad,
-              y: CENTER_Y + Math.sin(ang) * BOWL_RY * rad,
+              x: dims.cx + Math.cos(ang) * dims.bowlRx * rad,
+              y: dims.cy + Math.sin(ang) * dims.bowlRy * rad,
               bob: Math.random() * Math.PI * 2,
             });
           }
@@ -362,9 +434,8 @@ export const CrashItGame: React.FC<ActiveGameProps> = ({
             let iy = 0;
 
             if (pod.isAi) {
-              // Chase nearest rival pod or battery
-              let targetX = CENTER_X;
-              let targetY = CENTER_Y;
+              let targetX = dims.cx;
+              let targetY = dims.cy;
               let bestDist = Infinity;
               for (const other of podsRef.current) {
                 if (other.id === pod.id) continue;
@@ -382,7 +453,7 @@ export const CrashItGame: React.FC<ActiveGameProps> = ({
                 ix = dx / dist;
                 iy = dy / dist;
               }
-              if (dist < 135 && pod.boostCooldown <= 0) {
+              if (dist < 145 && pod.boostCooldown <= 0) {
                 triggerNitroRam(pod.id);
               }
             } else {
@@ -404,7 +475,7 @@ export const CrashItGame: React.FC<ActiveGameProps> = ({
               }
             }
 
-            const driveForce = pod.boostTime > 0 ? 1120 : 840;
+            const driveForce = pod.boostTime > 0 ? 1160 : 860;
             pod.vx += ix * driveForce * dt;
             pod.vy += iy * driveForce * dt;
             pod.vx *= Math.pow(0.03, dt);
@@ -416,13 +487,13 @@ export const CrashItGame: React.FC<ActiveGameProps> = ({
             const spd = Math.hypot(pod.vx, pod.vy);
             if (spd > 18) {
               const targetAng = Math.atan2(pod.vy, pod.vx);
-              let diff = targetAng - pod.angle;
-              while (diff > Math.PI) diff -= Math.PI * 2;
-              while (diff < -Math.PI) diff += Math.PI * 2;
+              const rawDiff = targetAng - pod.angle;
+              const diff = Math.atan2(Math.sin(rawDiff), Math.cos(rawDiff));
               pod.angle += diff * Math.min(1, dt * 11);
             }
 
             if (pod.boostTime > 0 && spd > 120) {
+              if (skidsRef.current.length >= 80) skidsRef.current.shift();
               skidsRef.current.push({
                 x1: prevX,
                 y1: prevY,
@@ -433,28 +504,27 @@ export const CrashItGame: React.FC<ActiveGameProps> = ({
               });
             }
 
-            // Battery pickup
             for (let i = batteriesRef.current.length - 1; i >= 0; i--) {
               const b = batteriesRef.current[i];
-              if (Math.hypot(pod.x - b.x, pod.y - b.y) < 34) {
+              if (Math.hypot(pod.x - b.x, pod.y - b.y) < 38) {
                 batteriesRef.current.splice(i, 1);
                 pod.boostCooldown = 0;
                 pod.shields = Math.min(pod.maxShields, pod.shields + 1);
                 pod.score += 1;
                 soundEngine.playPowerUp();
-                spawnSparks(b.x, b.y, '#38BDF8', 12);
+                spawnSparks(b.x, b.y, '#38BDF8', 14);
+                spawnShockRing(b.x, b.y, 48, '#38BDF8');
               }
             }
 
-            // Elliptical Arena Wall Bounce
-            const ex = (pod.x - CENTER_X) / (BOWL_RX - 24);
-            const ey = (pod.y - CENTER_Y) / (BOWL_RY - 24);
+            const ex = (pod.x - dims.cx) / (dims.bowlRx - 28);
+            const ey = (pod.y - dims.cy) / (dims.bowlRy - 28);
             const eDist = Math.hypot(ex, ey);
             if (eDist > 1) {
               const nx = ex / eDist;
               const ny = ey / eDist;
-              pod.x = CENTER_X + nx * (BOWL_RX - 24);
-              pod.y = CENTER_Y + ny * (BOWL_RY - 24);
+              pod.x = dims.cx + nx * (dims.bowlRx - 28);
+              pod.y = dims.cy + ny * (dims.bowlRy - 28);
               const dot = pod.vx * nx + pod.vy * ny;
               if (dot > 0) {
                 pod.vx -= 1.65 * dot * nx;
@@ -463,28 +533,27 @@ export const CrashItGame: React.FC<ActiveGameProps> = ({
               }
             }
 
-            // Spring Pillar Bounce
             for (const pil of pillarsRef.current) {
               const dx = pod.x - pil.x;
               const dy = pod.y - pil.y;
               const dist = Math.hypot(dx, dy);
-              const minD = pil.r + 22;
+              const minD = pil.r + 25;
               if (dist > 0.1 && dist < minD) {
                 const nx = dx / dist;
                 const ny = dy / dist;
                 pod.x = pil.x + nx * minD;
                 pod.y = pil.y + ny * minD;
-                pod.vx = nx * 360;
-                pod.vy = ny * 360;
+                pod.vx = nx * 380;
+                pod.vy = ny * 380;
                 pil.pulse = 1;
                 shakeRef.current = Math.max(shakeRef.current, 6);
                 soundEngine.playBumperSmash(false);
                 spawnSparks(pil.x + nx * pil.r, pil.y + ny * pil.r, '#FACC15', 10);
+                spawnShockRing(pil.x, pil.y, 72, '#FACC15');
               }
             }
           }
 
-          // Pod-to-Pod Demolition Clashes
           for (let i = 0; i < podsRef.current.length; i++) {
             for (let j = i + 1; j < podsRef.current.length; j++) {
               const a = podsRef.current[i];
@@ -492,7 +561,7 @@ export const CrashItGame: React.FC<ActiveGameProps> = ({
               const dx = b.x - a.x;
               const dy = b.y - a.y;
               const dist = Math.hypot(dx, dy);
-              const minD = 46;
+              const minD = 52;
               if (dist > 0.1 && dist < minD) {
                 const nx = dx / dist;
                 const ny = dy / dist;
@@ -502,9 +571,9 @@ export const CrashItGame: React.FC<ActiveGameProps> = ({
                 b.x += nx * overlap;
                 b.y += ny * overlap;
 
-                const aSpeed = Math.hypot(a.vx, a.vy) + (a.boostTime > 0 ? 180 : 0);
-                const bSpeed = Math.hypot(b.vx, b.vy) + (b.boostTime > 0 ? 180 : 0);
-                const impact = Math.max(250, (aSpeed + bSpeed) * 0.55);
+                const aSpeed = Math.hypot(a.vx, a.vy) + (a.boostTime > 0 ? 195 : 0);
+                const bSpeed = Math.hypot(b.vx, b.vy) + (b.boostTime > 0 ? 195 : 0);
+                const impact = Math.max(270, (aSpeed + bSpeed) * 0.58);
 
                 a.vx = -nx * impact;
                 a.vy = -ny * impact;
@@ -513,9 +582,10 @@ export const CrashItGame: React.FC<ActiveGameProps> = ({
 
                 const mx = (a.x + b.x) / 2;
                 const my = (a.y + b.y) / 2;
-                shakeRef.current = Math.max(shakeRef.current, 10);
+                shakeRef.current = Math.max(shakeRef.current, 11);
                 soundEngine.playBumperSmash(a.boostTime > 0 || b.boostTime > 0);
-                spawnSparks(mx, my, '#FEF08A', 16);
+                spawnSparks(mx, my, '#FEF08A', 18);
+                spawnShockRing(mx, my, 82, '#FACC15');
 
                 if (aSpeed > bSpeed + 35 && b.invulnTime <= 0) {
                   b.shields -= 1;
@@ -527,7 +597,8 @@ export const CrashItGame: React.FC<ActiveGameProps> = ({
                     b.shields = b.maxShields;
                     b.invulnTime = 1.4;
                     soundEngine.playEliminate();
-                    spawnSparks(b.x, b.y, b.color, 24);
+                    spawnSparks(b.x, b.y, b.color, 26);
+                    spawnShockRing(b.x, b.y, 110, b.color);
                   }
                 } else if (bSpeed > aSpeed + 35 && a.invulnTime <= 0) {
                   a.shields -= 1;
@@ -539,7 +610,8 @@ export const CrashItGame: React.FC<ActiveGameProps> = ({
                     a.shields = a.maxShields;
                     a.invulnTime = 1.4;
                     soundEngine.playEliminate();
-                    spawnSparks(a.x, a.y, a.color, 24);
+                    spawnSparks(a.x, a.y, a.color, 26);
+                    spawnShockRing(a.x, a.y, 110, a.color);
                   }
                 }
               }
@@ -551,7 +623,6 @@ export const CrashItGame: React.FC<ActiveGameProps> = ({
           }
         }
 
-        // Update skids & sparks
         for (let i = skidsRef.current.length - 1; i >= 0; i--) {
           skidsRef.current[i].life -= dt;
           if (skidsRef.current[i].life <= 0) skidsRef.current.splice(i, 1);
@@ -565,14 +636,19 @@ export const CrashItGame: React.FC<ActiveGameProps> = ({
           sp.life -= dt;
           if (sp.life <= 0) sparksRef.current.splice(i, 1);
         }
+        for (let i = shockRingsRef.current.length - 1; i >= 0; i--) {
+          const sr = shockRingsRef.current[i];
+          sr.r += (sr.maxR - sr.r) * 12 * dt;
+          sr.life -= dt;
+          if (sr.life <= 0) shockRingsRef.current.splice(i, 1);
+        }
         shakeRef.current = Math.max(0, shakeRef.current - dt * 28);
       }
 
-      // Render Canvas
       const canvas = canvasRef.current;
       const ctx = canvas?.getContext('2d');
       if (canvas && ctx) {
-        const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, {
+        const stage = beginFullStage(ctx, canvas, dims.arenaW, dims.arenaH, {
           top: '#181412',
           mid: '#141110',
           bottom: '#0C0A09',
@@ -586,69 +662,69 @@ export const CrashItGame: React.FC<ActiveGameProps> = ({
           );
         }
 
-        // Industrial Charcoal Outer Pit across full visible stage
-        ctx.fillStyle = '#181412';
+        ctx.fillStyle = '#161210';
         ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
 
         // Beveled Hazard Rail
         ctx.save();
         ctx.beginPath();
-        ctx.ellipse(CENTER_X, CENTER_Y, BOWL_RX + 14, BOWL_RY + 14, 0, 0, Math.PI * 2);
-        const railGrad = ctx.createLinearGradient(0, 0, ARENA_W, ARENA_H);
+        ctx.ellipse(dims.cx, dims.cy, dims.bowlRx + 16, dims.bowlRy + 16, 0, 0, Math.PI * 2);
+        const railGrad = ctx.createLinearGradient(0, 0, dims.arenaW, dims.arenaH);
         railGrad.addColorStop(0, '#F97316');
         railGrad.addColorStop(0.5, '#FACC15');
         railGrad.addColorStop(1, '#EA580C');
         ctx.fillStyle = railGrad;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 4;
         ctx.fill();
+        ctx.stroke();
 
         // Steel Asphalt Bowl Floor
         ctx.beginPath();
-        ctx.ellipse(CENTER_X, CENTER_Y, BOWL_RX, BOWL_RY, 0, 0, Math.PI * 2);
+        ctx.ellipse(dims.cx, dims.cy, dims.bowlRx, dims.bowlRy, 0, 0, Math.PI * 2);
         const floorGrad = ctx.createRadialGradient(
-          CENTER_X,
-          CENTER_Y - 40,
+          dims.cx,
+          dims.cy - 40,
           40,
-          CENTER_X,
-          CENTER_Y,
-          BOWL_RX
+          dims.cx,
+          dims.cy,
+          Math.max(dims.bowlRx, dims.bowlRy)
         );
-        floorGrad.addColorStop(0, '#3B3634');
-        floorGrad.addColorStop(0.65, '#272322');
-        floorGrad.addColorStop(1, '#161312');
+        floorGrad.addColorStop(0, '#413B38');
+        floorGrad.addColorStop(0.65, '#292423');
+        floorGrad.addColorStop(1, '#141110');
         ctx.fillStyle = floorGrad;
         ctx.fill();
         ctx.clip();
 
-        // Asphalt surface diamond grid & center smash ring
         ctx.strokeStyle = 'rgba(255,255,255,0.05)';
         ctx.lineWidth = 1.5;
-        for (let gx = 40; gx < ARENA_W; gx += 44) {
+        for (let gx = 40; gx < dims.arenaW; gx += 46) {
           ctx.beginPath();
           ctx.moveTo(gx, 0);
-          ctx.lineTo(gx, ARENA_H);
+          ctx.lineTo(gx, dims.arenaH);
           ctx.stroke();
         }
-        for (let gy = 40; gy < ARENA_H; gy += 44) {
+        for (let gy = 40; gy < dims.arenaH; gy += 46) {
           ctx.beginPath();
           ctx.moveTo(0, gy);
-          ctx.lineTo(ARENA_W, gy);
+          ctx.lineTo(dims.arenaW, gy);
           ctx.stroke();
         }
 
-        ctx.strokeStyle = 'rgba(251,146,60,0.35)';
+        ctx.strokeStyle = 'rgba(251,146,60,0.38)';
         ctx.lineWidth = 4;
         ctx.setLineDash([16, 12]);
         ctx.beginPath();
-        ctx.ellipse(CENTER_X, CENTER_Y, 175, 110, 0, 0, Math.PI * 2);
+        ctx.ellipse(dims.cx, dims.cy, dims.bowlRx * 0.46, dims.bowlRy * 0.46, 0, 0, Math.PI * 2);
         ctx.stroke();
         ctx.setLineDash([]);
 
-        // Skid trails
         for (const sk of skidsRef.current) {
           ctx.save();
           ctx.globalAlpha = Math.max(0, sk.life * 0.65);
           ctx.strokeStyle = sk.color;
-          ctx.lineWidth = 8;
+          ctx.lineWidth = 9;
           ctx.lineCap = 'round';
           ctx.beginPath();
           ctx.moveTo(sk.x1, sk.y1);
@@ -658,13 +734,13 @@ export const CrashItGame: React.FC<ActiveGameProps> = ({
         }
         ctx.restore();
 
-        // Draw Spring Arena Pillars
+        // Spring Arena Pillars
         for (const pil of pillarsRef.current) {
-          const r = pil.r + pil.pulse * 6;
+          const r = pil.r + pil.pulse * 7;
           ctx.save();
-          ctx.fillStyle = 'rgba(0,0,0,0.45)';
+          ctx.fillStyle = 'rgba(0,0,0,0.48)';
           ctx.beginPath();
-          ctx.arc(pil.x + 3, pil.y + 5, r + 4, 0, Math.PI * 2);
+          ctx.arc(pil.x + 3, pil.y + 6, r + 4, 0, Math.PI * 2);
           ctx.fill();
 
           const pg = ctx.createRadialGradient(pil.x - 7, pil.y - 7, 4, pil.x, pil.y, r);
@@ -672,49 +748,77 @@ export const CrashItGame: React.FC<ActiveGameProps> = ({
           pg.addColorStop(0.55, '#F97316');
           pg.addColorStop(1, '#7C2D12');
           ctx.fillStyle = pg;
+          ctx.strokeStyle = '#090514';
+          ctx.lineWidth = 3.2;
           ctx.beginPath();
           ctx.arc(pil.x, pil.y, r, 0, Math.PI * 2);
           ctx.fill();
-          ctx.strokeStyle = '#FFFFFF';
-          ctx.lineWidth = 3;
           ctx.stroke();
 
           ctx.fillStyle = '#1E293B';
+          ctx.strokeStyle = '#FFFFFF';
+          ctx.lineWidth = 2;
           ctx.beginPath();
           ctx.arc(pil.x, pil.y, r * 0.42, 0, Math.PI * 2);
           ctx.fill();
+          ctx.stroke();
           ctx.restore();
         }
 
-        // Draw Nitro Batteries
+        // Sculpted Hexagonal Energy Cells (no roundRect!)
         for (const bat of batteriesRef.current) {
-          const by = bat.y + Math.sin(bat.bob) * 4;
+          const by = bat.y + Math.sin(bat.bob) * 4.5;
           ctx.save();
+          ctx.translate(bat.x, by);
           ctx.fillStyle = 'rgba(56,189,248,0.28)';
           ctx.beginPath();
-          ctx.arc(bat.x, by, 18, 0, Math.PI * 2);
+          ctx.arc(0, 0, 21, 0, Math.PI * 2);
           ctx.fill();
-          ctx.fillStyle = '#0EA5E9';
-          ctx.strokeStyle = '#E0F2FE';
-          ctx.lineWidth = 2;
+
+          const cellG = ctx.createRadialGradient(-3, -4, 2, 0, 0, 15);
+          cellG.addColorStop(0, '#E0F2FE');
+          cellG.addColorStop(0.55, '#0EA5E9');
+          cellG.addColorStop(1, '#0369A1');
+          ctx.fillStyle = cellG;
+          ctx.strokeStyle = '#090514';
+          ctx.lineWidth = 2.4;
           ctx.beginPath();
-          ctx.roundRect(bat.x - 9, by - 11, 18, 22, 5);
+          ctx.moveTo(0, -14);
+          ctx.lineTo(12, -6);
+          ctx.lineTo(12, 6);
+          ctx.lineTo(0, 14);
+          ctx.lineTo(-12, 6);
+          ctx.lineTo(-12, -6);
+          ctx.closePath();
           ctx.fill();
           ctx.stroke();
+
           ctx.fillStyle = '#FEF08A';
           ctx.beginPath();
-          ctx.moveTo(bat.x + 1, by - 7);
-          ctx.lineTo(bat.x - 4, by + 1);
-          ctx.lineTo(bat.x + 1, by + 1);
-          ctx.lineTo(bat.x - 1, by + 7);
-          ctx.lineTo(bat.x + 4, by - 1);
-          ctx.lineTo(bat.x - 1, by - 1);
+          ctx.moveTo(1.5, -8);
+          ctx.lineTo(-5, 1);
+          ctx.lineTo(1, 1);
+          ctx.lineTo(-1.5, 8);
+          ctx.lineTo(5, -1);
+          ctx.lineTo(-1, -1);
           ctx.closePath();
           ctx.fill();
           ctx.restore();
         }
 
-        // Draw Detailed Shaded Bumper Pods
+        // Shockwave Collision Rings
+        for (const sr of shockRingsRef.current) {
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, sr.life * 3.2);
+          ctx.strokeStyle = sr.color;
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.arc(sr.x, sr.y, sr.r, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Detailed Sculpted Contoured Bumper Pods (NO plain rectangles!)
         for (const pod of podsRef.current) {
           ctx.save();
           if (pod.invulnTime > 0 && Math.floor(now / 70) % 2 === 0) {
@@ -722,97 +826,131 @@ export const CrashItGame: React.FC<ActiveGameProps> = ({
           }
 
           ctx.translate(pod.x, pod.y);
-          ctx.scale(1.32, 1.32);
+          ctx.scale(1.48, 1.48);
 
           // Ground drop shadow
-          ctx.fillStyle = 'rgba(0,0,0,0.45)';
+          ctx.fillStyle = 'rgba(0,0,0,0.48)';
           ctx.beginPath();
-          ctx.ellipse(3, 7, 26, 22, 0, 0, Math.PI * 2);
+          ctx.ellipse(3, 7, 27, 22, 0, 0, Math.PI * 2);
           ctx.fill();
 
           // Shield Arc Segments
           for (let s = 0; s < pod.maxShields; s++) {
             const start = -Math.PI * 0.5 + s * ((Math.PI * 2) / 3) + 0.14;
             const end = start + (Math.PI * 2) / 3 - 0.28;
-            ctx.strokeStyle = s < pod.shields ? '#38BDF8' : 'rgba(255,255,255,0.12)';
-            ctx.lineWidth = 3.5;
+            ctx.strokeStyle = s < pod.shields ? '#38BDF8' : 'rgba(255,255,255,0.14)';
+            ctx.lineWidth = 3.6;
             ctx.lineCap = 'round';
             ctx.beginPath();
-            ctx.arc(0, 0, 29, start, end);
+            ctx.arc(0, 0, 30, start, end);
             ctx.stroke();
           }
 
           ctx.rotate(pod.angle);
 
-          // Nitro exhaust flames
+          // Nitro exhaust twin flames
           if (pod.boostTime > 0) {
-            const fl = 14 + Math.random() * 12;
+            const fl = 16 + Math.random() * 14;
             ctx.fillStyle = '#FB923C';
             ctx.beginPath();
-            ctx.moveTo(-20, -8);
-            ctx.lineTo(-20 - fl, -5);
-            ctx.lineTo(-20, -2);
-            ctx.moveTo(-20, 2);
-            ctx.lineTo(-20 - fl, 5);
-            ctx.lineTo(-20, 8);
+            ctx.moveTo(-22, -9);
+            ctx.lineTo(-22 - fl, -5);
+            ctx.lineTo(-22, -2);
+            ctx.moveTo(-22, 2);
+            ctx.lineTo(-22 - fl, 5);
+            ctx.lineTo(-22, 9);
             ctx.fill();
           }
 
-          // Heavy rubber bumper ring
+          // Heavy sculpted outer rubber bumper shell (oval curve)
           ctx.fillStyle = '#0F172A';
+          ctx.strokeStyle = '#090514';
+          ctx.lineWidth = 2.6;
           ctx.beginPath();
-          ctx.roundRect(-24, -20, 48, 40, 18);
+          ctx.ellipse(0, 0, 25, 20.5, 0, 0, Math.PI * 2);
           ctx.fill();
-          ctx.strokeStyle = '#94A3B8';
-          ctx.lineWidth = 2;
           ctx.stroke();
 
-          // Metallic player-colored chassis shell
+          ctx.strokeStyle = '#94A3B8';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 22.8, 18.2, 0, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // Front armored ram plow arc
+          ctx.fillStyle = pod.boostTime > 0 ? '#FACC15' : '#E2E8F0';
+          ctx.strokeStyle = '#090514';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(2, 0, 23, -0.78, 0.78);
+          ctx.lineTo(15, 11);
+          ctx.arc(0, 0, 17, 0.65, -0.65, true);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          // Metallic player-colored contoured fuselage
           const bodyG = ctx.createLinearGradient(-18, -16, 18, 16);
           bodyG.addColorStop(0, '#FFFFFF');
-          bodyG.addColorStop(0.28, pod.color);
+          bodyG.addColorStop(0.32, pod.color);
           bodyG.addColorStop(1, '#0F172A');
           ctx.fillStyle = bodyG;
+          ctx.strokeStyle = '#090514';
+          ctx.lineWidth = 2.4;
           ctx.beginPath();
-          ctx.roundRect(-19, -15, 38, 30, 13);
+          ctx.moveTo(19, 0);
+          ctx.bezierCurveTo(17, -15, -12, -16, -20, -9);
+          ctx.quadraticCurveTo(-23, 0, -20, 9);
+          ctx.bezierCurveTo(-12, 16, 17, 15, 19, 0);
+          ctx.closePath();
           ctx.fill();
+          ctx.stroke();
 
-          // Racing hood stripes & twin headlights
-          ctx.fillStyle = 'rgba(255,255,255,0.8)';
-          ctx.fillRect(4, -4, 13, 3);
-          ctx.fillRect(4, 1, 13, 3);
+          // Swept racing stripes & twin headlights
+          ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+          ctx.lineWidth = 2.2;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(4, -3);
+          ctx.lineTo(15, -2.5);
+          ctx.moveTo(4, 3);
+          ctx.lineTo(15, 2.5);
+          ctx.stroke();
+
           ctx.fillStyle = '#FEF08A';
+          ctx.strokeStyle = '#090514';
+          ctx.lineWidth = 1.4;
           ctx.beginPath();
-          ctx.arc(19, -8, 3.2, 0, Math.PI * 2);
-          ctx.arc(19, 8, 3.2, 0, Math.PI * 2);
+          ctx.arc(17, -7, 3.2, 0, Math.PI * 2);
+          ctx.arc(17, 7, 3.2, 0, Math.PI * 2);
           ctx.fill();
+          ctx.stroke();
 
-          // Cockpit & Roll-cage
+          // Curved cockpit canopy dome
           ctx.fillStyle = '#1E293B';
-          ctx.beginPath();
-          ctx.roundRect(-8, -9, 14, 18, 6);
-          ctx.fill();
           ctx.strokeStyle = '#E2E8F0';
-          ctx.lineWidth = 1.6;
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.ellipse(-2, 0, 8.5, 7, 0, 0, Math.PI * 2);
+          ctx.fill();
           ctx.stroke();
 
           ctx.restore();
 
-          // Crisp Floating Label
+          // Floating Pill-less Badge
           ctx.save();
-          ctx.fillStyle = 'rgba(15,23,42,0.88)';
-          ctx.beginPath();
-          ctx.roundRect(pod.x - 16, pod.y - 52, 32, 16, 7);
-          ctx.fill();
-          ctx.fillStyle = '#FFFFFF';
-          ctx.font = '800 10px system-ui';
+          ctx.font = '900 13px "Outfit", sans-serif';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ctx.fillText(pod.isAi ? 'AI' : `P${pod.id}`, pod.x, pod.y - 44);
+          ctx.strokeStyle = '#090514';
+          ctx.lineWidth = 4.5;
+          const tag = pod.isAi ? 'AI' : `P${pod.id}`;
+          ctx.strokeText(tag, pod.x, pod.y - 52);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillText(tag, pod.x, pod.y - 52);
           ctx.restore();
         }
 
-        // Particles
         for (const sp of sparksRef.current) {
           ctx.save();
           ctx.globalAlpha = Math.max(0, sp.life / sp.maxLife);
@@ -832,7 +970,7 @@ export const CrashItGame: React.FC<ActiveGameProps> = ({
 
     rafId = window.requestAnimationFrame(step);
     return () => window.cancelAnimationFrame(rafId);
-  }, [finishMatch, spawnSparks, syncHud, triggerNitroRam]);
+  }, [finishMatch, spawnShockRing, spawnSparks, syncHud, triggerNitroRam]);
 
   const handleStickDown = (slotId: 1 | 2 | 3 | 4, e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -865,6 +1003,7 @@ export const CrashItGame: React.FC<ActiveGameProps> = ({
     if (playerCount === 1 && slotId > 1) return null;
     if (playerCount > 1 && slotId > playerCount) return null;
     const slot = PLAYER_SLOTS.find((s) => s.id === slotId)!;
+    const hud = hudPods.find((p) => p.id === slotId);
     const offset = stickVisuals[slotId] ?? { x: 0, y: 0 };
     const isRight = slotId === 2 || slotId === 4;
 
@@ -903,13 +1042,14 @@ export const CrashItGame: React.FC<ActiveGameProps> = ({
           style={{ borderColor: slot.metallicRim, touchAction: 'none' }}
         >
           <span
-            className={`corner-pad-round p${slotId} flex h-12 w-12 sm:h-14 sm:w-14 items-center justify-center font-display text-xs sm:text-sm font-extrabold transition-transform duration-75`}
+            className={`corner-pad-round p${slotId} flex flex-col h-12 w-12 sm:h-14 sm:w-14 items-center justify-center font-display leading-none font-extrabold transition-transform duration-75`}
             style={{
               color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
               transform: `translate3d(${offset.x}px, ${offset.y}px, 0)`,
             }}
           >
-            {slot.label}
+            <span className="text-xs sm:text-sm">{slot.label}</span>
+            <span className="mt-0.5 text-[9px] font-mono opacity-90">{hud?.score ?? 0}pt</span>
           </span>
         </div>
 
@@ -939,7 +1079,7 @@ export const CrashItGame: React.FC<ActiveGameProps> = ({
     <div className="relative z-10 flex h-[100dvh] w-full flex-col overflow-hidden bg-transparent">
       <GameTopBar
         title="Crash It"
-        subtitle="Hit Nitro RAM to shatter rival shields (+2 hit / +4 KO) · Grab Blue Batteries!"
+        subtitle="Hit Nitro RAM to shatter rival shields (+2 hit / +4 KO) · Grab Blue Cells!"
         soundEnabled={soundEnabled}
         isPaused={isPaused}
         onToggleSound={onToggleSound}
@@ -989,6 +1129,11 @@ export const CrashItGame: React.FC<ActiveGameProps> = ({
 
         {playerCount === 1 ? (
           renderCornerControls(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : playerCount === 2 ? (
+          <>
+            {renderCornerControls(1, 'absolute bottom-2.5 left-2.5')}
+            {renderCornerControls(2, 'absolute top-2.5 right-2.5')}
+          </>
         ) : (
           <>
             {renderCornerControls(1, 'absolute bottom-2.5 left-2.5')}

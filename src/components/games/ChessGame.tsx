@@ -161,31 +161,29 @@ function isSquareAttacked(board: Board, tr: number, tc: number, bySide: Side): b
 
   const ortho = [[-1, 0], [1, 0], [0, -1], [0, 1]];
   for (const [dr, dc] of ortho) {
-    let r = tr + dr;
-    let c = tc + dc;
-    while (r >= 0 && r < 8 && c >= 0 && c < 8) {
+    for (let step = 1; step < 8; step++) {
+      const r = tr + dr * step;
+      const c = tc + dc * step;
+      if (r < 0 || r >= 8 || c < 0 || c >= 8) break;
       const p = board[r][c];
       if (p) {
         if (p.side === bySide && (p.kind === 'r' || p.kind === 'q')) return true;
         break;
       }
-      r += dr;
-      c += dc;
     }
   }
 
   const diag = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
   for (const [dr, dc] of diag) {
-    let r = tr + dr;
-    let c = tc + dc;
-    while (r >= 0 && r < 8 && c >= 0 && c < 8) {
+    for (let step = 1; step < 8; step++) {
+      const r = tr + dr * step;
+      const c = tc + dc * step;
+      if (r < 0 || r >= 8 || c < 0 || c >= 8) break;
       const p = board[r][c];
       if (p) {
         if (p.side === bySide && (p.kind === 'b' || p.kind === 'q')) return true;
         break;
       }
-      r += dr;
-      c += dc;
     }
   }
 
@@ -267,9 +265,10 @@ function generatePseudoMoves(board: Board, side: Side): ChessMove[] {
           dirs.push([-1, 0], [1, 0], [0, -1], [0, 1]);
         }
         for (const [dr, dc] of dirs) {
-          let nr = r + dr;
-          let nc = c + dc;
-          while (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
+          for (let step = 1; step < 8; step++) {
+            const nr = r + dr * step;
+            const nc = c + dc * step;
+            if (nr < 0 || nr >= 8 || nc < 0 || nc >= 8) break;
             const t = board[nr][nc];
             if (!t) {
               moves.push({ fr: r, fc: c, tr: nr, tc: nc });
@@ -279,8 +278,6 @@ function generatePseudoMoves(board: Board, side: Side): ChessMove[] {
               }
               break;
             }
-            nr += dr;
-            nc += dc;
           }
         }
       } else if (p.kind === 'k') {
@@ -683,6 +680,7 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
     let remaining = MATCH_DURATION;
     let finished = false;
     let hudSync = 0;
+    let countdownClearTimer: number | null = null;
 
     setHudPlayers([...players]);
     setActiveSlotId(players[0].id);
@@ -694,6 +692,7 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
 
     const spawnBurst = (x: number, y: number, color: string, count = 16) => {
       for (let i = 0; i < count; i++) {
+        if (bursts.length >= 90) bursts.shift();
         const ang = (Math.PI * 2 * i) / count + Math.random() * 0.35;
         const spd = 70 + Math.random() * 190;
         bursts.push({
@@ -709,6 +708,7 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
     };
 
     const spawnFloat = (x: number, y: number, text: string, color: string) => {
+      if (floats.length >= 14) floats.shift();
       floats.push({ x, y, text, color, life: 1.0 });
     };
 
@@ -1004,25 +1004,31 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
       // Inner brass hairline
       ctx.strokeStyle = 'rgba(253, 224, 71, 0.35)';
       ctx.lineWidth = 1.5;
-      ctx.strokeRect(BOARD_X - 3, BOARD_Y - 3, BOARD_PX + 6, BOARD_PX + 6);
+      ctx.beginPath();
+      ctx.roundRect(BOARD_X - 3, BOARD_Y - 3, BOARD_PX + 6, BOARD_PX + 6, 6);
+      ctx.stroke();
 
       const whiteKing = findKing(board, 'w');
       const blackKing = findKing(board, 'b');
       const wCheck = isInCheck(board, 'w');
       const bCheck = isInCheck(board, 'b');
 
-      // 8x8 Walnut & Ivory Tiles
+      // 8x8 Inlaid Walnut & Ivory Tiles
       for (let r = 0; r < 8; r++) {
         for (let c = 0; c < 8; c++) {
           const sx = BOARD_X + c * CELL;
           const sy = BOARD_Y + r * CELL;
           const isLight = (r + c) % 2 === 0;
           ctx.fillStyle = isLight ? '#F3E5CB' : '#6F4429';
-          ctx.fillRect(sx, sy, CELL, CELL);
+          ctx.beginPath();
+          ctx.roundRect(sx + 0.5, sy + 0.5, CELL - 1, CELL - 1, 3);
+          ctx.fill();
 
           // Subtle bevel sheen
           ctx.fillStyle = isLight ? 'rgba(255,255,255,0.22)' : 'rgba(0,0,0,0.16)';
-          ctx.fillRect(sx, sy, CELL, 3);
+          ctx.beginPath();
+          ctx.roundRect(sx + 1, sy + 1, CELL - 2, 3, 1.5);
+          ctx.fill();
 
           // Last move amber highlight
           if (
@@ -1030,7 +1036,9 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
             ((lastMove.fr === r && lastMove.fc === c) || (lastMove.tr === r && lastMove.tc === c))
           ) {
             ctx.fillStyle = 'rgba(250, 204, 21, 0.28)';
-            ctx.fillRect(sx, sy, CELL, CELL);
+            ctx.beginPath();
+            ctx.roundRect(sx + 1, sy + 1, CELL - 2, CELL - 2, 4);
+            ctx.fill();
           }
 
           // Check crimson danger glow
@@ -1049,16 +1057,20 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
             checkGrad.addColorStop(0, 'rgba(244, 63, 94, 0.78)');
             checkGrad.addColorStop(1, 'rgba(244, 63, 94, 0)');
             ctx.fillStyle = checkGrad;
-            ctx.fillRect(sx, sy, CELL, CELL);
+            ctx.beginPath();
+            ctx.roundRect(sx + 1, sy + 1, CELL - 2, CELL - 2, 4);
+            ctx.fill();
           }
 
           // Selected piece tile glow
           if (selectedSquare && selectedSquare.r === r && selectedSquare.c === c) {
             ctx.fillStyle = 'rgba(56, 189, 248, 0.34)';
-            ctx.fillRect(sx, sy, CELL, CELL);
+            ctx.beginPath();
+            ctx.roundRect(sx + 2, sy + 2, CELL - 4, CELL - 4, 6);
+            ctx.fill();
             ctx.strokeStyle = '#38BDF8';
             ctx.lineWidth = 3;
-            ctx.strokeRect(sx + 2, sy + 2, CELL - 4, CELL - 4);
+            ctx.stroke();
           }
         }
       }
@@ -1101,7 +1113,9 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
         const curY = BOARD_Y + activePlayer.cursorR * CELL;
         ctx.strokeStyle = activePlayer.color;
         ctx.lineWidth = 3.5;
-        ctx.strokeRect(curX + 3, curY + 3, CELL - 6, CELL - 6);
+        ctx.beginPath();
+        ctx.roundRect(curX + 3, curY + 3, CELL - 6, CELL - 6, 8);
+        ctx.stroke();
       }
 
       // Draw all Staunton Pieces
@@ -1146,7 +1160,7 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
     let rafId = 0;
 
     const tick = (now: number) => {
-      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      const dt = Math.min(0.032, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
 
       if (!isPausedRef.current && !finished) {
@@ -1161,7 +1175,7 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
           if (countdownTimer <= 0) {
             soundEngine.playCountdownTick(true);
             setCountdownText('PLAY!');
-            window.setTimeout(() => setCountdownText(''), 500);
+            countdownClearTimer = window.setTimeout(() => setCountdownText(''), 500);
           }
         } else {
           if (finishPending) {
@@ -1253,6 +1267,7 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
 
     return () => {
       cancelAnimationFrame(rafId);
+      if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
       window.removeEventListener('keydown', keyDown);
     };
   }, [matchSeed, onMatchComplete, playerCount, selectedMode]);
@@ -1340,7 +1355,7 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
         </div>
         <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5">
           <Hand className="h-3 w-3" aria-hidden="true" />
-          {isTurn ? 'Move!' : 'Wait'}
+          {hud.score} pts · {isTurn ? 'Move!' : 'Wait'}
         </span>
       </button>
     );
@@ -1413,6 +1428,11 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
 
         {playerCount === 1 ? (
           renderRoundCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : playerCount === 2 ? (
+          <>
+            {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
+            {renderRoundCorner(2, 'absolute top-2.5 right-2.5')}
+          </>
         ) : (
           <>
             {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}

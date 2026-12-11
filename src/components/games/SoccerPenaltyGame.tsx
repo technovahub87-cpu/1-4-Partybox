@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Flame, Hand, Shield } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
-import { soundEngine } from '../../utils/sound';
 import { beginFullStage, endFullStage } from '../../utils/canvasStage';
+import { soundEngine } from '../../utils/sound';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
 import { GameTopBar } from './GameTopBar';
@@ -13,6 +13,7 @@ interface StrikerState {
   id: 1 | 2 | 3 | 4;
   name: string;
   isAi: boolean;
+  team: 'A' | 'B';
   color: string;
   glow: string;
   metallicGradient: string;
@@ -20,18 +21,6 @@ interface StrikerState {
   goals: number;
   kicks: Array<'goal' | 'saved' | 'post'>;
 }
-
-const ARENA_W = 1040;
-const ARENA_H = 600;
-
-const GOAL_L = 260;
-const GOAL_R = 780;
-const GOAL_T = 130;
-const GOAL_B = 314;
-const GOAL_W = GOAL_R - GOAL_L;
-const GOAL_H = GOAL_B - GOAL_T;
-const PENALTY_X = ARENA_W / 2;
-const PENALTY_Y = 510;
 
 export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
   playerCount,
@@ -42,6 +31,21 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
   onMatchComplete,
 }) => {
   const { selectedMode } = useGameModeContext();
+  const [isPortrait] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerHeight > window.innerWidth * 1.05 : false
+  );
+  const ARENA_W = isPortrait ? 640 : 1020;
+  const ARENA_H = isPortrait ? 860 : 580;
+
+  const GOAL_L = isPortrait ? 64 : 210;
+  const GOAL_R = isPortrait ? 576 : 810;
+  const GOAL_T = isPortrait ? 185 : 108;
+  const GOAL_B = isPortrait ? 395 : 316;
+  const GOAL_W = GOAL_R - GOAL_L;
+  const GOAL_H = GOAL_B - GOAL_T;
+  const PENALTY_X = ARENA_W / 2;
+  const PENALTY_Y = isPortrait ? 660 : 498;
+
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [matchSeed, setMatchSeed] = useState(0);
   const [countdownText, setCountdownText] = useState<string>('3');
@@ -84,6 +88,8 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
     setIsPaused(false);
     setResult(null);
     setCountdownText('3');
+    padHoldRef.current = {};
+    padSteerRef.current = {};
     setMatchSeed((s) => s + 1);
   }, []);
 
@@ -94,16 +100,19 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
     if (!ctx) return;
 
     const totalParticipants = playerCount === 1 ? 2 : playerCount;
+    const isTeamMode = selectedMode === '2v2' && totalParticipants === 4;
     const kicksPerPlayer = totalParticipants <= 2 ? 5 : 3;
 
     const strikers: StrikerState[] = [];
     for (let i = 0; i < totalParticipants; i++) {
       const slot = PLAYER_SLOTS[i];
       const isAi = playerCount === 1 && slot.id > 1;
+      const team: 'A' | 'B' = slot.id === 1 || slot.id === 3 ? 'A' : 'B';
       strikers.push({
         id: slot.id,
         name: isAi ? `AI ${slot.colorName}` : `${slot.label} ${slot.colorName}`,
         isAi,
+        team,
         color: slot.hex,
         glow: slot.glowRgba,
         metallicGradient: slot.metallicGradient,
@@ -128,6 +137,7 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
     let aimTargetY = GOAL_T + GOAL_H * 0.45;
     let power = 0;
     let isCharging = false;
+    let kickerKickSwing = 0;
 
     // Ball state
     let ballX = PENALTY_X;
@@ -154,6 +164,7 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
     let keeperReach = 0;
     let keeperHighShot = false;
     let keeperDiveDustSpawned = false;
+    let keeperMood: 'ready' | 'dive' | 'celebrate' | 'slump' = 'ready';
     let keeperGloveTrail: Array<{ x: number; y: number; alpha: number }> = [];
     let manualDiveHint: -1 | 0 | 1 = 0;
 
@@ -180,6 +191,7 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
     let elapsed = 0;
     let finished = false;
     let rafId = 0;
+    let countdownClearTimer: number | null = null;
     let lastTime = performance.now();
 
     const syncHud = () => {
@@ -192,8 +204,8 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
       setActiveKeeperId(keeper.id);
       setStatusPrompt(
         kicker.isAi
-          ? `AI KICKING · ${keeper.isAi ? '' : `${keeper.name}: Tap/Drag Corner to Dive Keeper!`}`
-          : `${kicker.name} KICKING · Hold & Release to Shoot!`
+          ? `AI KICKING · ${keeper.isAi ? '' : `${keeper.name}: Drag/Steer Corner to Dive Keeper!`}`
+          : `${kicker.name} KICKING · Hold & Release in Green Zone!`
       );
     };
 
@@ -202,6 +214,7 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
       phaseTimer = 0;
       power = 0;
       isCharging = false;
+      kickerKickSwing = 0;
       ballX = PENALTY_X;
       ballY = PENALTY_Y;
       ballVx = 0;
@@ -218,6 +231,7 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
       keeperReach = 0;
       keeperHighShot = false;
       keeperDiveDustSpawned = false;
+      keeperMood = 'ready';
       keeperGloveTrail = [];
       manualDiveHint = 0;
       goalFlash = 0;
@@ -230,17 +244,18 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
     soundEngine.playCountdownTick(false);
 
     const spawnBurst = (x: number, y: number, color: string, count = 24) => {
+      if (particles.length > 90) particles.splice(0, particles.length - 90);
       for (let i = 0; i < count; i++) {
         const a = Math.random() * Math.PI * 2;
-        const s = 90 + Math.random() * 310;
+        const s = 95 + Math.random() * 315;
         particles.push({
           x,
           y,
           vx: Math.cos(a) * s,
-          vy: Math.sin(a) * s - 70,
+          vy: Math.sin(a) * s - 75,
           color,
           life: 0.55 + Math.random() * 0.4,
-          size: 3 + Math.random() * 4.5,
+          size: 3.5 + Math.random() * 4.5,
         });
       }
     };
@@ -273,22 +288,21 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
       phase = 'FLIGHT';
       phaseTimer = 0;
       isCharging = false;
+      kickerKickSwing = 1;
       ballStartX = PENALTY_X;
       ballStartY = PENALTY_Y;
 
-      // Sweet spot (0.48 - 0.85) is crisp; max overdrive risks grazing posts or crossbar!
-      const inSweetSpot = power >= 0.48 && power <= 0.85;
-      const spread = inSweetSpot ? 10 : power > 0.85 ? 42 : 20;
+      const inSweetSpot = power >= 0.46 && power <= 0.86;
+      const spread = inSweetSpot ? 9 : power > 0.86 ? 40 : 18;
       ballTargetX = Math.max(
-        GOAL_L - 12,
-        Math.min(GOAL_R + 12, aimTargetX + (Math.random() - 0.5) * spread)
+        GOAL_L - 14,
+        Math.min(GOAL_R + 14, aimTargetX + (Math.random() - 0.5) * spread)
       );
       const heightFactor = Math.min(1.06, 0.22 + power * 0.82);
       ballTargetY = GOAL_B - 24 - heightFactor * (GOAL_H - 22);
-      ballCurve = ((aimTargetX - ARENA_W / 2) / (GOAL_W * 0.5)) * 56;
+      ballCurve = ((aimTargetX - ARENA_W / 2) / (GOAL_W * 0.5)) * 64;
       ballProgress = 0;
 
-      // Keeper dive decision
       if (!keeperCtrl.isAi && manualDiveHint !== 0) {
         keeperDiveDir = manualDiveHint;
       } else if (!keeperCtrl.isAi) {
@@ -298,9 +312,9 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
         else keeperDiveDir = Math.random() < 0.5 ? -1 : 1;
       } else {
         const r = Math.random();
-        if (r < 0.42) {
+        if (r < 0.45) {
           keeperDiveDir =
-            ballTargetX < ARENA_W / 2 - 44 ? -1 : ballTargetX > ARENA_W / 2 + 44 ? 1 : 0;
+            ballTargetX < ARENA_W / 2 - 46 ? -1 : ballTargetX > ARENA_W / 2 + 46 ? 1 : 0;
         } else {
           const choices: Array<-1 | 0 | 1> = [-1, 0, 1];
           keeperDiveDir = choices[Math.floor(Math.random() * choices.length)];
@@ -318,6 +332,7 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
       const desiredLift = Math.max(8, Math.min(54, (GOAL_B - 28 - ballTargetY) * 0.44));
       keeperTargetAirY = keeperDiveDir !== 0 ? desiredLift : keeperHighShot ? 40 : 6;
       keeperDiveDustSpawned = false;
+      keeperMood = 'dive';
       keeperGloveTrail = [];
 
       soundEngine.playSoccerKick();
@@ -325,72 +340,85 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
     };
 
     const drawStadium = (stage: ReturnType<typeof beginFullStage>) => {
-      // Night Championship Sky
-      const sky = ctx.createLinearGradient(0, stage.visibleTop, 0, 230);
+      const skyTop = stage.visibleTop;
+      const skyEnd = GOAL_T + 46;
+      const sky = ctx.createLinearGradient(0, skyTop, 0, skyEnd);
       sky.addColorStop(0, '#040B1A');
       sky.addColorStop(0.65, '#0D2342');
       sky.addColorStop(1, '#163A5F');
       ctx.fillStyle = sky;
-      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, 250 - stage.visibleTop);
+      ctx.fillRect(stage.visibleLeft, skyTop, stage.visibleW, skyEnd - skyTop);
 
-      // Dynamic Floodlight Beams (pulse brightly on goals)
-      const beamAlpha = 0.22 + goalFlash * 0.35;
+      // Stadium Floodlight Beams
+      const beamAlpha = 0.24 + goalFlash * 0.36;
       ctx.save();
-      const beamL = ctx.createLinearGradient(110, stage.visibleTop, 460, 360);
+      const beamL = ctx.createLinearGradient(ARENA_W * 0.12, skyTop, ARENA_W * 0.44, GOAL_B + 40);
       beamL.addColorStop(0, `rgba(224, 242, 254, ${beamAlpha})`);
       beamL.addColorStop(1, 'rgba(224, 242, 254, 0)');
       ctx.fillStyle = beamL;
       ctx.beginPath();
-      ctx.moveTo(70, stage.visibleTop);
-      ctx.lineTo(150, stage.visibleTop);
-      ctx.lineTo(600, 380);
-      ctx.lineTo(260, 380);
+      ctx.moveTo(ARENA_W * 0.07, skyTop);
+      ctx.lineTo(ARENA_W * 0.16, skyTop);
+      ctx.lineTo(ARENA_W * 0.56, GOAL_B + 60);
+      ctx.lineTo(ARENA_W * 0.25, GOAL_B + 60);
       ctx.closePath();
       ctx.fill();
 
-      const beamR = ctx.createLinearGradient(ARENA_W - 110, stage.visibleTop, ARENA_W - 460, 360);
+      const beamR = ctx.createLinearGradient(ARENA_W * 0.88, skyTop, ARENA_W * 0.56, GOAL_B + 40);
       beamR.addColorStop(0, `rgba(224, 242, 254, ${beamAlpha})`);
       beamR.addColorStop(1, 'rgba(224, 242, 254, 0)');
       ctx.fillStyle = beamR;
       ctx.beginPath();
-      ctx.moveTo(ARENA_W - 70, stage.visibleTop);
-      ctx.lineTo(ARENA_W - 150, stage.visibleTop);
-      ctx.lineTo(ARENA_W - 260, 380);
-      ctx.lineTo(ARENA_W - 600, 380);
+      ctx.moveTo(ARENA_W * 0.93, skyTop);
+      ctx.lineTo(ARENA_W * 0.84, skyTop);
+      ctx.lineTo(ARENA_W * 0.75, GOAL_B + 60);
+      ctx.lineTo(ARENA_W * 0.44, GOAL_B + 60);
       ctx.closePath();
       ctx.fill();
       ctx.restore();
 
-      // Stadium Stands & Animated Crowd (jumps higher during goalFlash)
+      // Stadium Bleachers & Animated Spectators
+      const standTop = GOAL_T - 20;
+      const standBot = GOAL_B - 48;
       ctx.fillStyle = '#091529';
-      ctx.fillRect(stage.visibleLeft, 134, stage.visibleW, 126);
+      ctx.fillRect(stage.visibleLeft, standTop, stage.visibleW, standBot - standTop);
       const waveSpeed = goalFlash > 0 ? 18 : 5;
-      const waveAmp = goalFlash > 0 ? 7 : 2.5;
+      const waveAmp = goalFlash > 0 ? 7.5 : 2.5;
       const crowdCount = Math.ceil(stage.visibleW / 14);
       for (let i = 0; i < crowdCount; i++) {
         const cx = stage.visibleLeft + i * 14 + 7;
-        const cy = 152 + (i % 4) * 20 + Math.sin(elapsed * waveSpeed + i) * waveAmp;
+        const cy = standTop + 18 + (i % 4) * 20 + Math.sin(elapsed * waveSpeed + i) * waveAmp;
         ctx.fillStyle =
           i % 7 === 0 ? '#FF3B5C' : i % 5 === 0 ? '#38BDF8' : i % 6 === 0 ? '#FACC15' : '#334155';
         ctx.beginPath();
-        ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
+        ctx.arc(cx, cy, 4.8, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Perimeter LED Ad Boards
-      ctx.fillStyle = '#0F172A';
-      ctx.fillRect(stage.visibleLeft, 248, stage.visibleW, 24);
-      ctx.strokeStyle = goalFlash > 0 ? '#FACC15' : '#22C55E';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(stage.visibleLeft, 248, stage.visibleW, 24);
+      // Curved Perimeter Stadium Rail with LED Studs
+      const railY = standBot;
+      const railGrad = ctx.createLinearGradient(0, railY - 4, 0, railY + 24);
+      railGrad.addColorStop(0, '#1E293B');
+      railGrad.addColorStop(1, '#090F1E');
+      ctx.fillStyle = railGrad;
+      ctx.fillRect(stage.visibleLeft, railY, stage.visibleW, 24);
 
-      // Mowed Grass Pitch
-      const turf = ctx.createLinearGradient(0, 272, 0, stage.visibleBottom);
+      const studColor = goalFlash > 0 ? '#FACC15' : '#22C55E';
+      for (let lx = Math.floor(stage.visibleLeft / 34) * 34; lx <= stage.visibleRight; lx += 34) {
+        ctx.fillStyle = Math.sin(elapsed * 8 + lx * 0.05) > -0.25 ? studColor : '#334155';
+        ctx.beginPath();
+        ctx.arc(lx, railY + 12, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Lush Mowed Stadium Grass Pitch
+      const turfTop = railY + 24;
+      const turf = ctx.createLinearGradient(0, turfTop, 0, stage.visibleBottom);
       turf.addColorStop(0, '#14532D');
       turf.addColorStop(0.5, '#15803D');
       turf.addColorStop(1, '#0F4D26');
       ctx.fillStyle = turf;
-      ctx.fillRect(stage.visibleLeft, 272, stage.visibleW, stage.visibleBottom - 272);
+      ctx.fillRect(stage.visibleLeft, turfTop, stage.visibleW, stage.visibleBottom - turfTop);
 
       // Perspective Alternating Grass Stripes
       ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
@@ -401,29 +429,34 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
         if (((s % 2) + 2) % 2 !== 0) continue;
         const x1 = s * stripeW;
         ctx.beginPath();
-        ctx.moveTo(x1, 272);
-        ctx.lineTo(x1 + stripeW, 272);
+        ctx.moveTo(x1, turfTop);
+        ctx.lineTo(x1 + stripeW, turfTop);
         ctx.lineTo(x1 + stripeW * 1.08 - 36, stage.visibleBottom);
         ctx.lineTo(x1 * 1.08 - 36, stage.visibleBottom);
         ctx.closePath();
         ctx.fill();
       }
 
-      // Crisp Chalk Penalty Box & Spot
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
-      ctx.lineWidth = 3.5;
+      // Crisp Chalk Penalty Box, Arc & Spot
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.82)';
+      ctx.lineWidth = 4;
       ctx.beginPath();
       ctx.moveTo(stage.visibleLeft, GOAL_B + 2);
       ctx.lineTo(stage.visibleRight, GOAL_B + 2);
-      ctx.moveTo(140, GOAL_B + 2);
-      ctx.lineTo(44, stage.visibleBottom);
-      ctx.moveTo(ARENA_W - 140, GOAL_B + 2);
-      ctx.lineTo(ARENA_W - 44, stage.visibleBottom);
+      ctx.moveTo(GOAL_L - 80, GOAL_B + 2);
+      ctx.lineTo(Math.max(18, GOAL_L - 170), stage.visibleBottom);
+      ctx.moveTo(GOAL_R + 80, GOAL_B + 2);
+      ctx.lineTo(Math.min(ARENA_W - 18, GOAL_R + 170), stage.visibleBottom);
+      ctx.stroke();
+
+      // Penalty Box Arc
+      ctx.beginPath();
+      ctx.ellipse(PENALTY_X, PENALTY_Y + 8, 95, 26, 0, Math.PI, Math.PI * 2);
       ctx.stroke();
 
       ctx.fillStyle = '#FFFFFF';
       ctx.beginPath();
-      ctx.ellipse(PENALTY_X, PENALTY_Y + 6, 13, 6, 0, 0, Math.PI * 2);
+      ctx.ellipse(PENALTY_X, PENALTY_Y + 8, 15, 6.5, 0, 0, Math.PI * 2);
       ctx.fill();
     };
 
@@ -433,27 +466,28 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
       ctx.save();
       ctx.translate(shakeX, shakeY);
 
-      const backInset = 36;
+      const backInset = 38;
       const backL = GOAL_L + backInset;
       const backR = GOAL_R - backInset;
       const backT = GOAL_T + 20;
       const backB = GOAL_B - 14;
 
-      // Shaded Goal Interior Backdrop
       ctx.fillStyle = 'rgba(4, 11, 24, 0.56)';
-      ctx.fillRect(GOAL_L, GOAL_T, GOAL_W, GOAL_H);
+      ctx.beginPath();
+      ctx.roundRect(GOAL_L, GOAL_T, GOAL_W, GOAL_H, 10);
+      ctx.fill();
 
       // Perspective Nylon Net Mesh with Billowing Ripple
       ctx.save();
-      ctx.strokeStyle = 'rgba(226, 232, 240, 0.36)';
-      ctx.lineWidth = 1.4;
-      const cols = 20;
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.38)';
+      ctx.lineWidth = 1.6;
+      const cols = 22;
       for (let i = 0; i <= cols; i++) {
         const t = i / cols;
         const fx = GOAL_L + t * GOAL_W;
         const bx = backL + t * (backR - backL);
         const dist = Math.hypot(bx - netRippleX, backT + 50 - netRippleY);
-        const ripple = netRippleMag * Math.max(0, 1 - dist / 160) * Math.sin(elapsed * 26);
+        const ripple = netRippleMag * Math.max(0, 1 - dist / 165) * Math.sin(elapsed * 26);
         ctx.beginPath();
         ctx.moveTo(fx, GOAL_T);
         ctx.quadraticCurveTo((fx + bx) * 0.5 + ripple, backT + 24, bx + ripple, backB);
@@ -463,7 +497,7 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
       for (let j = 0; j <= rows; j++) {
         const t = j / rows;
         const y = backT + t * (backB - backT);
-        const ripple = netRippleMag * Math.sin(elapsed * 22 + j) * 0.5;
+        const ripple = netRippleMag * Math.sin(elapsed * 22 + j) * 0.55;
         ctx.beginPath();
         ctx.moveTo(backL, y);
         ctx.quadraticCurveTo(ARENA_W / 2, y + ripple, backR, y);
@@ -473,7 +507,7 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
 
       // Side Support Stanchions
       ctx.strokeStyle = '#94A3B8';
-      ctx.lineWidth = 5;
+      ctx.lineWidth = 5.5;
       ctx.beginPath();
       ctx.moveTo(GOAL_L, GOAL_T);
       ctx.lineTo(backL, backT);
@@ -483,11 +517,11 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
       ctx.lineTo(backR, backB);
       ctx.stroke();
 
-      // Metallic Cylindrical Goalposts & Crossbar
+      // Thick Shaded Goalposts & Crossbar
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
-      ctx.strokeStyle = 'rgba(0,0,0,0.45)';
-      ctx.lineWidth = 15;
+      ctx.strokeStyle = 'rgba(0,0,0,0.48)';
+      ctx.lineWidth = 17;
       ctx.beginPath();
       ctx.moveTo(GOAL_L + 3, GOAL_B + 2);
       ctx.lineTo(GOAL_L + 3, GOAL_T + 3);
@@ -500,7 +534,7 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
       postGrad.addColorStop(0.5, '#E2E8F0');
       postGrad.addColorStop(1, '#FFFFFF');
       ctx.strokeStyle = postGrad;
-      ctx.lineWidth = 10.5;
+      ctx.lineWidth = 12;
       ctx.beginPath();
       ctx.moveTo(GOAL_L, GOAL_B);
       ctx.lineTo(GOAL_L, GOAL_T);
@@ -534,7 +568,7 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
       ctx.closePath();
       ctx.fillStyle = fill;
       ctx.fill();
-      ctx.lineWidth = 1.8;
+      ctx.lineWidth = 2;
       ctx.strokeStyle = stroke;
       ctx.stroke();
     };
@@ -550,156 +584,114 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
       ctx.translate(gx, gy);
       ctx.rotate(angle);
 
-      // Wrist strap
       ctx.fillStyle = keeperColor;
       ctx.strokeStyle = '#090F1E';
-      ctx.lineWidth = 1.8;
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.roundRect(-6, 4, 12, 7, 3);
+      ctx.roundRect(-6.5, 4, 13, 7.5, 3);
       ctx.fill();
       ctx.stroke();
 
-      // Padded latex palm
-      const palmGrad = ctx.createLinearGradient(-8, -11, 8, 6);
+      const palmGrad = ctx.createLinearGradient(-9, -12, 9, 6);
       palmGrad.addColorStop(0, '#FFFFFF');
       palmGrad.addColorStop(0.65, '#E2E8F0');
       palmGrad.addColorStop(1, '#94A3B8');
       ctx.fillStyle = palmGrad;
       ctx.beginPath();
-      ctx.roundRect(-8.5, -11, 17, 16, 6);
+      ctx.roundRect(-9, -12, 18, 17, 6);
       ctx.fill();
       ctx.stroke();
 
-      // Thumb contour
       ctx.fillStyle = '#F8FAFC';
       ctx.beginPath();
-      ctx.ellipse(flipThumb * 8.5, -2, 3.8, 5.5, flipThumb * 0.35, 0, Math.PI * 2);
+      ctx.ellipse(flipThumb * 9, -2, 4, 5.8, flipThumb * 0.35, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      // Accent grip ribs
       ctx.strokeStyle = keeperColor;
-      ctx.lineWidth = 2.2;
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.moveTo(-4, -6);
-      ctx.lineTo(4, -6);
-      ctx.moveTo(-4, -2);
-      ctx.lineTo(4, -2);
+      ctx.moveTo(-4.5, -6.5);
+      ctx.lineTo(4.5, -6.5);
+      ctx.moveTo(-4.5, -2.5);
+      ctx.lineTo(4.5, -2.5);
       ctx.stroke();
 
       ctx.restore();
     };
 
     const drawGoalkeeper = (keeperColor: string) => {
-      // Soft motion trail behind diving gloves
       for (const tr of keeperGloveTrail) {
         ctx.save();
         ctx.globalAlpha = tr.alpha * 0.38;
         ctx.fillStyle = keeperColor;
         ctx.beginPath();
-        ctx.arc(tr.x, tr.y, 10, 0, Math.PI * 2);
+        ctx.arc(tr.x, tr.y, 11, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
       }
 
-      // Ground turf shadow stays anchored on the pitch beneath airborne keeper
       ctx.save();
       const shadowScale = Math.max(0.62, 1 - keeperAirY / 110);
-      ctx.fillStyle = `rgba(0, 0, 0, ${0.38 * shadowScale})`;
-      const shadowStretch = (28 + Math.abs(keeperTilt) * 26) * shadowScale;
+      ctx.fillStyle = `rgba(0, 0, 0, ${0.4 * shadowScale})`;
+      const shadowStretch = (32 + Math.abs(keeperTilt) * 28) * shadowScale;
       ctx.beginPath();
-      ctx.ellipse(keeperX, keeperY + 24, shadowStretch, 8.5 * shadowScale, 0, 0, Math.PI * 2);
+      ctx.ellipse(keeperX, keeperY + 26, shadowStretch, 9.5 * shadowScale, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
 
       const isAiming = phase === 'AIMING';
       const shufflePhase = elapsed * 5.2;
-      const bounceY = isAiming ? Math.abs(Math.sin(shufflePhase * 1.4)) * 3.5 : 0;
-      const readyLean = isAiming ? Math.cos(shufflePhase) * 0.06 : 0;
+      const bounceY = isAiming
+        ? Math.abs(Math.sin(shufflePhase * 1.4)) * 4
+        : keeperMood === 'celebrate'
+          ? -Math.abs(Math.sin(elapsed * 12)) * 12
+          : 0;
+      const readyLean = isAiming ? Math.cos(shufflePhase) * 0.07 : 0;
 
       ctx.save();
       ctx.translate(keeperX, keeperY - keeperAirY + bounceY);
-      ctx.scale(1.18, 1.18);
+      const kScale = isPortrait ? 1.38 : 1.28;
+      ctx.scale(kScale, kScale);
       ctx.rotate(keeperTilt + readyLean);
 
       const isSideDive = keeperDiveDir !== 0 && keeperReach > 0.12;
       const dir = keeperDiveDir === 0 ? 1 : keeperDiveDir;
 
-      // 1) ARTICULATED LEGS (thighs/shorts, knees, socks, sculpted cleats)
       if (isSideDive) {
-        // Diving athletic stride: trailing push-off leg extended, lead leg tucked knee-up!
         const r = keeperReach;
-        const hipLeadX = dir * 6;
-        const hipTrailX = -dir * 7;
-
-        // Trailing push-off leg
         const trailKneeX = -dir * (10 + r * 14);
         const trailKneeY = 14 + r * 4;
         const trailFootX = -dir * (18 + r * 24);
         const trailFootY = 26 + r * 4;
-        drawKeeperLimb(hipTrailX, 0, trailKneeX, trailKneeY, 7.5, 5.5, '#0F172A');
-        drawKeeperLimb(trailKneeX, trailKneeY, trailFootX, trailFootY, 5.2, 3.8, keeperColor);
-        // Cleat
+        drawKeeperLimb(-dir * 7, 0, trailKneeX, trailKneeY, 7.8, 5.6, '#0F172A');
+        drawKeeperLimb(trailKneeX, trailKneeY, trailFootX, trailFootY, 5.4, 4, keeperColor);
         ctx.fillStyle = '#FFFFFF';
         ctx.strokeStyle = '#090F1E';
         ctx.lineWidth = 1.8;
         ctx.beginPath();
-        ctx.ellipse(trailFootX - dir * 3, trailFootY + 2, 7.5, 4.2, -dir * 0.3, 0, Math.PI * 2);
+        ctx.ellipse(trailFootX - dir * 3, trailFootY + 2, 7.8, 4.4, -dir * 0.3, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
 
-        // Lead tucked knee leg
         const leadKneeX = dir * (11 + r * 7);
         const leadKneeY = 10 - r * 5;
         const leadFootX = dir * (4 - r * 4);
         const leadFootY = 22 - r * 2;
-        drawKeeperLimb(hipLeadX, 0, leadKneeX, leadKneeY, 7.8, 5.8, '#0F172A');
-        drawKeeperLimb(leadKneeX, leadKneeY, leadFootX, leadFootY, 5.4, 3.9, keeperColor);
+        drawKeeperLimb(dir * 6, 0, leadKneeX, leadKneeY, 7.8, 5.8, '#0F172A');
+        drawKeeperLimb(leadKneeX, leadKneeY, leadFootX, leadFootY, 5.4, 4, keeperColor);
         ctx.fillStyle = '#FFFFFF';
         ctx.beginPath();
-        ctx.ellipse(leadFootX + dir * 3, leadFootY + 2, 7.5, 4.2, dir * 0.2, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      } else if (!isAiming && keeperDiveDir === 0 && !keeperHighShot) {
-        // Low center smother crouch: knees dropped athletically inward
-        drawKeeperLimb(-7, 2, -14, 13, 7.5, 5.5, '#0F172A');
-        drawKeeperLimb(-14, 13, -10, 23, 5.2, 3.8, keeperColor);
-        drawKeeperLimb(7, 2, 14, 13, 7.5, 5.5, '#0F172A');
-        drawKeeperLimb(14, 13, 10, 23, 5.2, 3.8, keeperColor);
-        for (const fx of [-11, 11]) {
-          ctx.fillStyle = '#FFFFFF';
-          ctx.strokeStyle = '#090F1E';
-          ctx.lineWidth = 1.8;
-          ctx.beginPath();
-          ctx.ellipse(fx, 24, 7, 4, 0, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-        }
-      } else if (!isAiming && keeperDiveDir === 0 && keeperHighShot) {
-        // Acrobatic center leap: one knee driven high, one leg pushing down
-        drawKeeperLimb(-7, 2, -10, 15, 7.5, 5.5, '#0F172A');
-        drawKeeperLimb(-10, 15, -12, 27, 5.2, 3.8, keeperColor);
-        drawKeeperLimb(7, 0, 15, 7, 7.8, 5.6, '#0F172A');
-        drawKeeperLimb(15, 7, 8, 19, 5.2, 3.8, keeperColor);
-        ctx.fillStyle = '#FFFFFF';
-        ctx.strokeStyle = '#090F1E';
-        ctx.lineWidth = 1.8;
-        ctx.beginPath();
-        ctx.ellipse(-12, 28, 7, 4, 0.1, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.ellipse(8, 20, 7, 4, -0.2, 0, Math.PI * 2);
+        ctx.ellipse(leadFootX + dir * 3, leadFootY + 2, 7.8, 4.4, dir * 0.2, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
       } else {
-        // Ready Crouch Stance: balanced shoulder-width bent knees, poised on balls of feet
         const stepL = Math.max(0, Math.sin(shufflePhase * 1.4)) * 2.5;
         const stepR = Math.max(0, -Math.sin(shufflePhase * 1.4)) * 2.5;
-        drawKeeperLimb(-7, 1, -13, 12 - stepL * 0.4, 7.5, 5.5, '#0F172A');
-        drawKeeperLimb(-13, 12 - stepL * 0.4, -11, 23 - stepL, 5.2, 3.8, keeperColor);
-        drawKeeperLimb(7, 1, 13, 12 - stepR * 0.4, 7.5, 5.5, '#0F172A');
-        drawKeeperLimb(13, 12 - stepR * 0.4, 11, 23 - stepR, 5.2, 3.8, keeperColor);
+        drawKeeperLimb(-7, 1, -13, 12 - stepL * 0.4, 7.6, 5.6, '#0F172A');
+        drawKeeperLimb(-13, 12 - stepL * 0.4, -11, 23 - stepL, 5.4, 4, keeperColor);
+        drawKeeperLimb(7, 1, 13, 12 - stepR * 0.4, 7.6, 5.6, '#0F172A');
+        drawKeeperLimb(13, 12 - stepR * 0.4, 11, 23 - stepR, 5.4, 4, keeperColor);
 
         for (const foot of [
           { x: -12, y: 24 - stepL, a: -0.1 },
@@ -709,13 +701,13 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
           ctx.strokeStyle = '#090F1E';
           ctx.lineWidth = 1.8;
           ctx.beginPath();
-          ctx.ellipse(foot.x, foot.y, 7.2, 4, foot.a, 0, Math.PI * 2);
+          ctx.ellipse(foot.x, foot.y, 7.4, 4.2, foot.a, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
         }
       }
 
-      // 2) ATHLETIC SHORTS WAISTBAND
+      // Shorts Waistband
       ctx.fillStyle = '#0F172A';
       ctx.strokeStyle = '#090F1E';
       ctx.lineWidth = 2;
@@ -724,14 +716,14 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
       ctx.fill();
       ctx.stroke();
 
-      // 3) TAPERED PRO KEEPER JERSEY TORSO
+      // Tapered Keeper Jersey Torso
       const jGrad = ctx.createLinearGradient(-16, -34, 16, 2);
       jGrad.addColorStop(0, '#FEF08A');
       jGrad.addColorStop(0.45, '#FACC15');
       jGrad.addColorStop(1, '#EA580C');
       ctx.fillStyle = jGrad;
       ctx.strokeStyle = '#090F1E';
-      ctx.lineWidth = 2.2;
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
       ctx.moveTo(-17, -30);
       ctx.quadraticCurveTo(0, -35, 17, -30);
@@ -741,7 +733,6 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
       ctx.fill();
       ctx.stroke();
 
-      // Jersey defender chevron & crest
       ctx.fillStyle = keeperColor;
       ctx.beginPath();
       ctx.moveTo(-15, -20);
@@ -753,44 +744,61 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
       ctx.closePath();
       ctx.fill();
 
-      // Jersey collar
-      ctx.fillStyle = '#0F172A';
-      ctx.beginPath();
-      ctx.arc(0, -31, 6, 0, Math.PI);
-      ctx.fill();
-
-      // 4) HEAD, HAIR & FOCUSED EYES
+      // Head, Hair & Expressive Face
       ctx.fillStyle = '#FDBA74';
       ctx.strokeStyle = '#090F1E';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.arc(0, -42, 11, 0, Math.PI * 2);
+      ctx.arc(0, -42, 11.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      // Sculpted hair & brow
       ctx.fillStyle = '#1E293B';
       ctx.beginPath();
-      ctx.arc(0, -45, 11.2, Math.PI * 0.96, Math.PI * 2.04);
-      ctx.quadraticCurveTo(0, -48, -11, -44);
+      ctx.arc(0, -45.5, 11.6, Math.PI * 0.96, Math.PI * 2.04);
+      ctx.quadraticCurveTo(0, -48.5, -11.4, -44.5);
       ctx.fill();
+
+      // Expressive Brows & Mouth
+      ctx.strokeStyle = '#090F1E';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      if (keeperMood === 'dive' || keeperMood === 'ready') {
+        ctx.moveTo(-6, -44);
+        ctx.lineTo(-2, -43);
+        ctx.moveTo(6, -44);
+        ctx.lineTo(2, -43);
+      }
+      ctx.stroke();
 
       ctx.fillStyle = '#090F1E';
       ctx.beginPath();
-      ctx.arc(-4, -41, 1.5, 0, Math.PI * 2);
-      ctx.arc(4, -41, 1.5, 0, Math.PI * 2);
+      ctx.arc(-4, -41, 1.6, 0, Math.PI * 2);
+      ctx.arc(4, -41, 1.6, 0, Math.PI * 2);
       ctx.fill();
 
-      // 5) ARTICULATED ARMS & PADDED GLOVES
+      ctx.strokeStyle = '#090F1E';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      if (keeperMood === 'celebrate') {
+        ctx.arc(0, -37, 3.2, 0, Math.PI);
+      } else if (keeperMood === 'slump') {
+        ctx.arc(0, -34, 3, Math.PI, Math.PI * 2);
+      } else if (keeperMood === 'dive') {
+        ctx.ellipse(0, -36.5, 2.2, 2.5, 0, 0, Math.PI * 2);
+      } else {
+        ctx.moveTo(-2.5, -36.5);
+        ctx.lineTo(2.5, -36.5);
+      }
+      ctx.stroke();
+
       const sleeveGrad = '#FACC15';
       if (isSideDive) {
         const r = keeperReach;
-        // Lead arm stretches cleanly along the dive vector; trailing arm tucks/follows naturally
         const leadElbowX = dir * (22 + r * 10);
         const leadElbowY = -36 - r * 14;
         const leadHandX = dir * (26 + r * 26);
         const leadHandY = -44 - r * 24;
-
         const trailElbowX = -dir * (16 - r * 4);
         const trailElbowY = -18 - r * 6;
         const trailHandX = dir * (4 + r * 14);
@@ -798,14 +806,16 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
 
         drawKeeperLimb(dir * 14, -28, leadElbowX, leadElbowY, 5.5, 4.5, sleeveGrad);
         drawKeeperLimb(leadElbowX, leadElbowY, leadHandX, leadHandY, 4.5, 3.6, '#F59E0B');
-
         drawKeeperLimb(-dir * 14, -27, trailElbowX, trailElbowY, 5.5, 4.5, sleeveGrad);
         drawKeeperLimb(trailElbowX, trailElbowY, trailHandX, trailHandY, 4.5, 3.6, '#F59E0B');
-
         drawKeeperGlove(trailHandX, trailHandY, dir * 0.4, keeperColor, -dir);
         drawKeeperGlove(leadHandX, leadHandY, dir * 0.55, keeperColor, dir);
+      } else if (keeperMood === 'celebrate') {
+        drawKeeperLimb(-15, -28, -22, -46, 5.5, 4.4, sleeveGrad);
+        drawKeeperLimb(15, -28, 22, -46, 5.5, 4.4, sleeveGrad);
+        drawKeeperGlove(-22, -46, -0.35, keeperColor, 1);
+        drawKeeperGlove(22, -46, 0.35, keeperColor, -1);
       } else if (!isAiming && keeperDiveDir === 0 && keeperHighShot) {
-        // High center fingertip parry: both arms shooting upward with elbows bent slightly
         const r = keeperReach;
         drawKeeperLimb(-15, -28, -21, -40 - r * 8, 5.5, 4.4, sleeveGrad);
         drawKeeperLimb(-21, -40 - r * 8, -11, -54 - r * 18, 4.4, 3.5, '#F59E0B');
@@ -813,22 +823,12 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
         drawKeeperLimb(21, -40 - r * 8, 11, -54 - r * 18, 4.4, 3.5, '#F59E0B');
         drawKeeperGlove(-11, -54 - r * 18, -0.18, keeperColor, 1);
         drawKeeperGlove(11, -54 - r * 18, 0.18, keeperColor, -1);
-      } else if (!isAiming && keeperDiveDir === 0 && !keeperHighShot) {
-        // Low center smother block: gloves sweeping together down in front of thighs
-        drawKeeperLimb(-15, -26, -20, -13, 5.5, 4.4, sleeveGrad);
-        drawKeeperLimb(-20, -13, -9, 2, 4.4, 3.5, '#F59E0B');
-        drawKeeperLimb(15, -26, 20, -13, 5.5, 4.4, sleeveGrad);
-        drawKeeperLimb(20, -13, 9, 2, 4.4, 3.5, '#F59E0B');
-        drawKeeperGlove(-9, 2, Math.PI + 0.2, keeperColor, -1);
-        drawKeeperGlove(9, 2, Math.PI - 0.2, keeperColor, 1);
       } else {
-        // Ready Crouch Stance: elbows out slightly, gloves poised forward in front of torso!
         const glovePulse = Math.sin(shufflePhase * 1.4) * 2.5;
         drawKeeperLimb(-15, -27, -23, -15, 5.4, 4.4, sleeveGrad);
         drawKeeperLimb(-23, -15, -16, -8 + glovePulse, 4.4, 3.6, '#F59E0B');
         drawKeeperLimb(15, -27, 23, -15, 5.4, 4.4, sleeveGrad);
         drawKeeperLimb(23, -15, 16, -8 - glovePulse, 4.4, 3.6, '#F59E0B');
-
         drawKeeperGlove(-16, -8 + glovePulse, 0.28, keeperColor, 1);
         drawKeeperGlove(16, -8 - glovePulse, -0.28, keeperColor, -1);
       }
@@ -836,32 +836,104 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
       ctx.restore();
     };
 
-    const drawSoccerBall = (x: number, y: number, r: number, spin: number, shadowY: number) => {
-      ctx.fillStyle = 'rgba(0,0,0,0.34)';
+    const drawActiveStriker = (kickerColor: string) => {
+      const windup = isCharging ? power * 0.75 : 0;
+      const followThrough = kickerKickSwing > 0 ? Math.sin(kickerKickSwing * Math.PI) * 0.95 : 0;
+      const legSwing = followThrough - windup;
+
+      ctx.save();
+      ctx.translate(PENALTY_X - 58, PENALTY_Y + 6);
+      ctx.scale(isPortrait ? 1.24 : 1.14, isPortrait ? 1.24 : 1.14);
+
+      ctx.fillStyle = 'rgba(0,0,0,0.36)';
       ctx.beginPath();
-      ctx.ellipse(x + 2, shadowY + 4, r * 0.95, r * 0.42, 0, 0, Math.PI * 2);
+      ctx.ellipse(2, 22, 24, 8, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Plant leg
+      drawKeeperLimb(-6, -2, -10, 18, 6.2, 4.4, '#0F172A');
+      ctx.fillStyle = '#FFFFFF';
+      ctx.strokeStyle = '#090F1E';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(-9, 20, 7, 3.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Kicking leg rotating back on charge & forward on kick
+      const kickFootX = 6 + Math.sin(legSwing) * 22;
+      const kickFootY = 18 - Math.abs(Math.sin(legSwing)) * 8;
+      drawKeeperLimb(6, -2, kickFootX, kickFootY, 6.2, 4.4, kickerColor);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.ellipse(kickFootX + 3, kickFootY + 1, 7.5, 4, -legSwing * 0.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Striker Torso
+      const tGrad = ctx.createLinearGradient(-13, -30, 13, 0);
+      tGrad.addColorStop(0, '#FFFFFF');
+      tGrad.addColorStop(0.28, kickerColor);
+      tGrad.addColorStop(1, '#0F172A');
+      ctx.fillStyle = tGrad;
+      ctx.strokeStyle = '#090F1E';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(-14, -26);
+      ctx.quadraticCurveTo(0, -31, 14, -26);
+      ctx.lineTo(11, -1);
+      ctx.lineTo(-11, -1);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Arms balanced for shot
+      drawKeeperLimb(-13, -24, -22, -12 - windup * 6, 4.5, 3.4, kickerColor);
+      drawKeeperLimb(13, -24, 21, -10 + followThrough * 6, 4.5, 3.4, kickerColor);
+
+      // Head
+      ctx.fillStyle = '#FDBA74';
+      ctx.strokeStyle = '#090F1E';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, -38, 9.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#0F172A';
+      ctx.beginPath();
+      ctx.arc(0, -40.5, 9.6, Math.PI * 0.95, Math.PI * 2.05);
+      ctx.fill();
+
+      ctx.restore();
+    };
+
+    const drawSoccerBall = (x: number, y: number, r: number, spin: number, shadowY: number) => {
+      ctx.fillStyle = 'rgba(0,0,0,0.36)';
+      ctx.beginPath();
+      ctx.ellipse(x + 2, shadowY + 5, r * 0.96, r * 0.44, 0, 0, Math.PI * 2);
       ctx.fill();
 
       for (let i = 1; i < ballTrail.length; i++) {
         const pt = ballTrail[i];
         ctx.save();
-        ctx.globalAlpha = (i / ballTrail.length) * 0.42;
+        ctx.globalAlpha = (i / ballTrail.length) * 0.45;
         ctx.fillStyle = '#38BDF8';
         ctx.beginPath();
-        ctx.arc(pt.x, pt.y, pt.r * 0.72, 0, Math.PI * 2);
+        ctx.arc(pt.x, pt.y, pt.r * 0.78, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
       }
 
       const bGrad = ctx.createRadialGradient(x - r * 0.35, y - r * 0.35, 2, x, y, r);
       bGrad.addColorStop(0, '#FFFFFF');
-      bGrad.addColorStop(0.7, '#E2E8F0');
+      bGrad.addColorStop(0.68, '#E2E8F0');
       bGrad.addColorStop(1, '#64748B');
       ctx.fillStyle = bGrad;
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fill();
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.4;
       ctx.strokeStyle = '#0F172A';
       ctx.stroke();
 
@@ -902,6 +974,7 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
       netRippleMag *= Math.pow(0.05, dt);
       goalFlash = Math.max(0, goalFlash - dt * 1.4);
       postShake = Math.max(0, postShake - dt * 2.4);
+      kickerKickSwing = Math.max(0, kickerKickSwing - dt * 2.5);
 
       const kickerIdx = turnQueue[turnIndex] ?? 0;
       const keeperIdx = (kickerIdx + 1) % totalParticipants;
@@ -919,59 +992,63 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
         if (countdownTimer <= 0) {
           setCountdownText('KICKOFF!');
           soundEngine.playCountdownTick(true);
-          window.setTimeout(() => setCountdownText(''), 550);
+          if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
+          countdownClearTimer = window.setTimeout(() => setCountdownText(''), 550);
         }
       } else if (!finished) {
         phaseTimer += dt;
 
         if (phase === 'AIMING') {
-          aimPhase += dt * 2.55;
-          aimTargetX = ARENA_W / 2 + Math.sin(aimPhase) * (GOAL_W * 0.48);
-          aimTargetY = GOAL_T + GOAL_H * 0.46 - Math.cos(aimPhase * 2) * 44;
+          const ctrl = getPlayerControl(kicker.id);
+          if (!kicker.isAi && Math.abs(ctrl.steer) > 0.1) {
+            aimPhase += ctrl.steer * dt * 2.8;
+          } else {
+            aimPhase += dt * 2.55;
+          }
+          aimTargetX = ARENA_W / 2 + Math.sin(aimPhase) * (GOAL_W * 0.47);
+          aimTargetY = GOAL_T + GOAL_H * 0.46 - Math.cos(aimPhase * 2) * (GOAL_H * 0.24);
 
-          keeperX = ARENA_W / 2 + Math.sin(elapsed * 4.2) * 26;
+          keeperX = ARENA_W / 2 + Math.sin(elapsed * 4.2) * 28;
           if (!keeperCtrl.isAi) {
             const defCtrl = getPlayerControl(keeperCtrl.id);
-            if (defCtrl.steer < -0.25) manualDiveHint = -1;
-            else if (defCtrl.steer > 0.25) manualDiveHint = 1;
+            if (defCtrl.steer < -0.22) manualDiveHint = -1;
+            else if (defCtrl.steer > 0.22) manualDiveHint = 1;
           }
 
           if (kicker.isAi) {
-            if (phaseTimer > 0.72) {
+            if (phaseTimer > 0.7) {
               isCharging = true;
-              power = Math.min(0.86, power + dt * 1.45);
-              if (power >= 0.74) {
+              power = Math.min(0.85, power + dt * 1.45);
+              if (power >= 0.72) {
                 launchShot(kicker, keeperCtrl);
               }
             }
           } else {
-            const ctrl = getPlayerControl(kicker.id);
             if (ctrl.hold) {
               isCharging = true;
               power = Math.min(1, power + dt * 1.48);
             } else if (isCharging) {
               launchShot(kicker, keeperCtrl);
-            } else if (phaseTimer > 5.5) {
-              power = 0.62;
+            } else if (phaseTimer > 5.8) {
+              power = 0.65;
               launchShot(kicker, keeperCtrl);
             }
           }
         } else if (phase === 'FLIGHT') {
           ballProgress = Math.min(1, ballProgress + dt * 2.15);
           const t = ballProgress;
-          const arcLift = Math.sin(t * Math.PI) * 38;
+          const arcLift = Math.sin(t * Math.PI) * 42;
           const curveOffset = Math.sin(t * Math.PI) * ballCurve;
           ballX = ballStartX + (ballTargetX - ballStartX) * t + curveOffset;
           ballY = ballStartY + (ballTargetY - ballStartY) * t - arcLift;
-          ballSpin += dt * 20;
-          const curR = 23 - t * 9;
+          ballSpin += dt * 22;
+          const curR = 30 - t * 10;
           ballTrail.push({ x: ballX, y: ballY, r: curR });
-          if (ballTrail.length > 12) ballTrail.shift();
+          if (ballTrail.length > 13) ballTrail.shift();
 
-          // Articulated Keeper Full Athletic Dive / Parry
           if (!keeperDiveDustSpawned) {
             keeperDiveDustSpawned = true;
-            spawnBurst(keeperX, keeperY + 18, '#86EFAC', 10);
+            spawnBurst(keeperX, keeperY + 18, '#86EFAC', 12);
           }
           keeperX += (keeperTargetX - keeperX) * Math.min(1, dt * 9.6);
           const diveEase = Math.min(1, t * 1.4);
@@ -987,25 +1064,24 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
 
           if (keeperDiveDir !== 0) {
             keeperGloveTrail.push({
-              x: keeperX + Math.sin(keeperTilt) * 56,
-              y: keeperY - keeperAirY - Math.cos(keeperTilt) * 56,
+              x: keeperX + Math.sin(keeperTilt) * 60,
+              y: keeperY - keeperAirY - Math.cos(keeperTilt) * 60,
               alpha: 1,
             });
             if (keeperGloveTrail.length > 8) keeperGloveTrail.shift();
           }
 
           if (ballProgress >= 1) {
-            // 1) Check Post & Crossbar Ricochets!
             const hitLeftPost =
-              Math.abs(ballTargetX - GOAL_L) < 16 &&
+              Math.abs(ballTargetX - GOAL_L) < 18 &&
               ballTargetY >= GOAL_T - 12 &&
               ballTargetY <= GOAL_B + 8;
             const hitRightPost =
-              Math.abs(ballTargetX - GOAL_R) < 16 &&
+              Math.abs(ballTargetX - GOAL_R) < 18 &&
               ballTargetY >= GOAL_T - 12 &&
               ballTargetY <= GOAL_B + 8;
             const hitCrossbar =
-              Math.abs(ballTargetY - GOAL_T) < 15 &&
+              Math.abs(ballTargetY - GOAL_T) < 16 &&
               ballTargetX >= GOAL_L - 12 &&
               ballTargetX <= GOAL_R + 12;
             const wideMiss =
@@ -1015,6 +1091,7 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
               phase = 'RICOCHET';
               phaseTimer = 0;
               postShake = 1;
+              keeperMood = 'celebrate';
               kicker.kicks.push('post');
               outcomeBanner = hitCrossbar ? 'CROSSBAR CLANG!' : 'OFF THE POST!';
               outcomeColor = '#FACC15';
@@ -1026,18 +1103,18 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
             } else if (wideMiss) {
               phase = 'OUTCOME';
               phaseTimer = 0;
+              keeperMood = 'celebrate';
               kicker.kicks.push('post');
               outcomeBanner = 'WIDE MISS!';
               outcomeColor = '#F87171';
               soundEngine.playKeeperSave();
               syncHud();
             } else {
-              // 2) Check Goalkeeper Save vs Goal (matched to glove reach & dive height)!
-              const gloveZoneX = keeperX + keeperDiveDir * 44;
-              const gloveZoneY = keeperY - keeperAirY - (keeperDiveDir === 0 && keeperHighShot ? 58 : 34);
+              const gloveZoneX = keeperX + keeperDiveDir * 48;
+              const gloveZoneY = keeperY - keeperAirY - (keeperDiveDir === 0 && keeperHighShot ? 62 : 36);
               const caughtByKeeper =
-                Math.abs(ballTargetX - gloveZoneX) < 66 &&
-                Math.abs(ballTargetY - gloveZoneY) < 76 &&
+                Math.abs(ballTargetX - gloveZoneX) < 70 &&
+                Math.abs(ballTargetY - gloveZoneY) < 78 &&
                 ballTargetY > GOAL_T + 10;
 
               phase = 'OUTCOME';
@@ -1045,20 +1122,22 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
 
               if (caughtByKeeper) {
                 kicker.kicks.push('saved');
+                keeperMood = 'celebrate';
                 outcomeBanner = 'SAVED BY KEEPER!';
                 outcomeColor = '#38BDF8';
-                spawnBurst(ballX, ballY, '#38BDF8', 24);
+                spawnBurst(ballX, ballY, '#38BDF8', 26);
                 soundEngine.playKeeperSave();
               } else {
                 kicker.goals += 1;
                 kicker.kicks.push('goal');
+                keeperMood = 'slump';
                 netRippleX = ballTargetX;
                 netRippleY = ballTargetY;
-                netRippleMag = 28;
+                netRippleMag = 30;
                 goalFlash = 1;
                 outcomeBanner = `${kicker.isAi ? 'AI' : `P${kicker.id}`} GOAL!`;
                 outcomeColor = kicker.color;
-                spawnBurst(ballX, ballY, kicker.color, 38);
+                spawnBurst(ballX, ballY, kicker.color, 40);
                 soundEngine.playGoalHorn();
               }
               syncHud();
@@ -1078,7 +1157,6 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
             phaseTimer = 1.05;
           }
         } else if (phase === 'OUTCOME') {
-          // Keeper slides smoothly back toward turf after the dive
           keeperAirY = Math.max(0, keeperAirY - dt * 65);
           for (const tr of keeperGloveTrail) tr.alpha = Math.max(0, tr.alpha - dt * 3);
           if (phaseTimer > 1.25) {
@@ -1094,21 +1172,21 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
               let winningHumanIds = winners.filter((w) => !w.isAi).map((w) => w.id);
               let isTeamWinner = (s: StrikerState) => s.goals === topGoals;
 
-              if (selectedMode === '2v2') {
+              if (isTeamMode) {
                 const teamAGoals = strikers
-                  .filter((s) => s.id === 1 || s.id === 3)
+                  .filter((s) => s.team === 'A')
                   .reduce((sum, s) => sum + s.goals, 0);
                 const teamBGoals = strikers
-                  .filter((s) => s.id === 2 || s.id === 4)
+                  .filter((s) => s.team === 'B')
                   .reduce((sum, s) => sum + s.goals, 0);
                 if (teamAGoals > teamBGoals) {
                   headline = `Team A (P1+P3) Wins ${teamAGoals}-${teamBGoals}!`;
                   winningHumanIds = [1, 3];
-                  isTeamWinner = (s) => s.id === 1 || s.id === 3;
+                  isTeamWinner = (s) => s.team === 'A';
                 } else if (teamBGoals > teamAGoals) {
                   headline = `Team B (P2+P4) Wins ${teamBGoals}-${teamAGoals}!`;
                   winningHumanIds = [2, 4];
-                  isTeamWinner = (s) => s.id === 2 || s.id === 4;
+                  isTeamWinner = (s) => s.team === 'B';
                 } else {
                   headline = `2v2 Shootout Draw (${teamAGoals}-${teamBGoals})!`;
                   winningHumanIds = [1, 2, 3, 4];
@@ -1122,7 +1200,7 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
                 winningHumanIds,
                 entries: strikers.map((s) => ({
                   slotId: s.id,
-                  name: s.name,
+                  name: isTeamMode ? `${s.name} (Team ${s.team})` : s.name,
                   isAi: s.isAi,
                   colorHex: s.color,
                   scoreLabel: `${s.goals}/${kicksPerPlayer} GOALS`,
@@ -1153,18 +1231,17 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
       drawStadium(stage);
       drawGoalAndNet();
 
-      // Aiming Reticle & Curve Preview during AIMING
       if (countdownTimer <= 0 && phase === 'AIMING' && !kicker.isAi) {
-        const inSweetSpot = power >= 0.48 && power <= 0.85;
+        const inSweetSpot = power >= 0.46 && power <= 0.86;
         ctx.save();
         ctx.strokeStyle = isCharging ? (inSweetSpot ? '#4ADE80' : '#FACC15') : kicker.color;
-        ctx.lineWidth = 3.5;
-        ctx.setLineDash([8, 7]);
+        ctx.lineWidth = 4;
+        ctx.setLineDash([9, 7]);
         ctx.beginPath();
         ctx.moveTo(PENALTY_X, PENALTY_Y);
         ctx.quadraticCurveTo(
-          (PENALTY_X + aimTargetX) * 0.5 + (aimTargetX - ARENA_W / 2) * 0.22,
-          (PENALTY_Y + aimTargetY) * 0.5 - 24,
+          (PENALTY_X + aimTargetX) * 0.5 + (aimTargetX - ARENA_W / 2) * 0.24,
+          (PENALTY_Y + aimTargetY) * 0.5 - 26,
           aimTargetX,
           aimTargetY
         );
@@ -1172,48 +1249,54 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
         ctx.setLineDash([]);
 
         ctx.strokeStyle = isCharging ? (inSweetSpot ? '#4ADE80' : '#FACC15') : kicker.color;
-        ctx.lineWidth = 3.5;
+        ctx.lineWidth = 4;
         ctx.beginPath();
-        ctx.arc(aimTargetX, aimTargetY, 17 + (1 - power) * 7, 0, Math.PI * 2);
+        ctx.arc(aimTargetX, aimTargetY, 20 + (1 - power) * 8, 0, Math.PI * 2);
         ctx.stroke();
 
+        // Radial Curved Power Arc around the Ball (no boxy bars!)
         if (isCharging) {
-          ctx.fillStyle = 'rgba(9,5,20,0.85)';
-          ctx.fillRect(PENALTY_X + 38, PENALTY_Y - 66, 18, 82);
-          // Sweet Spot Marker Band
-          ctx.fillStyle = 'rgba(74, 222, 128, 0.26)';
-          ctx.fillRect(PENALTY_X + 38, PENALTY_Y - 54, 18, 28);
+          const arcR = 52;
+          ctx.lineCap = 'round';
+          ctx.strokeStyle = 'rgba(9, 5, 20, 0.78)';
+          ctx.lineWidth = 14;
+          ctx.beginPath();
+          ctx.arc(PENALTY_X, PENALTY_Y, arcR, Math.PI * 0.85, Math.PI * 2.15);
+          ctx.stroke();
 
-          const pGrad = ctx.createLinearGradient(0, PENALTY_Y + 14, 0, PENALTY_Y - 64);
-          pGrad.addColorStop(0, '#22C55E');
-          pGrad.addColorStop(0.68, '#FACC15');
-          pGrad.addColorStop(1, '#EF4444');
-          ctx.fillStyle = pGrad;
-          ctx.fillRect(PENALTY_X + 40, PENALTY_Y + 14 - power * 76, 14, power * 76);
+          // Sweet-spot green zone along radial arc
+          ctx.strokeStyle = 'rgba(74, 222, 128, 0.38)';
+          ctx.lineWidth = 10;
+          ctx.beginPath();
+          ctx.arc(PENALTY_X, PENALTY_Y, arcR, Math.PI * 0.85 + Math.PI * 1.3 * 0.46, Math.PI * 0.85 + Math.PI * 1.3 * 0.86);
+          ctx.stroke();
 
-          ctx.strokeStyle = '#FFFFFF';
-          ctx.lineWidth = 1.5;
-          ctx.strokeRect(PENALTY_X + 38, PENALTY_Y - 66, 18, 82);
+          ctx.strokeStyle = inSweetSpot ? '#4ADE80' : power > 0.86 ? '#EF4444' : '#FACC15';
+          ctx.lineWidth = 9;
+          ctx.beginPath();
+          ctx.arc(PENALTY_X, PENALTY_Y, arcR, Math.PI * 0.85, Math.PI * 0.85 + Math.PI * 1.3 * power);
+          ctx.stroke();
         }
         ctx.restore();
       }
 
       if (countdownTimer <= 0 && phase === 'AIMING' && !keeperCtrl.isAi && manualDiveHint !== 0) {
         ctx.save();
-        ctx.font = '800 13px "Outfit", sans-serif';
+        ctx.font = '900 14px "Outfit", sans-serif';
         ctx.textAlign = 'center';
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 3.5;
+        const msg = `KEEPER SET: ${manualDiveHint < 0 ? '← LEFT' : 'RIGHT →'}`;
+        ctx.strokeText(msg, ARENA_W / 2, GOAL_T - 18);
         ctx.fillStyle = keeperCtrl.color;
-        ctx.fillText(
-          `KEEPER SET: ${manualDiveHint < 0 ? '← LEFT' : 'RIGHT →'}`,
-          ARENA_W / 2,
-          GOAL_T - 14
-        );
+        ctx.fillText(msg, ARENA_W / 2, GOAL_T - 18);
         ctx.restore();
       }
 
       drawGoalkeeper(keeperCtrl.color);
+      drawActiveStriker(kicker.color);
 
-      const curRadius = phase === 'FLIGHT' ? 27 - ballProgress * 10 : phase === 'OUTCOME' ? 17 : 27;
+      const curRadius = phase === 'FLIGHT' ? 30 - ballProgress * 10 : phase === 'OUTCOME' ? 20 : 30;
       const shadowY =
         phase === 'FLIGHT'
           ? PENALTY_Y + (GOAL_B - 10 - PENALTY_Y) * ballProgress
@@ -1241,9 +1324,9 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
         ctx.textBaseline = 'middle';
         ctx.strokeStyle = '#090514';
         ctx.lineWidth = 8;
-        ctx.strokeText(outcomeBanner, ARENA_W / 2, 96);
+        ctx.strokeText(outcomeBanner, ARENA_W / 2, isPortrait ? 110 : 88);
         ctx.fillStyle = outcomeColor;
-        ctx.fillText(outcomeBanner, ARENA_W / 2, 96);
+        ctx.fillText(outcomeBanner, ARENA_W / 2, isPortrait ? 110 : 88);
         ctx.restore();
       }
 
@@ -1252,8 +1335,11 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
     };
 
     rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
-  }, [matchSeed, onMatchComplete, playerCount, selectedMode]);
+    return () => {
+      cancelAnimationFrame(rafId);
+      if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
+    };
+  }, [ARENA_H, ARENA_W, GOAL_B, GOAL_H, GOAL_L, GOAL_R, GOAL_T, GOAL_W, PENALTY_X, PENALTY_Y, isPortrait, matchSeed, onMatchComplete, playerCount, selectedMode]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1339,7 +1425,7 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
         </div>
         <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5">
           <Hand className="h-3 w-3" aria-hidden="true" />
-          {isKicker ? (pressed ? 'Shoot!' : 'Kick') : isKeeper ? 'Dive' : 'Wait'}
+          {isKicker ? (pressed ? 'Shoot!' : `Kick · ${hud.goals}G`) : isKeeper ? `Dive · ${hud.goals}G` : `${hud.goals} G`}
         </span>
       </button>
     );
@@ -1396,10 +1482,7 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
       />
 
       <div className="relative flex flex-1 w-full h-full overflow-hidden">
-        <canvas
-          ref={canvasRef}
-          className="block h-full w-full"
-        />
+        <canvas ref={canvasRef} className="block h-full w-full" />
 
         {countdownText && (
           <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">
@@ -1411,6 +1494,11 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
 
         {playerCount === 1 ? (
           renderRoundCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : playerCount === 2 ? (
+          <>
+            {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
+            {renderRoundCorner(2, 'absolute top-2.5 right-2.5')}
+          </>
         ) : (
           <>
             {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}

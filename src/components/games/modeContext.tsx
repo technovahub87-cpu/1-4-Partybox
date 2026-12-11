@@ -14,6 +14,8 @@ export interface GameModeContextValue {
   selectedMode: GameModeId;
   partyRun: PartyRunState;
   onRestartPartyRun: () => void;
+  winStreaks: Record<1 | 2 | 3 | 4, number>;
+  lastWinCallout: string | null;
 }
 
 const DEFAULT_CONTEXT: GameModeContextValue = {
@@ -27,6 +29,8 @@ const DEFAULT_CONTEXT: GameModeContextValue = {
     completedRounds: 0,
   },
   onRestartPartyRun: () => {},
+  winStreaks: { 1: 0, 2: 0, 3: 0, 4: 0 },
+  lastWinCallout: null,
 };
 
 const GameModeContext = createContext<GameModeContextValue>(DEFAULT_CONTEXT);

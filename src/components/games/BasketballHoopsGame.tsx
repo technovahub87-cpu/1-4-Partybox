@@ -13,11 +13,12 @@ interface HooperPlayer {
   id: 1 | 2 | 3 | 4;
   name: string;
   isAi: boolean;
+  team: 'A' | 'B';
   color: string;
   baseX: number;
   baseY: number;
-  aimOffset: number; // -1..1 adjustment around natural arc to hoop
-  power: number; // 0..1
+  aimOffset: number;
+  power: number;
   charging: boolean;
   cooldown: number;
   shotsTaken: number;
@@ -30,6 +31,7 @@ interface Basketball {
   ownerId: 1 | 2 | 3 | 4;
   color: string;
   isMoneyball: boolean;
+  isFire: boolean;
   x: number;
   y: number;
   vx: number;
@@ -38,7 +40,6 @@ interface Basketball {
   bouncedRim: boolean;
   bouncedBoard: boolean;
   scored: boolean;
-  passedTop: boolean;
   trail: Array<{ x: number; y: number }>;
 }
 
@@ -52,13 +53,9 @@ interface CourtParticle {
   size: number;
 }
 
-const ARENA_W = 1040;
-const ARENA_H = 600;
 const MATCH_DURATION = 50;
 const GRAVITY = 880;
-const HOOP_BASE_X = ARENA_W / 2;
-const HOOP_BASE_Y = 186;
-const RIM_HALF_W = 38;
+const RIM_HALF_W = 42;
 
 export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
   playerCount,
@@ -69,6 +66,14 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
   onMatchComplete,
 }) => {
   const { selectedMode } = useGameModeContext();
+  const [isPortrait] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerHeight > window.innerWidth * 1.05 : false
+  );
+  const ARENA_W = isPortrait ? 640 : 1020;
+  const ARENA_H = isPortrait ? 860 : 580;
+  const HOOP_BASE_X = ARENA_W / 2;
+  const HOOP_BASE_Y = isPortrait ? 265 : 186;
+
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [matchSeed, setMatchSeed] = useState(0);
   const [countdownText, setCountdownText] = useState<string>('3');
@@ -110,6 +115,8 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
     setResult(null);
     setCountdownText('3');
     setTimeLeft(MATCH_DURATION);
+    padHoldRef.current = {};
+    padSteerRef.current = {};
     setMatchSeed((s) => s + 1);
   }, []);
 
@@ -120,21 +127,21 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
     if (!ctx) return;
 
     const total = playerCount === 1 ? 2 : playerCount;
+    const isTeamMode = selectedMode === '2v2' && total === 4;
+
     const players: HooperPlayer[] = PLAYER_SLOTS.slice(0, total).map((slot, idx) => {
       const isAi = playerCount === 1 && slot.id > 1;
-      const spreadX =
-        total === 2
-          ? idx === 0
-            ? 280
-            : 760
-          : total === 3
-            ? 210 + idx * 310
-            : 165 + idx * 236;
-      const arcY = 514 - Math.abs(spreadX - ARENA_W / 2) * 0.06;
+      const team: 'A' | 'B' = slot.id === 1 || slot.id === 3 ? 'A' : 'B';
+      const minX = isPortrait ? 115 : 165;
+      const maxX = ARENA_W - minX;
+      const spreadX = total > 1 ? minX + ((maxX - minX) / (total - 1)) * idx : ARENA_W / 2;
+      const baseFloorY = isPortrait ? 682 : 504;
+      const arcY = baseFloorY - Math.abs(spreadX - ARENA_W / 2) * 0.06;
       return {
         id: slot.id,
         name: isAi ? `AI ${slot.colorName}` : `${slot.label} ${slot.colorName}`,
         isAi,
+        team,
         color: slot.hex,
         baseX: spreadX,
         baseY: arcY,
@@ -153,6 +160,7 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
     let hoopY = HOOP_BASE_Y;
     let netRipple = 0;
     let netShiftX = 0;
+    let hoopGlow = 0;
 
     const balls: Basketball[] = [];
     const particles: CourtParticle[] = [];
@@ -165,6 +173,7 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
     let hudSyncTimer = 0;
     let finished = false;
     let rafId = 0;
+    let countdownClearTimer: number | null = null;
     let lastTime = performance.now();
 
     const syncHud = () => setHudPlayers(players.map((p) => ({ ...p })));
@@ -172,17 +181,18 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
     soundEngine.playCountdownTick(false);
 
     const spawnBurst = (x: number, y: number, color: string, count = 20) => {
+      if (particles.length > 90) particles.splice(0, particles.length - 90);
       for (let i = 0; i < count; i++) {
         const a = Math.random() * Math.PI * 2;
-        const s = 70 + Math.random() * 230;
+        const s = 75 + Math.random() * 235;
         particles.push({
           x,
           y,
           vx: Math.cos(a) * s,
-          vy: Math.sin(a) * s - 50,
+          vy: Math.sin(a) * s - 55,
           color: i % 3 === 0 ? '#FEF08A' : color,
           life: 0.45 + Math.random() * 0.35,
-          size: 3 + Math.random() * 4,
+          size: 3.5 + Math.random() * 4,
         });
       }
     };
@@ -212,13 +222,14 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
     };
 
     const computeLaunchVelocity = (p: HooperPlayer, powerVal: number) => {
-      // Ideal power ~0.68..0.82 arcs smoothly into the moving rim!
       const targetX = hoopX + p.aimOffset * 68;
-      const targetY = hoopY - 8;
+      const targetY = hoopY - 10;
       const flightT = 0.72 + (1 - Math.max(0.2, Math.min(1, powerVal))) * 0.24;
       const speedScale = 0.72 + powerVal * 0.42;
       const vx = ((targetX - p.baseX) / flightT) * speedScale;
-      const vy = ((targetY - (p.baseY - 20) - 0.5 * GRAVITY * flightT * flightT) / flightT) * (0.94 + powerVal * 0.14);
+      const vy =
+        ((targetY - (p.baseY - 22) - 0.5 * GRAVITY * flightT * flightT) / flightT) *
+        (0.94 + powerVal * 0.14);
       return { vx, vy };
     };
 
@@ -226,24 +237,26 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
       const { vx, vy } = computeLaunchVelocity(p, Math.max(0.25, p.power));
       p.shotsTaken += 1;
       const isMoneyball = p.shotsTaken % 4 === 0;
+      const isFire = p.streak >= 2;
+      if (balls.length >= 16) balls.shift();
       balls.push({
         ownerId: p.id,
         color: p.color,
         isMoneyball,
+        isFire,
         x: p.baseX,
-        y: p.baseY - 22,
+        y: p.baseY - 24,
         vx,
         vy,
         spin: 0,
         bouncedRim: false,
         bouncedBoard: false,
         scored: false,
-        passedTop: false,
         trail: [],
       });
       p.charging = false;
       p.power = 0;
-      p.cooldown = 0.4;
+      p.cooldown = 0.38;
       soundEngine.playDiscThrow();
     };
 
@@ -253,49 +266,52 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
       const vr = stage.visibleRight;
       const vb = stage.visibleBottom;
       const vw = stage.visibleW;
+      const floorTop = HOOP_BASE_Y + 132;
 
-      // Arena Backdrop & Bleachers
-      const wall = ctx.createLinearGradient(0, vt, 0, 320);
+      const wall = ctx.createLinearGradient(0, vt, 0, floorTop);
       wall.addColorStop(0, '#0D0814');
       wall.addColorStop(0.6, '#2A120A');
       wall.addColorStop(1, '#431407');
       ctx.fillStyle = wall;
-      ctx.fillRect(vl, vt, vw, 330 - vt);
+      ctx.fillRect(vl, vt, vw, floorTop - vt);
 
       // Overhead Championship Spotlights
-      for (const lx of [210, 520, 830]) {
-        const beam = ctx.createRadialGradient(lx, 20, 10, lx, 160, 220);
-        beam.addColorStop(0, 'rgba(253, 224, 71, 0.16)');
+      for (const lx of [ARENA_W * 0.2, ARENA_W * 0.5, ARENA_W * 0.8]) {
+        const beam = ctx.createRadialGradient(lx, vt + 15, 10, lx, floorTop - 60, 240);
+        beam.addColorStop(0, 'rgba(253, 224, 71, 0.17)');
         beam.addColorStop(1, 'rgba(253, 224, 71, 0)');
         ctx.fillStyle = beam;
-        ctx.fillRect(lx - 220, vt, 440, 380 - vt);
-      }
-
-      // Bleacher Crowd Silhouettes
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
-      ctx.fillRect(vl, 210, vw, 118);
-      for (let i = 0; i < 64; i++) {
-        const cx = vl + (((i * 23 + 10) % vw + vw) % vw);
-        const cy = 228 + (i % 3) * 24 + Math.sin(elapsed * 4 + i) * 2;
-        ctx.fillStyle =
-          i % 8 === 0 ? '#FB923C' : i % 6 === 0 ? '#FACC15' : i % 7 === 0 ? '#38BDF8' : '#334155';
         ctx.beginPath();
-        ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
+        ctx.arc(lx, floorTop - 90, 240, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Warm Maple Hardwood Floor
-      const wood = ctx.createLinearGradient(0, 316, 0, vb);
+      // Curved Bleacher Tier & Animated Crowd
+      const bleacherTop = floorTop - 108;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+      ctx.fillRect(vl, bleacherTop, vw, 110);
+      const crowdCols = Math.ceil(vw / 18);
+      for (let i = 0; i < crowdCols; i++) {
+        const cx = vl + i * 18 + 9;
+        const cy = bleacherTop + 20 + (i % 3) * 26 + Math.sin(elapsed * 4.5 + i) * 2.5;
+        ctx.fillStyle =
+          i % 8 === 0 ? '#FB923C' : i % 6 === 0 ? '#FACC15' : i % 7 === 0 ? '#38BDF8' : '#334155';
+        ctx.beginPath();
+        ctx.arc(cx, cy, 4.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Polished Maple Hardwood Court
+      const wood = ctx.createLinearGradient(0, floorTop, 0, vb);
       wood.addColorStop(0, '#B45309');
       wood.addColorStop(0.45, '#D97706');
       wood.addColorStop(1, '#78350F');
       ctx.fillStyle = wood;
-      ctx.fillRect(vl, 316, vw, vb - 316);
+      ctx.fillRect(vl, floorTop, vw, vb - floorTop);
 
-      // Plank seams
       ctx.strokeStyle = 'rgba(69, 26, 3, 0.25)';
-      ctx.lineWidth = 1.5;
-      for (let py = 336; py < vb; py += 26) {
+      ctx.lineWidth = 1.6;
+      for (let py = floorTop + 20; py < vb; py += 26) {
         ctx.beginPath();
         ctx.moveTo(vl, py);
         ctx.lineTo(vr, py);
@@ -303,88 +319,125 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
       }
 
       // Painted Key & 3-Point Arc
-      ctx.fillStyle = 'rgba(153, 27, 27, 0.42)';
+      ctx.fillStyle = 'rgba(153, 27, 27, 0.44)';
       ctx.beginPath();
-      ctx.moveTo(410, 316);
-      ctx.lineTo(630, 316);
-      ctx.lineTo(675, 455);
-      ctx.lineTo(365, 455);
+      ctx.moveTo(ARENA_W / 2 - 115, floorTop);
+      ctx.lineTo(ARENA_W / 2 + 115, floorTop);
+      ctx.lineTo(ARENA_W / 2 + 165, floorTop + 146);
+      ctx.lineTo(ARENA_W / 2 - 165, floorTop + 146);
       ctx.closePath();
       ctx.fill();
 
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
-      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.68)';
+      ctx.lineWidth = 4;
       ctx.stroke();
 
       ctx.beginPath();
-      ctx.ellipse(ARENA_W / 2, 342, 340, 145, 0, 0.08, Math.PI - 0.08);
+      ctx.ellipse(ARENA_W / 2, floorTop + 26, Math.min(340, ARENA_W * 0.42), 148, 0, 0.08, Math.PI - 0.08);
       ctx.stroke();
     };
 
     const drawHoopAndBackboard = () => {
       ctx.save();
       ctx.translate(hoopX, hoopY);
-      ctx.scale(1.12, 1.12);
+      const hoopScale = isPortrait ? 1.24 : 1.18;
+      ctx.scale(hoopScale, hoopScale);
 
-      // Heavy Steel Stanchion Post behind board
-      ctx.fillStyle = '#1E293B';
-      ctx.fillRect(-10, -140, 20, 62);
-
-      // Tempered Glass Backboard with Beveled Aluminum Frame
-      ctx.fillStyle = 'rgba(248, 250, 252, 0.86)';
-      ctx.strokeStyle = '#0F172A';
-      ctx.lineWidth = 4;
+      // Sculpted Angled Steel Truss Arms supporting Backboard (no plain rectangular block!)
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 9;
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.roundRect(-84, -104, 168, 108, 10);
+      ctx.moveTo(-26, -118);
+      ctx.quadraticCurveTo(0, -148, 26, -118);
+      ctx.moveTo(0, -142);
+      ctx.lineTo(0, -96);
+      ctx.stroke();
+
+      // Hot-streak rim glow behind backboard when swish recently scored
+      if (hoopGlow > 0.05) {
+        const hg = ctx.createRadialGradient(0, -30, 14, 0, -30, 128);
+        hg.addColorStop(0, `rgba(250, 204, 21, ${0.42 * hoopGlow})`);
+        hg.addColorStop(1, 'rgba(250, 204, 21, 0)');
+        ctx.fillStyle = hg;
+        ctx.beginPath();
+        ctx.arc(0, -30, 128, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Tempered Acrylic Glass Backboard
+      ctx.fillStyle = 'rgba(248, 250, 252, 0.88)';
+      ctx.strokeStyle = '#0F172A';
+      ctx.lineWidth = 4.5;
+      ctx.beginPath();
+      ctx.roundRect(-86, -106, 172, 110, 14);
       ctx.fill();
       ctx.stroke();
 
-      // Inner Glass Sheen & Shooter's Square
-      ctx.strokeStyle = '#FB923C';
-      ctx.lineWidth = 3;
-      ctx.strokeRect(-76, -96, 152, 92);
+      // Diagonal Glass Glint
+      ctx.fillStyle = 'rgba(255,255,255,0.42)';
+      ctx.beginPath();
+      ctx.moveTo(-66, -102);
+      ctx.lineTo(-32, -102);
+      ctx.lineTo(-68, 0);
+      ctx.lineTo(-82, 0);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = hoopGlow > 0.2 ? '#FACC15' : '#FB923C';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.roundRect(-78, -98, 156, 94, 9);
+      ctx.stroke();
 
       ctx.strokeStyle = '#EF4444';
-      ctx.lineWidth = 4;
-      ctx.strokeRect(-30, -54, 60, 44);
+      ctx.lineWidth = 4.2;
+      ctx.beginPath();
+      ctx.roundRect(-31, -56, 62, 46, 5);
+      ctx.stroke();
 
-      // Orange Rim Mounting Bracket
+      // Sculpted Rim Flange
       ctx.fillStyle = '#C2410C';
-      ctx.fillRect(-10, -8, 20, 10);
+      ctx.strokeStyle = '#0F172A';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(-12, -10, 24, 13, 5);
+      ctx.fill();
+      ctx.stroke();
 
-      // Diamond-Weave Nylon Net with Dynamic Ripple
+      // Dynamic Diamond-Weave Nylon Net
       const topL = -RIM_HALF_W + 4;
       const topR = RIM_HALF_W - 4;
-      const botL = -22 + netShiftX;
-      const botR = 22 + netShiftX;
-      const netH = 54 + netRipple * 10;
+      const botL = -24 + netShiftX;
+      const botR = 24 + netShiftX;
+      const netH = 58 + netRipple * 12;
 
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
-      ctx.lineWidth = 2.2;
-      const strands = 6;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+      ctx.lineWidth = 2.4;
+      const strands = 7;
       for (let i = 0; i <= strands; i++) {
         const t = i / strands;
         const xTop = topL + (topR - topL) * t;
         const xBot = botL + (botR - botL) * t;
-        const wave = Math.sin(elapsed * 22 + i) * netRipple * 4;
+        const wave = Math.sin(elapsed * 22 + i) * netRipple * 4.5;
         ctx.beginPath();
         ctx.moveTo(xTop, 2);
         ctx.quadraticCurveTo((xTop + xBot) * 0.5 + wave, netH * 0.52, xBot + wave, netH);
         ctx.stroke();
       }
-      for (const frac of [0.35, 0.68, 0.96]) {
+      for (const frac of [0.32, 0.66, 0.96]) {
         const lx = topL + (botL - topL) * frac;
         const rx = topR + (botR - topR) * frac;
         const y = frac * netH;
         ctx.beginPath();
         ctx.moveTo(lx, y);
-        ctx.quadraticCurveTo(netShiftX * 0.5, y + netRipple * 4, rx, y);
+        ctx.quadraticCurveTo(netShiftX * 0.5, y + netRipple * 4.5, rx, y);
         ctx.stroke();
       }
 
-      // Metallic Rim Bar
+      // Metallic Rim Ring Bar
       ctx.strokeStyle = '#0F172A';
-      ctx.lineWidth = 9;
+      ctx.lineWidth = 10;
       ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(-RIM_HALF_W, 0);
@@ -392,7 +445,7 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
       ctx.stroke();
 
       ctx.strokeStyle = '#F97316';
-      ctx.lineWidth = 5.5;
+      ctx.lineWidth = 6;
       ctx.beginPath();
       ctx.moveTo(-RIM_HALF_W, 0);
       ctx.lineTo(RIM_HALF_W, 0);
@@ -406,34 +459,45 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
       y: number,
       r: number,
       spin: number,
-      isMoneyball: boolean
+      isMoneyball: boolean,
+      isFire = false
     ) => {
       ctx.save();
       ctx.translate(x, y);
 
-      const grad = ctx.createRadialGradient(-r * 0.32, -r * 0.35, 2, 0, 0, r);
+      if (isFire) {
+        const fg = ctx.createRadialGradient(0, 0, r * 0.5, 0, 0, r * 1.65);
+        fg.addColorStop(0, 'rgba(250, 204, 21, 0.65)');
+        fg.addColorStop(0.55, 'rgba(249, 115, 22, 0.36)');
+        fg.addColorStop(1, 'rgba(249, 115, 22, 0)');
+        ctx.fillStyle = fg;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 1.65, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      const grad = ctx.createRadialGradient(-r * 0.34, -r * 0.36, 2, 0, 0, r);
       if (isMoneyball) {
         grad.addColorStop(0, '#FEF9C3');
-        grad.addColorStop(0.55, '#FACC15');
+        grad.addColorStop(0.5, '#FACC15');
         grad.addColorStop(1, '#B45309');
       } else {
-        grad.addColorStop(0, '#FDBA74');
-        grad.addColorStop(0.55, '#F97316');
+        grad.addColorStop(0, '#FED7AA');
+        grad.addColorStop(0.5, '#F97316');
         grad.addColorStop(1, '#9A3412');
       }
 
       ctx.fillStyle = grad;
       ctx.strokeStyle = '#0F172A';
-      ctx.lineWidth = 2.2;
+      ctx.lineWidth = 2.5;
       ctx.beginPath();
       ctx.arc(0, 0, r, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      // Classic rubber seam ribs
       ctx.rotate(spin);
       ctx.strokeStyle = isMoneyball ? '#78350F' : '#1E1B4B';
-      ctx.lineWidth = 1.8;
+      ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(-r + 1, 0);
       ctx.lineTo(r - 1, 0);
@@ -460,21 +524,17 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
       let winningHumanIds = winners.filter((w) => !w.isAi).map((w) => w.id);
       let isTeamWinner = (p: HooperPlayer) => p.score === topScore;
 
-      if (selectedMode === '2v2') {
-        const teamA = players
-          .filter((p) => p.id === 1 || p.id === 3)
-          .reduce((s, p) => s + p.score, 0);
-        const teamB = players
-          .filter((p) => p.id === 2 || p.id === 4)
-          .reduce((s, p) => s + p.score, 0);
+      if (isTeamMode) {
+        const teamA = players.filter((p) => p.team === 'A').reduce((s, p) => s + p.score, 0);
+        const teamB = players.filter((p) => p.team === 'B').reduce((s, p) => s + p.score, 0);
         if (teamA > teamB) {
           headline = `Team A (P1+P3) Wins ${teamA}-${teamB}!`;
           winningHumanIds = [1, 3];
-          isTeamWinner = (p) => p.id === 1 || p.id === 3;
+          isTeamWinner = (p) => p.team === 'A';
         } else if (teamB > teamA) {
           headline = `Team B (P2+P4) Wins ${teamB}-${teamA}!`;
           winningHumanIds = [2, 4];
-          isTeamWinner = (p) => p.id === 2 || p.id === 4;
+          isTeamWinner = (p) => p.team === 'B';
         } else {
           headline = `2v2 Hoops Draw (${teamA}-${teamB})!`;
           winningHumanIds = [1, 2, 3, 4];
@@ -488,7 +548,7 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
         winningHumanIds,
         entries: players.map((p) => ({
           slotId: p.id,
-          name: p.name,
+          name: isTeamMode ? `${p.name} (Team ${p.team})` : p.name,
           isAi: p.isAi,
           colorHex: p.color,
           scoreLabel: `${p.score} PTS`,
@@ -513,6 +573,7 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
       elapsed += dt;
       netRipple *= Math.pow(0.06, dt);
       netShiftX *= Math.pow(0.05, dt);
+      hoopGlow = Math.max(0, hoopGlow - dt * 1.5);
 
       if (countdownTimer > 0) {
         countdownTimer -= dt;
@@ -525,25 +586,25 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
         if (countdownTimer <= 0) {
           setCountdownText('SHOOT!');
           soundEngine.playCountdownTick(true);
-          window.setTimeout(() => setCountdownText(''), 520);
+          if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
+          countdownClearTimer = window.setTimeout(() => setCountdownText(''), 520);
         }
       } else if (!finished) {
         remaining = Math.max(0, remaining - dt);
 
-        // Hoop starts swaying gently in the second half for buzzer-beater excitement!
-        const swayAmp = remaining < 30 ? Math.min(130, (30 - remaining) * 6.5) : 0;
+        const swayAmp = remaining < 30 ? Math.min(isPortrait ? 100 : 135, (30 - remaining) * 6.2) : 0;
         hoopX = HOOP_BASE_X + Math.sin(elapsed * 1.45) * swayAmp;
-        hoopY = HOOP_BASE_Y + Math.cos(elapsed * 2.1) * (swayAmp > 40 ? 14 : 0);
+        hoopY = HOOP_BASE_Y + Math.cos(elapsed * 2.1) * (swayAmp > 40 ? 15 : 0);
 
         for (const p of players) {
           p.cooldown = Math.max(0, p.cooldown - dt);
           if (p.isAi) {
             p.aiTimer -= dt;
-            p.aimOffset = Math.sin(elapsed * 1.6 + p.id) * 0.28;
+            p.aimOffset = Math.sin(elapsed * 1.6 + p.id) * 0.25;
             if (p.aiTimer <= 0 && p.cooldown <= 0) {
-              p.power = 0.64 + Math.random() * 0.22;
+              p.power = 0.65 + Math.random() * 0.2;
               shootBall(p);
-              p.aiTimer = 0.8 + Math.random() * 0.45;
+              p.aiTimer = 0.78 + Math.random() * 0.44;
             }
           } else {
             const ctrl = readControls(p.id);
@@ -565,7 +626,6 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
           }
         }
 
-        // Update basketball trajectories & rim/backboard physics
         for (let i = balls.length - 1; i >= 0; i--) {
           const b = balls[i];
           const prevY = b.y;
@@ -575,16 +635,19 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
           b.spin += b.vx * 0.015 * dt;
 
           b.trail.push({ x: b.x, y: b.y });
-          if (b.trail.length > 10) b.trail.shift();
+          if (b.trail.length > 12) b.trail.shift();
 
-          const ballR = 17;
+          if (b.isFire && Math.random() < 0.5) {
+            spawnBurst(b.x, b.y, '#F97316', 1);
+          }
 
-          // Backboard bounce check (centered behind rim slightly above)
+          const ballR = 20;
+
           if (
             !b.bouncedBoard &&
-            b.x > hoopX - 84 &&
-            b.x < hoopX + 84 &&
-            b.y > hoopY - 104 &&
+            b.x > hoopX - 88 &&
+            b.x < hoopX + 88 &&
+            b.y > hoopY - 108 &&
             b.y < hoopY - 4 &&
             b.vy < 0 &&
             Math.abs(b.x - hoopX) > RIM_HALF_W + 6
@@ -595,7 +658,6 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
             soundEngine.playRimBounce();
           }
 
-          // Left and right rim edge collisions
           for (const rx of [hoopX - RIM_HALF_W, hoopX + RIM_HALF_W]) {
             const dx = b.x - rx;
             const dy = b.y - hoopY;
@@ -615,12 +677,11 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
             }
           }
 
-          // Check clean hoop scoring crossing rim plane downward
           if (
             !b.scored &&
             b.vy > 0 &&
-            prevY <= hoopY + 4 &&
-            b.y >= hoopY + 4 &&
+            prevY <= hoopY + 5 &&
+            b.y >= hoopY + 5 &&
             Math.abs(b.x - hoopX) < RIM_HALF_W - 6
           ) {
             b.scored = true;
@@ -635,10 +696,12 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
 
               netRipple = 1;
               netShiftX = Math.max(-14, Math.min(14, b.vx * 0.04));
-              spawnBurst(hoopX, hoopY + 24, b.isMoneyball ? '#FACC15' : owner.color, 26);
+              hoopGlow = 1;
+              spawnBurst(hoopX, hoopY + 24, b.isMoneyball ? '#FACC15' : owner.color, 28);
+              if (callouts.length >= 14) callouts.shift();
               callouts.push({
                 x: hoopX,
-                y: hoopY - 46,
+                y: hoopY - 48,
                 text: b.isMoneyball
                   ? `+${pts} MONEYBALL!`
                   : isSwish
@@ -697,67 +760,100 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
       });
       drawCourtArena(stage);
 
-      // Draw Player Stations & Shot Arc Previews
       for (const p of players) {
+        const isFireHot = p.streak >= 2;
+        if (isFireHot) {
+          const fireAura = ctx.createRadialGradient(p.baseX, p.baseY - 4, 8, p.baseX, p.baseY - 4, 48);
+          fireAura.addColorStop(0, 'rgba(250, 204, 21, 0.45)');
+          fireAura.addColorStop(0.6, 'rgba(249, 115, 22, 0.22)');
+          fireAura.addColorStop(1, 'rgba(249, 115, 22, 0)');
+          ctx.fillStyle = fireAura;
+          ctx.beginPath();
+          ctx.arc(p.baseX, p.baseY - 4, 48, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
         if (!p.isAi) {
           const previewPower = p.charging ? Math.max(0.25, p.power) : 0.74;
           const { vx, vy } = computeLaunchVelocity(p, previewPower);
           const sweetSpot = p.power >= 0.62 && p.power <= 0.86;
           ctx.save();
           ctx.strokeStyle = p.charging ? (sweetSpot ? '#4ADE80' : '#FACC15') : p.color;
-          ctx.globalAlpha = p.charging ? 0.8 : 0.32;
-          ctx.lineWidth = p.charging ? 3.2 : 2;
-          ctx.setLineDash([6, 6]);
+          ctx.globalAlpha = p.charging ? 0.85 : 0.36;
+          ctx.lineWidth = p.charging ? 3.8 : 2.2;
+          ctx.setLineDash([7, 6]);
           ctx.beginPath();
           for (let step = 0; step <= 14; step++) {
             const st = step * 0.048;
             const px = p.baseX + vx * st;
-            const py = p.baseY - 22 + vy * st + 0.5 * GRAVITY * st * st;
+            const py = p.baseY - 24 + vy * st + 0.5 * GRAVITY * st * st;
             if (step === 0) ctx.moveTo(px, py);
             else ctx.lineTo(px, py);
           }
           ctx.stroke();
           ctx.restore();
 
-          // Curved power gauge beside shooter pedestal
+          // Radial Curved Power Meter around Ready Ball (no boxy bars!)
           if (p.charging) {
-            ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-            ctx.fillRect(p.baseX + 28, p.baseY - 56, 12, 64);
-            ctx.fillStyle = 'rgba(74, 222, 128, 0.35)';
-            ctx.fillRect(p.baseX + 28, p.baseY - 46, 12, 18);
-            ctx.fillStyle = sweetSpot ? '#4ADE80' : '#FACC15';
-            ctx.fillRect(p.baseX + 30, p.baseY + 6 - p.power * 60, 8, p.power * 60);
-            ctx.strokeStyle = '#FFFFFF';
-            ctx.lineWidth = 1.5;
-            ctx.strokeRect(p.baseX + 28, p.baseY - 56, 12, 64);
+            ctx.save();
+            const arcR = 42;
+            ctx.lineCap = 'round';
+            ctx.strokeStyle = 'rgba(15, 23, 42, 0.82)';
+            ctx.lineWidth = 12;
+            ctx.beginPath();
+            ctx.arc(p.baseX, p.baseY - 12, arcR, Math.PI * 0.85, Math.PI * 2.15);
+            ctx.stroke();
+
+            ctx.strokeStyle = 'rgba(74, 222, 128, 0.4)';
+            ctx.lineWidth = 8.5;
+            ctx.beginPath();
+            ctx.arc(p.baseX, p.baseY - 12, arcR, Math.PI * 0.85 + Math.PI * 1.3 * 0.62, Math.PI * 0.85 + Math.PI * 1.3 * 0.86);
+            ctx.stroke();
+
+            ctx.strokeStyle = sweetSpot ? '#4ADE80' : p.power > 0.86 ? '#EF4444' : '#FACC15';
+            ctx.lineWidth = 8;
+            ctx.beginPath();
+            ctx.arc(p.baseX, p.baseY - 12, arcR, Math.PI * 0.85, Math.PI * 0.85 + Math.PI * 1.3 * p.power);
+            ctx.stroke();
+            ctx.restore();
           }
         }
 
         // Player Court Marker Circle & Ready Ball
         ctx.fillStyle = '#0F172A';
-        ctx.strokeStyle = p.color;
-        ctx.lineWidth = 3;
+        ctx.strokeStyle = isTeamMode ? (p.team === 'A' ? '#38BDF8' : '#FB7185') : p.color;
+        ctx.lineWidth = 3.5;
         ctx.beginPath();
-        ctx.ellipse(p.baseX, p.baseY + 8, 28, 12, 0, 0, Math.PI * 2);
+        ctx.ellipse(p.baseX, p.baseY + 10, 34, 14, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
 
         const nextMoney = (p.shotsTaken + 1) % 4 === 0;
-        drawTexturedBasketball(p.baseX, p.baseY - 12, 19, elapsed * 1.5, nextMoney);
+        drawTexturedBasketball(p.baseX, p.baseY - 13, 22, elapsed * 1.5, nextMoney, isFireHot);
+
+        ctx.save();
+        ctx.font = '900 12px "Outfit", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 3.5;
+        const lbl = p.isAi ? 'AI' : isTeamMode ? `P${p.id}·${p.team}` : `P${p.id}`;
+        ctx.strokeText(lbl, p.baseX, p.baseY + 29);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillText(lbl, p.baseX, p.baseY + 29);
+        ctx.restore();
       }
 
-      // Draw balls behind hoop if descending or before rim, then hoop, then front balls
       for (const b of balls) {
         for (let i = 0; i < b.trail.length; i++) {
           ctx.save();
-          ctx.globalAlpha = ((i + 1) / b.trail.length) * 0.38;
-          ctx.fillStyle = b.isMoneyball ? '#FACC15' : b.color;
+          ctx.globalAlpha = ((i + 1) / b.trail.length) * (b.isFire ? 0.52 : 0.38);
+          ctx.fillStyle = b.isFire ? '#F97316' : b.isMoneyball ? '#FACC15' : b.color;
           ctx.beginPath();
-          ctx.arc(b.trail[i].x, b.trail[i].y, 11, 0, Math.PI * 2);
+          ctx.arc(b.trail[i].x, b.trail[i].y, b.isFire ? 14 : 12, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
         }
-        drawTexturedBasketball(b.x, b.y, 21, b.spin, b.isMoneyball);
+        drawTexturedBasketball(b.x, b.y, 24, b.spin, b.isMoneyball, b.isFire);
       }
 
       drawHoopAndBackboard();
@@ -775,7 +871,7 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
       for (const c of callouts) {
         ctx.save();
         ctx.globalAlpha = Math.min(1, c.life * 1.4);
-        ctx.font = '900 22px "Outfit", sans-serif';
+        ctx.font = '900 23px "Outfit", sans-serif';
         ctx.textAlign = 'center';
         ctx.strokeStyle = '#0D0814';
         ctx.lineWidth = 5;
@@ -790,8 +886,11 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
     };
 
     rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
-  }, [matchSeed, onMatchComplete, playerCount, selectedMode]);
+    return () => {
+      cancelAnimationFrame(rafId);
+      if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
+    };
+  }, [ARENA_H, ARENA_W, HOOP_BASE_X, HOOP_BASE_Y, isPortrait, matchSeed, onMatchComplete, playerCount, selectedMode]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -871,7 +970,7 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
         </div>
         <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-1">
           <Hand className="h-3 w-3" aria-hidden="true" />
-          {pressed ? 'Release!' : 'Shoot!'}
+          {pressed ? 'Release!' : `${hud.score} pts`}
         </span>
       </button>
     );
@@ -917,10 +1016,7 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
       />
 
       <div className="relative flex flex-1 w-full h-full overflow-hidden">
-        <canvas
-          ref={canvasRef}
-          className="block h-full w-full"
-        />
+        <canvas ref={canvasRef} className="block h-full w-full" />
 
         {countdownText && (
           <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">
@@ -932,6 +1028,11 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
 
         {playerCount === 1 ? (
           renderRoundCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : playerCount === 2 ? (
+          <>
+            {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
+            {renderRoundCorner(2, 'absolute top-2.5 right-2.5')}
+          </>
         ) : (
           <>
             {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}

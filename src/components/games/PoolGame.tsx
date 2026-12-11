@@ -224,6 +224,7 @@ export const PoolGame: React.FC<ActiveGameProps> = ({
     let hudSyncTimer = 0;
     let finished = false;
     let rafId = 0;
+    let countdownClearTimer: number | null = null;
     let lastTime = performance.now();
 
     const syncHud = () => {
@@ -234,6 +235,7 @@ export const PoolGame: React.FC<ActiveGameProps> = ({
     soundEngine.playCountdownTick(false);
 
     const spawnBurst = (x: number, y: number, color: string, count = 14) => {
+      if (particles.length > 80) particles.splice(0, particles.length - 80);
       for (let i = 0; i < count; i++) {
         const a = Math.random() * Math.PI * 2;
         const s = 50 + Math.random() * 190;
@@ -436,7 +438,9 @@ export const PoolGame: React.FC<ActiveGameProps> = ({
         ctx.arc(0, 0, b.r, 0, Math.PI * 2);
         ctx.clip();
         ctx.fillStyle = b.color;
-        ctx.fillRect(-b.r, -b.r * 0.48, b.r * 2, b.r * 0.96);
+        ctx.beginPath();
+        ctx.roundRect(-b.r, -b.r * 0.48, b.r * 2, b.r * 0.96, 4);
+        ctx.fill();
         ctx.restore();
       } else {
         const g = ctx.createRadialGradient(-b.r * 0.35, -b.r * 0.35, 2, 0, 0, b.r);
@@ -581,7 +585,9 @@ export const PoolGame: React.FC<ActiveGameProps> = ({
 
       // Blue chalked leather tip
       ctx.fillStyle = '#38BDF8';
-      ctx.fillRect(pullback - 3, -2.5, 4, 5);
+      ctx.beginPath();
+      ctx.roundRect(pullback - 3.5, -2.6, 4.5, 5.2, 1.5);
+      ctx.fill();
 
       // Power meter bar floating gently beside butt when charging
       if (charging) {
@@ -678,7 +684,8 @@ export const PoolGame: React.FC<ActiveGameProps> = ({
         if (countdownTimer <= 0) {
           setCountdownText('BREAK!');
           soundEngine.playCountdownTick(true);
-          window.setTimeout(() => setCountdownText(''), 520);
+          if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
+          countdownClearTimer = window.setTimeout(() => setCountdownText(''), 520);
         }
       } else if (!finished) {
         remaining = Math.max(0, remaining - dt);
@@ -695,9 +702,8 @@ export const PoolGame: React.FC<ActiveGameProps> = ({
             }
             aiWaitTimer -= dt;
             // Smoothly rotate cue toward AI target angle
-            let diff = aiTargetAngle - aimAngle;
-            while (diff > Math.PI) diff -= Math.PI * 2;
-            while (diff < -Math.PI) diff += Math.PI * 2;
+            const rawDiff = aiTargetAngle - aimAngle;
+            const diff = Math.atan2(Math.sin(rawDiff), Math.cos(rawDiff));
             aimAngle += diff * Math.min(1, dt * 7);
             charging = aiWaitTimer < 0.3;
             power = aiDesiredPower;
@@ -782,6 +788,7 @@ export const PoolGame: React.FC<ActiveGameProps> = ({
                   b.pocketed = true;
                   b.vx = 0;
                   b.vy = 0;
+                  if (flashes.length >= 12) flashes.shift();
                   flashes.push({ x: pk.x, y: pk.y, color: activeP.color, life: 0.45 });
                   spawnBurst(pk.x, pk.y, b.num === 0 ? '#FB7185' : b.color, 16);
 
@@ -790,6 +797,7 @@ export const PoolGame: React.FC<ActiveGameProps> = ({
                     activeP.scratches += 1;
                     activeP.streak = 0;
                     activeP.score = Math.max(0, activeP.score - 10);
+                    if (callouts.length >= 12) callouts.shift();
                     callouts.push({
                       x: pk.x,
                       y: pk.y - 18,
@@ -806,6 +814,7 @@ export const PoolGame: React.FC<ActiveGameProps> = ({
                     const base = b.num === 8 || b.num === 9 ? 25 : 15;
                     const pts = (base + (activeP.streak >= 2 ? 5 : 0)) * (goldenRack ? 2 : 1);
                     activeP.score += pts;
+                    if (callouts.length >= 12) callouts.shift();
                     callouts.push({
                       x: pk.x,
                       y: pk.y - 18,
@@ -999,7 +1008,10 @@ export const PoolGame: React.FC<ActiveGameProps> = ({
     };
 
     rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
+    return () => {
+      cancelAnimationFrame(rafId);
+      if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
+    };
   }, [matchSeed, onMatchComplete, playerCount, selectedMode]);
 
   useEffect(() => {
@@ -1096,7 +1108,7 @@ export const PoolGame: React.FC<ActiveGameProps> = ({
         </div>
         <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5">
           <Hand className="h-3 w-3" aria-hidden="true" />
-          {isMyTurn ? 'Shoot!' : 'Wait'}
+          {isMyTurn ? `Shoot · ${hud.score} pt` : `${hud.score} pts`}
         </span>
       </button>
     );
@@ -1169,6 +1181,11 @@ export const PoolGame: React.FC<ActiveGameProps> = ({
 
         {playerCount === 1 ? (
           renderRoundCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : playerCount === 2 ? (
+          <>
+            {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
+            {renderRoundCorner(2, 'absolute top-2.5 right-2.5')}
+          </>
         ) : (
           <>
             {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}

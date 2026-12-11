@@ -6,12 +6,14 @@ import { soundEngine } from '../../utils/sound';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
 import { GameTopBar } from './GameTopBar';
+import { useGameModeContext } from './modeContext';
 import { ActiveGameProps, MatchResult } from './types';
 
 interface MalletEntity {
   id: 1 | 2 | 3 | 4;
   name: string;
   isAi: boolean;
+  team: 'A' | 'B';
   color: string;
   glow: string;
   x: number;
@@ -64,20 +66,22 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
   onSurpriseNextGame,
   onMatchComplete,
 }) => {
+  const { selectedMode } = useGameModeContext();
   const isFourWay = playerCount >= 3;
+  const isTeamMode = selectedMode === '2v2' && playerCount === 4;
   const [isPortrait] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerHeight > window.innerWidth * 1.05 : false
   );
   const portraitTwoSide = !isFourWay && isPortrait;
-  const ARENA_W = isFourWay ? 740 : portraitTwoSide ? 620 : 980;
-  const ARENA_H = isFourWay ? 740 : portraitTwoSide ? 900 : 620;
+  const ARENA_W = isFourWay ? 760 : portraitTwoSide ? 620 : 1000;
+  const ARENA_H = isFourWay ? 760 : portraitTwoSide ? 900 : 620;
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [matchSeed, setMatchSeed] = useState(0);
   const [countdownText, setCountdownText] = useState<string>('3');
   const [timeLeft, setTimeLeft] = useState(MATCH_DURATION);
   const [hudScores, setHudScores] = useState<
-    Array<{ id: 1 | 2 | 3 | 4; score: number; color: string; isAi: boolean }>
+    Array<{ id: 1 | 2 | 3 | 4; score: number; color: string; isAi: boolean; team: 'A' | 'B' }>
   >([]);
   const [result, setResult] = useState<MatchResult | null>(null);
   const [isPaused, setIsPaused] = useState(false);
@@ -120,6 +124,7 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
     setResult(null);
     setTimeLeft(MATCH_DURATION);
     setCountdownText('3');
+    dashReqRef.current = {};
     setMatchSeed((s) => s + 1);
   }, []);
 
@@ -129,7 +134,7 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const PAD = 36;
+    const PAD = 20;
     const RINK_L = PAD;
     const RINK_R = ARENA_W - PAD;
     const RINK_T = PAD;
@@ -138,10 +143,10 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
     const RINK_H = RINK_B - RINK_T;
     const CX = ARENA_W / 2;
     const CY = ARENA_H / 2;
-    const GOAL_HALF_V = isFourWay ? 114 : 118;
-    const GOAL_HALF_H = portraitTwoSide ? 118 : 114;
-    const CORNER_R = 48;
-    const MALLET_R = isFourWay ? 38 : 44;
+    const GOAL_HALF_V = 128;
+    const GOAL_HALF_H = 124;
+    const CORNER_R = 46;
+    const MALLET_R = isFourWay ? 44 : 50;
 
     const totalParticipants = playerCount === 1 ? 2 : playerCount;
     const sides: Array<'left' | 'right' | 'top' | 'bottom'> = portraitTwoSide
@@ -149,10 +154,10 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
       : ['left', 'right', 'top', 'bottom'];
 
     const getStartPos = (side: 'left' | 'right' | 'top' | 'bottom') => {
-      if (side === 'left') return { x: RINK_L + 104, y: CY };
-      if (side === 'right') return { x: RINK_R - 104, y: CY };
-      if (side === 'top') return { x: CX, y: RINK_T + 104 };
-      return { x: CX, y: RINK_B - 104 };
+      if (side === 'left') return { x: RINK_L + 108, y: CY };
+      if (side === 'right') return { x: RINK_R - 108, y: CY };
+      if (side === 'top') return { x: CX, y: RINK_T + 108 };
+      return { x: CX, y: RINK_B - 108 };
     };
 
     const mallets: MalletEntity[] = [];
@@ -161,10 +166,12 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
       const isAi = playerCount === 1 && slot.id > 1;
       const side = sides[i];
       const pos = getStartPos(side);
+      const team: 'A' | 'B' = slot.id === 1 || slot.id === 3 ? 'A' : 'B';
       mallets.push({
         id: slot.id,
         name: isAi ? `AI ${slot.colorName}` : `${slot.label} ${slot.colorName}`,
         isAi,
+        team,
         color: slot.hex,
         glow: slot.glowRgba,
         x: pos.x,
@@ -181,7 +188,7 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
 
     const syncHud = () => {
       setHudScores(
-        mallets.map((m) => ({ id: m.id, score: m.score, color: m.color, isAi: m.isAi }))
+        mallets.map((m) => ({ id: m.id, score: m.score, color: m.color, isAi: m.isAi, team: m.team }))
       );
     };
     syncHud();
@@ -191,13 +198,13 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
       const baseAngle = portraitTwoSide
         ? Math.PI * 0.5 + (Math.random() - 0.5) * 0.9 + (Math.random() < 0.5 ? 0 : Math.PI)
         : (Math.random() - 0.5) * 1.1 + (Math.random() < 0.5 ? 0 : Math.PI);
-      const spd = isBonus ? 330 : 265;
+      const spd = isBonus ? 345 : 280;
       pucks.push({
         x: CX,
         y: CY,
         vx: Math.cos(baseAngle) * spd,
         vy: Math.sin(baseAngle) * spd,
-        radius: isBonus ? 20 : 25,
+        radius: isBonus ? 22 : 28,
         isBonus,
         lastTouchId: null,
         trail: [],
@@ -208,31 +215,34 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
     const sparks: RinkSpark[] = [];
     const banners: GoalBanner[] = [];
     const scuffMarks: Array<{ x: number; y: number; a: number; len: number }> = Array.from(
-      { length: 24 },
+      { length: 26 },
       () => ({
         x: RINK_L + 40 + Math.random() * (RINK_W - 80),
         y: RINK_T + 40 + Math.random() * (RINK_H - 80),
         a: Math.random() * Math.PI,
-        len: 14 + Math.random() * 28,
+        len: 16 + Math.random() * 28,
       })
     );
 
+    let elapsed = 0;
     let countdownTimer = 2.4;
     let lastCountdown = 3;
     let timerLeft = MATCH_DURATION;
-    let bonusSpawnTimer = 15;
+    let bonusSpawnTimer = 14;
     let goalStrobeTimer = 0;
     let goalStrobeColor = '#22D3EE';
     let shakePower = 0;
     let finished = false;
     let rafId = 0;
+    let countdownClearTimer: number | null = null;
     let lastTime = performance.now();
     let hudSecTracker = MATCH_DURATION;
 
     soundEngine.playCountdownTick(false);
 
-    const spawnSparks = (x: number, y: number, color: string, count = 14, speed = 300) => {
+    const spawnSparks = (x: number, y: number, color: string, count = 14, speed = 320) => {
       for (let i = 0; i < count; i++) {
+        if (sparks.length >= 90) sparks.shift();
         const a = Math.random() * Math.PI * 2;
         const s = (0.3 + Math.random() * 0.85) * speed;
         sparks.push({
@@ -240,10 +250,10 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
           y,
           vx: Math.cos(a) * s,
           vy: Math.sin(a) * s,
-          life: 0.25 + Math.random() * 0.25,
+          life: 0.26 + Math.random() * 0.24,
           maxLife: 0.5,
           color,
-          size: 2 + Math.random() * 3,
+          size: 2.5 + Math.random() * 3.2,
         });
       }
     };
@@ -300,56 +310,144 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
       } else {
         m.x = Math.max(RINK_L + r + 4, Math.min(RINK_R - r - 4, m.x));
         m.y = Math.max(RINK_T + r + 4, Math.min(RINK_B - r - 4, m.y));
-        if (m.homeSide === 'left') m.x = Math.min(CX + 50, m.x);
-        if (m.homeSide === 'right') m.x = Math.max(CX - 50, m.x);
-        if (m.homeSide === 'top') m.y = Math.min(CY + 50, m.y);
-        if (m.homeSide === 'bottom') m.y = Math.max(CY - 50, m.y);
+        if (m.homeSide === 'left') m.x = Math.min(CX + 56, m.x);
+        if (m.homeSide === 'right') m.x = Math.max(CX - 56, m.x);
+        if (m.homeSide === 'top') m.y = Math.min(CY + 56, m.y);
+        if (m.homeSide === 'bottom') m.y = Math.max(CY - 56, m.y);
       }
     };
 
     const finishMatch = () => {
       if (finished) return;
       finished = true;
-      const topScore = Math.max(...mallets.map((m) => m.score));
-      const winners = mallets.filter((m) => m.score === topScore);
-      const entries = mallets.map((m) => ({
-        slotId: m.id,
-        name: m.name,
-        isAi: m.isAi,
-        colorHex: m.color,
-        scoreLabel: `${m.score} ${m.score === 1 ? 'GOAL' : 'GOALS'}`,
-        numericScore: m.score,
-        isWinner: m.score === topScore,
-      }));
-      const matchResult: MatchResult = {
-        headline:
-          winners.length === 1 ? `${winners[0].name} Wins!` : 'Overtime Ice Draw!',
-        subline: 'Electric Ice Rink Clash complete.',
-        winningHumanIds: winners.filter((w) => !w.isAi).map((w) => w.id),
-        entries,
-      };
+      let matchResult: MatchResult;
+      if (isTeamMode) {
+        const teamAScore = mallets.filter((m) => m.team === 'A').reduce((sum, m) => sum + m.score, 0);
+        const teamBScore = mallets.filter((m) => m.team === 'B').reduce((sum, m) => sum + m.score, 0);
+        const winTeam: 'A' | 'B' | null =
+          teamAScore > teamBScore ? 'A' : teamBScore > teamAScore ? 'B' : null;
+        matchResult = {
+          headline:
+            winTeam === 'A'
+              ? 'Team Blue Wins!'
+              : winTeam === 'B'
+              ? 'Team Pink Wins!'
+              : '2v2 Ice Rink Draw!',
+          subline: `Team A ${teamAScore} · Team B ${teamBScore}`,
+          winningHumanIds: winTeam ? mallets.filter((m) => m.team === winTeam).map((m) => m.id) : [],
+          entries: mallets.map((m) => ({
+            slotId: m.id,
+            name: `${m.name} (Team ${m.team})`,
+            isAi: m.isAi,
+            colorHex: m.color,
+            scoreLabel: `${m.score} ${m.score === 1 ? 'GOAL' : 'GOALS'}`,
+            numericScore: m.score,
+            isWinner: winTeam ? m.team === winTeam : true,
+          })),
+        };
+      } else {
+        const topScore = Math.max(...mallets.map((m) => m.score));
+        const winners = mallets.filter((m) => m.score === topScore);
+        matchResult = {
+          headline:
+            winners.length === 1 ? `${winners[0].name} Wins!` : 'Overtime Ice Draw!',
+          subline: 'Electric Ice Rink Clash complete.',
+          winningHumanIds: winners.filter((w) => !w.isAi).map((w) => w.id),
+          entries: mallets.map((m) => ({
+            slotId: m.id,
+            name: m.name,
+            isAi: m.isAi,
+            colorHex: m.color,
+            scoreLabel: `${m.score} ${m.score === 1 ? 'GOAL' : 'GOALS'}`,
+            numericScore: m.score,
+            isWinner: m.score === topScore,
+          })),
+        };
+      }
       soundEngine.playVictory();
       setResult(matchResult);
       onMatchComplete(matchResult);
     };
 
+    const drawGoalNetting = (x0: number, y0: number, w: number, h: number, color: string, vertical: boolean) => {
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(x0, y0, w, h, 8);
+      ctx.fillStyle = '#040914';
+      ctx.fill();
+      ctx.clip();
+
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.25)';
+      ctx.lineWidth = 1.4;
+      for (let d = -Math.max(w, h); d < w + h; d += 10) {
+        ctx.beginPath();
+        ctx.moveTo(x0 + d, y0);
+        ctx.lineTo(x0 + d + h, y0 + h);
+        ctx.moveTo(x0 + d + h, y0);
+        ctx.lineTo(x0 + d, y0 + h);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.roundRect(x0, y0, w, h, 8);
+      ctx.stroke();
+
+      // Glowing laser goal-mouth posts
+      ctx.fillStyle = '#FFFFFF';
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.5;
+      const postA = vertical ? { x: x0 + w * 0.5, y: y0 } : { x: x0, y: y0 + h * 0.5 };
+      const postB = vertical ? { x: x0 + w * 0.5, y: y0 + h } : { x: x0 + w, y: y0 + h * 0.5 };
+      [postA, postB].forEach((p) => {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      });
+      ctx.restore();
+    };
+
     const drawRink = (vLeft: number, vTop: number, vRight: number, vBottom: number) => {
-      // Dark outer stadium arena casing covering entire screen
       ctx.fillStyle = '#040B18';
       ctx.fillRect(vLeft, vTop, vRight - vLeft, vBottom - vTop);
 
-      // Outer brushed aluminum / neon rail frame
+      // Sculpted Stadium Aluminum Frame
       const frameGrad = ctx.createLinearGradient(0, 0, ARENA_W, ARENA_H);
       frameGrad.addColorStop(0, '#1E3A5F');
       frameGrad.addColorStop(0.5, '#0F172A');
       frameGrad.addColorStop(1, '#1E293B');
       ctx.fillStyle = frameGrad;
       ctx.beginPath();
-      ctx.roundRect(RINK_L - 14, RINK_T - 14, RINK_W + 28, RINK_H + 28, CORNER_R + 10);
+      ctx.roundRect(RINK_L - 16, RINK_T - 16, RINK_W + 32, RINK_H + 32, CORNER_R + 12);
       ctx.fill();
-      ctx.lineWidth = 3.5;
+      ctx.lineWidth = 4;
       ctx.strokeStyle = goalStrobeTimer > 0 ? goalStrobeColor : '#38BDF8';
       ctx.stroke();
+
+      // Stadium LED Rim Studs
+      const ledColor = goalStrobeTimer > 0 ? goalStrobeColor : '#22D3EE';
+      for (let lx = RINK_L + 40; lx <= RINK_R - 40; lx += 52) {
+        [RINK_T - 8, RINK_B + 8].forEach((ly, rowIdx) => {
+          const on = Math.sin(elapsed * 8 + lx * 0.05 + rowIdx) > -0.2;
+          ctx.fillStyle = on ? ledColor : '#1E293B';
+          ctx.beginPath();
+          ctx.arc(lx, ly, 3.2, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      }
+      for (let ly = RINK_T + 40; ly <= RINK_B - 40; ly += 52) {
+        [RINK_L - 8, RINK_R + 8].forEach((lx, colIdx) => {
+          const on = Math.sin(elapsed * 8 + ly * 0.05 + colIdx) > -0.2;
+          ctx.fillStyle = on ? ledColor : '#1E293B';
+          ctx.beginPath();
+          ctx.arc(lx, ly, 3.2, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      }
 
       // Glossy Electric Ice Sheet
       ctx.save();
@@ -358,14 +456,14 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
       ctx.clip();
 
       const iceGrad = ctx.createRadialGradient(CX, CY - 40, 30, CX, CY, Math.max(RINK_W, RINK_H) * 0.68);
-      iceGrad.addColorStop(0, '#E8F7FF');
-      iceGrad.addColorStop(0.55, '#CBEAFE');
-      iceGrad.addColorStop(1, '#94CBEF');
+      iceGrad.addColorStop(0, '#F0FAFF');
+      iceGrad.addColorStop(0.52, '#CFEFFF');
+      iceGrad.addColorStop(1, '#92C7EE');
       ctx.fillStyle = iceGrad;
       ctx.fillRect(RINK_L, RINK_T, RINK_W, RINK_H);
 
-      // Subtle glossy diagonal ice sheen bands
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+      // Diagonal Ice Sheen Bands
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
       ctx.beginPath();
       ctx.moveTo(RINK_L + RINK_W * 0.14, RINK_T);
       ctx.lineTo(RINK_L + RINK_W * 0.34, RINK_T);
@@ -374,7 +472,7 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
       ctx.closePath();
       ctx.fill();
 
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
       ctx.beginPath();
       ctx.moveTo(RINK_L + RINK_W * 0.62, RINK_T);
       ctx.lineTo(RINK_L + RINK_W * 0.72, RINK_T);
@@ -384,8 +482,8 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
       ctx.fill();
 
       // Ice scuff marks
-      ctx.strokeStyle = 'rgba(255,255,255,0.45)';
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = 'rgba(255,255,255,0.48)';
+      ctx.lineWidth = 1.6;
       for (const sc of scuffMarks) {
         ctx.beginPath();
         ctx.moveTo(sc.x, sc.y);
@@ -393,9 +491,9 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
         ctx.stroke();
       }
 
-      // Rink Lines (Center red line + Blue lines)
+      // Rink Lines
       if (!isFourWay && portraitTwoSide) {
-        ctx.strokeStyle = 'rgba(37, 99, 235, 0.42)';
+        ctx.strokeStyle = 'rgba(37, 99, 235, 0.44)';
         ctx.lineWidth = 6;
         [RINK_T + RINK_H * 0.31, RINK_B - RINK_H * 0.31].forEach((by) => {
           ctx.beginPath();
@@ -403,15 +501,14 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
           ctx.lineTo(RINK_R, by);
           ctx.stroke();
         });
-
-        ctx.strokeStyle = 'rgba(225, 29, 72, 0.52)';
+        ctx.strokeStyle = 'rgba(225, 29, 72, 0.54)';
         ctx.lineWidth = 7;
         ctx.beginPath();
         ctx.moveTo(RINK_L, CY);
         ctx.lineTo(RINK_R, CY);
         ctx.stroke();
       } else if (!isFourWay) {
-        ctx.strokeStyle = 'rgba(37, 99, 235, 0.42)';
+        ctx.strokeStyle = 'rgba(37, 99, 235, 0.44)';
         ctx.lineWidth = 6;
         [RINK_L + RINK_W * 0.31, RINK_R - RINK_W * 0.31].forEach((bx) => {
           ctx.beginPath();
@@ -419,15 +516,14 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
           ctx.lineTo(bx, RINK_B);
           ctx.stroke();
         });
-
-        ctx.strokeStyle = 'rgba(225, 29, 72, 0.52)';
+        ctx.strokeStyle = 'rgba(225, 29, 72, 0.54)';
         ctx.lineWidth = 7;
         ctx.beginPath();
         ctx.moveTo(CX, RINK_T);
         ctx.lineTo(CX, RINK_B);
         ctx.stroke();
       } else {
-        ctx.strokeStyle = 'rgba(37, 99, 235, 0.35)';
+        ctx.strokeStyle = 'rgba(37, 99, 235, 0.36)';
         ctx.lineWidth = 5;
         ctx.beginPath();
         ctx.moveTo(CX, RINK_T);
@@ -437,33 +533,34 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
         ctx.stroke();
       }
 
-      // Center Faceoff Circle
-      ctx.strokeStyle = 'rgba(14, 116, 144, 0.5)';
-      ctx.lineWidth = 4;
+      // Center Faceoff Ring
+      ctx.strokeStyle = 'rgba(14, 116, 144, 0.54)';
+      ctx.lineWidth = 4.5;
       ctx.beginPath();
-      ctx.arc(CX, CY, 66, 0, Math.PI * 2);
+      ctx.arc(CX, CY, 74, 0, Math.PI * 2);
       ctx.stroke();
 
-      ctx.fillStyle = 'rgba(14, 165, 233, 0.22)';
+      ctx.fillStyle = 'rgba(14, 165, 233, 0.25)';
       ctx.beginPath();
-      ctx.arc(CX, CY, 16, 0, Math.PI * 2);
+      ctx.arc(CX, CY, 18, 0, Math.PI * 2);
       ctx.fill();
 
       // Goal Creases
       mallets.forEach((m) => {
         ctx.save();
-        ctx.fillStyle = `${m.color}30`;
-        ctx.strokeStyle = m.color;
-        ctx.lineWidth = 4;
+        const creaseColor = isTeamMode ? (m.team === 'A' ? '#38BDF8' : '#FB7185') : m.color;
+        ctx.fillStyle = `${creaseColor}34`;
+        ctx.strokeStyle = creaseColor;
+        ctx.lineWidth = 4.5;
         ctx.beginPath();
         if (m.homeSide === 'left') {
-          ctx.arc(RINK_L, CY, GOAL_HALF_V - 10, -Math.PI / 2, Math.PI / 2);
+          ctx.arc(RINK_L, CY, GOAL_HALF_V - 8, -Math.PI / 2, Math.PI / 2);
         } else if (m.homeSide === 'right') {
-          ctx.arc(RINK_R, CY, GOAL_HALF_V - 10, Math.PI / 2, (Math.PI * 3) / 2);
+          ctx.arc(RINK_R, CY, GOAL_HALF_V - 8, Math.PI / 2, (Math.PI * 3) / 2);
         } else if (m.homeSide === 'top') {
-          ctx.arc(CX, RINK_T, GOAL_HALF_H - 10, 0, Math.PI);
+          ctx.arc(CX, RINK_T, GOAL_HALF_H - 8, 0, Math.PI);
         } else {
-          ctx.arc(CX, RINK_B, GOAL_HALF_H - 10, Math.PI, Math.PI * 2);
+          ctx.arc(CX, RINK_B, GOAL_HALF_H - 8, Math.PI, Math.PI * 2);
         }
         ctx.fill();
         ctx.stroke();
@@ -472,81 +569,91 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
 
       ctx.restore();
 
-      // Crisp Inner Ice Rim Bevel
-      ctx.strokeStyle = 'rgba(14, 165, 233, 0.65)';
-      ctx.lineWidth = 4;
+      // Crisp Ice Rim Bevel
+      ctx.strokeStyle = 'rgba(14, 165, 233, 0.72)';
+      ctx.lineWidth = 4.5;
       ctx.beginPath();
       ctx.roundRect(RINK_L, RINK_T, RINK_W, RINK_H, CORNER_R);
       ctx.stroke();
 
-      // Recessed Glowing Goal Slots + Netting
+      // Recessed Braided-Net Goal Cages
       mallets.forEach((m) => {
-        ctx.save();
-        ctx.fillStyle = '#040914';
-        ctx.strokeStyle = m.color;
-        ctx.lineWidth = 4;
+        const cageColor = isTeamMode ? (m.team === 'A' ? '#38BDF8' : '#FB7185') : m.color;
         if (m.homeSide === 'left') {
-          ctx.fillRect(RINK_L - 16, CY - GOAL_HALF_V, 18, GOAL_HALF_V * 2);
-          ctx.strokeRect(RINK_L - 16, CY - GOAL_HALF_V, 18, GOAL_HALF_V * 2);
+          drawGoalNetting(RINK_L - 18, CY - GOAL_HALF_V, 20, GOAL_HALF_V * 2, cageColor, true);
         } else if (m.homeSide === 'right') {
-          ctx.fillRect(RINK_R - 2, CY - GOAL_HALF_V, 18, GOAL_HALF_V * 2);
-          ctx.strokeRect(RINK_R - 2, CY - GOAL_HALF_V, 18, GOAL_HALF_V * 2);
+          drawGoalNetting(RINK_R - 2, CY - GOAL_HALF_V, 20, GOAL_HALF_V * 2, cageColor, true);
         } else if (m.homeSide === 'top') {
-          ctx.fillRect(CX - GOAL_HALF_H, RINK_T - 16, GOAL_HALF_H * 2, 18);
-          ctx.strokeRect(CX - GOAL_HALF_H, RINK_T - 16, GOAL_HALF_H * 2, 18);
+          drawGoalNetting(CX - GOAL_HALF_H, RINK_T - 18, GOAL_HALF_H * 2, 20, cageColor, false);
         } else {
-          ctx.fillRect(CX - GOAL_HALF_H, RINK_B - 2, GOAL_HALF_H * 2, 18);
-          ctx.strokeRect(CX - GOAL_HALF_H, RINK_B - 2, GOAL_HALF_H * 2, 18);
+          drawGoalNetting(CX - GOAL_HALF_H, RINK_B - 2, GOAL_HALF_H * 2, 20, cageColor, false);
         }
-        ctx.restore();
       });
     };
 
     const drawMallet = (m: MalletEntity) => {
       const r = m.radius;
-      // Soft Ice Contact Shadow
+
+      // Ice Contact Shadow
       ctx.save();
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.34)';
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.36)';
       ctx.beginPath();
-      ctx.arc(m.x + 4, m.y + 7, r + 2, 0, Math.PI * 2);
+      ctx.arc(m.x + 4, m.y + 8, r + 2, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
 
-      // Dash halo
-      if (m.dashTimer > 0) {
+      if (isTeamMode) {
         ctx.save();
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 3.5;
+        ctx.strokeStyle = m.team === 'A' ? 'rgba(56,189,248,0.88)' : 'rgba(251,113,133,0.88)';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([7, 5]);
         ctx.beginPath();
-        ctx.arc(m.x, m.y, r + 6, 0, Math.PI * 2);
+        ctx.arc(m.x, m.y, r + 8, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
 
-      // Outer Beveled Metallic Collar
-      const collarGrad = ctx.createRadialGradient(m.x - 6, m.y - 6, 4, m.x, m.y, r);
-      collarGrad.addColorStop(0, '#FFFFFF');
-      collarGrad.addColorStop(0.32, m.color);
-      collarGrad.addColorStop(0.85, m.color);
-      collarGrad.addColorStop(1, '#0F172A');
-      ctx.fillStyle = collarGrad;
+      if (m.dashTimer > 0) {
+        ctx.save();
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(m.x, m.y, r + 6 + (0.24 - m.dashTimer) * 28, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Chrome Outer Bumper Rim
+      const rimGrad = ctx.createRadialGradient(m.x - r * 0.25, m.y - r * 0.25, 4, m.x, m.y, r);
+      rimGrad.addColorStop(0, '#FFFFFF');
+      rimGrad.addColorStop(0.28, m.color);
+      rimGrad.addColorStop(0.84, m.color);
+      rimGrad.addColorStop(1, '#0F172A');
+      ctx.fillStyle = rimGrad;
       ctx.beginPath();
       ctx.arc(m.x, m.y, r, 0, Math.PI * 2);
       ctx.fill();
-      ctx.lineWidth = 2.5;
-      ctx.strokeStyle = '#0F172A';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#090514';
       ctx.stroke();
 
-      // Recessed Grip Trough
-      ctx.fillStyle = 'rgba(9, 5, 20, 0.32)';
+      // Specular Rim Accent
+      ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, r - 4, -Math.PI * 0.85, -Math.PI * 0.15);
+      ctx.stroke();
+
+      // Recessed Dark Grip Trough
+      ctx.fillStyle = 'rgba(9, 5, 20, 0.36)';
       ctx.beginPath();
       ctx.arc(m.x, m.y, r * 0.64, 0, Math.PI * 2);
       ctx.fill();
 
       // Raised 3D Handle Dome
       const knobGrad = ctx.createRadialGradient(
-        m.x - r * 0.16,
-        m.y - r * 0.16,
+        m.x - r * 0.18,
+        m.y - r * 0.18,
         2,
         m.x,
         m.y,
@@ -559,48 +666,48 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
       ctx.beginPath();
       ctx.arc(m.x, m.y, r * 0.45, 0, Math.PI * 2);
       ctx.fill();
-      ctx.lineWidth = 1.8;
-      ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#090514';
       ctx.stroke();
 
-      // Upright Player Tag
       ctx.save();
-      ctx.font = '900 14px "Outfit", sans-serif';
+      ctx.font = '900 15px "Outfit", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 3.5;
+      const tag = m.isAi ? 'AI' : isTeamMode ? `P${m.id}·${m.team}` : `P${m.id}`;
+      ctx.strokeText(tag, m.x, m.y + 0.5);
       ctx.fillStyle = '#FFFFFF';
-      ctx.fillText(m.isAi ? 'AI' : `P${m.id}`, m.x, m.y + 0.5);
+      ctx.fillText(tag, m.x, m.y + 0.5);
       ctx.restore();
     };
 
     const drawPuck = (p: PuckEntity) => {
-      // Motion trail
       for (let i = 1; i < p.trail.length; i++) {
         const pt = p.trail[i];
         const ratio = i / p.trail.length;
         ctx.save();
-        ctx.globalAlpha = ratio * 0.32;
+        ctx.globalAlpha = ratio * 0.36;
         ctx.fillStyle = p.isBonus ? '#FACC15' : '#22D3EE';
         ctx.beginPath();
-        ctx.arc(pt.x, pt.y, p.radius * ratio * 0.9, 0, Math.PI * 2);
+        ctx.arc(pt.x, pt.y, p.radius * ratio * 0.92, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
       }
 
-      // Shadow
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.36)';
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.38)';
       ctx.beginPath();
-      ctx.arc(p.x + 3, p.y + 5, p.radius, 0, Math.PI * 2);
+      ctx.arc(p.x + 3.5, p.y + 6, p.radius, 0, Math.PI * 2);
       ctx.fill();
 
-      // Beveled Vulcanized Puck Body
-      const pGrad = ctx.createRadialGradient(p.x - 5, p.y - 5, 2, p.x, p.y, p.radius);
+      const pGrad = ctx.createRadialGradient(p.x - 6, p.y - 6, 2, p.x, p.y, p.radius);
       if (p.isBonus) {
         pGrad.addColorStop(0, '#FEF9C3');
-        pGrad.addColorStop(0.5, '#F59E0B');
+        pGrad.addColorStop(0.45, '#F59E0B');
         pGrad.addColorStop(1, '#78350F');
       } else {
-        pGrad.addColorStop(0, '#475569');
+        pGrad.addColorStop(0, '#64748B');
         pGrad.addColorStop(0.55, '#0F172A');
         pGrad.addColorStop(1, '#020617');
       }
@@ -610,10 +717,16 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
       ctx.fill();
 
       ctx.strokeStyle = p.isBonus ? '#FDE047' : '#22D3EE';
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = 3;
       ctx.stroke();
 
-      // Metallic Inner Core
+      // Turbine Ring & Core
+      ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.radius * 0.62, 0, Math.PI * 2);
+      ctx.stroke();
+
       ctx.fillStyle = p.isBonus ? '#FFFFFF' : '#38BDF8';
       ctx.beginPath();
       ctx.arc(p.x, p.y, p.radius * 0.32, 0, Math.PI * 2);
@@ -629,6 +742,8 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
         return;
       }
 
+      elapsed += dt;
+
       if (countdownTimer > 0) {
         countdownTimer -= dt;
         const ceil = Math.ceil(countdownTimer);
@@ -640,7 +755,8 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
         if (countdownTimer <= 0) {
           setCountdownText('FACE OFF!');
           soundEngine.playCountdownTick(true);
-          window.setTimeout(() => setCountdownText(''), 550);
+          if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
+          countdownClearTimer = window.setTimeout(() => setCountdownText(''), 550);
         }
       } else if (!finished) {
         timerLeft = Math.max(0, timerLeft - dt);
@@ -653,15 +769,13 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
           finishMatch();
         }
 
-        // Bonus multi-puck drop
         bonusSpawnTimer -= dt;
         if (bonusSpawnTimer <= 0 && pucks.length < 2) {
-          bonusSpawnTimer = 14 + Math.random() * 6;
+          bonusSpawnTimer = 13 + Math.random() * 6;
           spawnPuck(true);
           soundEngine.playPowerUp();
         }
 
-        // Move Mallets
         for (const m of mallets) {
           m.dashTimer = Math.max(0, m.dashTimer - dt);
           m.dashCooldown = Math.max(0, m.dashCooldown - dt);
@@ -670,34 +784,37 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
           const prevY = m.y;
 
           if (m.isAi) {
-            // Smart AI goalie/striker supporting both horizontal and vertical portrait rinks
             const primaryPuck = pucks[0];
             if (primaryPuck) {
               let targetX = m.x;
               let targetY = m.y;
               if (m.homeSide === 'top') {
                 targetX =
-                  primaryPuck.y < CY + 40
+                  primaryPuck.y < CY + 55
                     ? primaryPuck.x
-                    : CX + Math.max(-96, Math.min(96, primaryPuck.x - CX));
+                    : CX + Math.max(-105, Math.min(105, primaryPuck.x - CX));
                 targetY =
-                  primaryPuck.y < CY + 20
-                    ? Math.min(CY - 46, Math.max(RINK_T + 56, primaryPuck.y - 28))
+                  primaryPuck.y < CY + 35
+                    ? Math.min(CY - 48, Math.max(RINK_T + 58, primaryPuck.y - 26))
                     : RINK_T + 96;
               } else {
                 targetX =
-                  primaryPuck.x > CX - 20
-                    ? Math.min(RINK_R - 54, Math.max(CX + 46, primaryPuck.x + 28))
+                  primaryPuck.x > CX - 35
+                    ? Math.min(RINK_R - 58, Math.max(CX + 48, primaryPuck.x + 26))
                     : RINK_R - 96;
                 targetY =
-                  primaryPuck.x > CX - 40
+                  primaryPuck.x > CX - 55
                     ? primaryPuck.y
-                    : CY + Math.max(-96, Math.min(96, primaryPuck.y - CY));
+                    : CY + Math.max(-105, Math.min(105, primaryPuck.y - CY));
               }
               const dx = targetX - m.x;
               const dy = targetY - m.y;
               const dist = Math.hypot(dx, dy);
-              const maxSpeed = 440;
+              if (dist < 85 && m.dashCooldown <= 0 && Math.hypot(primaryPuck.x - m.x, primaryPuck.y - m.y) < 115) {
+                m.dashTimer = 0.22;
+                m.dashCooldown = 1.4;
+              }
+              const maxSpeed = m.dashTimer > 0 ? 640 : 475;
               if (dist > 2) {
                 const step = Math.min(dist, maxSpeed * dt);
                 m.x += (dx / dist) * step;
@@ -708,7 +825,7 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
             const dx = mouseTargetRef.current.x - m.x;
             const dy = mouseTargetRef.current.y - m.y;
             const dist = Math.hypot(dx, dy);
-            const maxStep = 640 * dt;
+            const maxStep = 660 * dt;
             if (dist > 1) {
               const s = Math.min(dist, maxStep);
               m.x += (dx / dist) * s;
@@ -721,13 +838,13 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
             const dy = kb.dx !== 0 || kb.dy !== 0 ? kb.dy : pad.dy;
             if (kb.dash && m.dashCooldown <= 0) {
               m.dashTimer = 0.24;
-              m.dashCooldown = 1.0;
+              m.dashCooldown = 0.95;
               soundEngine.playDash();
               dashReqRef.current[m.id] = false;
             }
             const mag = Math.hypot(dx, dy);
             if (mag > 0.05) {
-              const speed = (m.dashTimer > 0 ? 740 : 480) * Math.min(1, mag);
+              const speed = (m.dashTimer > 0 ? 780 : 510) * Math.min(1, mag);
               m.x += (dx / mag) * speed * dt;
               m.y += (dy / mag) * speed * dt;
             }
@@ -738,29 +855,26 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
           m.vy = (m.y - prevY) / Math.max(0.001, dt);
         }
 
-        // Puck physics
         for (let pi = pucks.length - 1; pi >= 0; pi--) {
           const p = pucks[pi];
           p.x += p.vx * dt;
           p.y += p.vy * dt;
 
-          // Subtle air-table friction + max speed clamp
           p.vx *= Math.pow(0.88, dt);
           p.vy *= Math.pow(0.88, dt);
           const spd = Math.hypot(p.vx, p.vy);
-          if (spd > 920) {
-            p.vx = (p.vx / spd) * 920;
-            p.vy = (p.vy / spd) * 920;
-          } else if (spd < 110) {
+          if (spd > 950) {
+            p.vx = (p.vx / spd) * 950;
+            p.vy = (p.vy / spd) * 950;
+          } else if (spd < 115) {
             const boostAng = Math.atan2(p.vy, p.vx);
-            p.vx = Math.cos(boostAng) * 145;
-            p.vy = Math.sin(boostAng) * 145;
+            p.vx = Math.cos(boostAng) * 155;
+            p.vy = Math.sin(boostAng) * 155;
           }
 
           p.trail.push({ x: p.x, y: p.y });
           if (p.trail.length > 9) p.trail.shift();
 
-          // Mallet collisions
           for (const m of mallets) {
             const dx = p.x - m.x;
             const dy = p.y - m.y;
@@ -775,22 +889,20 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
               const relVx = p.vx - m.vx;
               const relVy = p.vy - m.vy;
               const relDot = relVx * nx + relVy * ny;
-              const impulse = Math.max(360, -relDot * 1.15 + Math.hypot(m.vx, m.vy) * 0.72);
-              const mult = m.dashTimer > 0 ? 1.32 : 1.0;
+              const impulse = Math.max(380, -relDot * 1.15 + Math.hypot(m.vx, m.vy) * 0.74);
+              const mult = m.dashTimer > 0 ? 1.34 : 1.0;
 
               p.vx = nx * impulse * mult + m.vx * 0.35;
               p.vy = ny * impulse * mult + m.vy * 0.35;
               p.lastTouchId = m.id;
 
-              spawnSparks(p.x - nx * p.radius, p.y - ny * p.radius, m.color, 12, 280);
+              spawnSparks(p.x - nx * p.radius, p.y - ny * p.radius, m.color, 13, 300);
               soundEngine.playPuckHit(impulse / 420);
             }
           }
 
-          // Check Goals & Walls
           let scoredAgainst: MalletEntity | null = null;
 
-          // Left wall / goal
           if (p.x - p.radius < RINK_L) {
             const leftMallet = mallets.find((m) => m.homeSide === 'left');
             if (leftMallet && Math.abs(p.y - CY) < GOAL_HALF_V - 4) {
@@ -798,12 +910,11 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
             } else {
               p.x = RINK_L + p.radius;
               p.vx = Math.abs(p.vx) * 0.96;
-              spawnSparks(p.x, p.y, '#38BDF8', 6, 180);
+              spawnSparks(p.x, p.y, '#38BDF8', 6, 185);
               soundEngine.playPuckHit(0.6);
             }
           }
 
-          // Right wall / goal
           if (!scoredAgainst && p.x + p.radius > RINK_R) {
             const rightMallet = mallets.find((m) => m.homeSide === 'right');
             if (rightMallet && Math.abs(p.y - CY) < GOAL_HALF_V - 4) {
@@ -811,12 +922,11 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
             } else {
               p.x = RINK_R - p.radius;
               p.vx = -Math.abs(p.vx) * 0.96;
-              spawnSparks(p.x, p.y, '#38BDF8', 6, 180);
+              spawnSparks(p.x, p.y, '#38BDF8', 6, 185);
               soundEngine.playPuckHit(0.6);
             }
           }
 
-          // Top wall / goal
           if (!scoredAgainst && p.y - p.radius < RINK_T) {
             const topMallet = mallets.find((m) => m.homeSide === 'top');
             if (topMallet && Math.abs(p.x - CX) < GOAL_HALF_H - 4) {
@@ -824,12 +934,11 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
             } else {
               p.y = RINK_T + p.radius;
               p.vy = Math.abs(p.vy) * 0.96;
-              spawnSparks(p.x, p.y, '#38BDF8', 6, 180);
+              spawnSparks(p.x, p.y, '#38BDF8', 6, 185);
               soundEngine.playPuckHit(0.6);
             }
           }
 
-          // Bottom wall / goal
           if (!scoredAgainst && p.y + p.radius > RINK_B) {
             const bottomMallet = mallets.find((m) => m.homeSide === 'bottom');
             if (bottomMallet && Math.abs(p.x - CX) < GOAL_HALF_H - 4) {
@@ -837,7 +946,7 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
             } else {
               p.y = RINK_B - p.radius;
               p.vy = -Math.abs(p.vy) * 0.96;
-              spawnSparks(p.x, p.y, '#38BDF8', 6, 180);
+              spawnSparks(p.x, p.y, '#38BDF8', 6, 185);
               soundEngine.playPuckHit(0.6);
             }
           }
@@ -846,6 +955,13 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
             let scorer: MalletEntity | undefined;
             if (!isFourWay) {
               scorer = mallets.find((m) => m.id !== scoredAgainst!.id);
+            } else if (isTeamMode) {
+              const lastTouch = p.lastTouchId ? mallets.find((m) => m.id === p.lastTouchId) : undefined;
+              if (lastTouch && lastTouch.team !== scoredAgainst.team) {
+                scorer = lastTouch;
+              } else {
+                scorer = mallets.find((m) => m.team !== scoredAgainst!.team);
+              }
             } else {
               if (p.lastTouchId && p.lastTouchId !== scoredAgainst.id) {
                 scorer = mallets.find((m) => m.id === p.lastTouchId);
@@ -855,18 +971,21 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
               }
             }
 
+            const pts = p.isBonus ? 2 : 1;
             if (scorer) {
-              scorer.score += p.isBonus ? 2 : 1;
+              scorer.score += pts;
               goalStrobeColor = scorer.color;
               banners.push({
-                text: `${scorer.isAi ? 'AI' : `P${scorer.id}`} GOAL! +${p.isBonus ? 2 : 1}`,
+                text: isTeamMode
+                  ? `TEAM ${scorer.team} GOAL! +${pts}`
+                  : `${scorer.isAi ? 'AI' : `P${scorer.id}`} GOAL! +${pts}`,
                 color: scorer.color,
                 life: 1.25,
               });
             }
-            goalStrobeTimer = 0.7;
-            shakePower = 12;
-            spawnSparks(p.x, p.y, scorer ? scorer.color : '#FFFFFF', 26, 360);
+            goalStrobeTimer = 0.72;
+            shakePower = 13;
+            spawnSparks(p.x, p.y, scorer ? scorer.color : '#FFFFFF', 28, 360);
             soundEngine.playGoalHorn();
             syncHud();
 
@@ -899,7 +1018,6 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
         if (banners[i].life <= 0) banners.splice(i, 1);
       }
 
-      // Render Full-Stage Frame
       const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, {
         top: '#040B18',
         mid: '#061224',
@@ -952,8 +1070,11 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
     };
 
     rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
-  }, [ARENA_H, ARENA_W, isFourWay, portraitTwoSide, matchSeed, onMatchComplete, playerCount]);
+    return () => {
+      cancelAnimationFrame(rafId);
+      if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
+    };
+  }, [ARENA_H, ARENA_W, isFourWay, isTeamMode, matchSeed, onMatchComplete, playerCount, portraitTwoSide]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1048,20 +1169,28 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
           <Flame className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
         </div>
-        <span className="mt-1 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-1">
-          <Hand className="h-3.5 w-3.5" aria-hidden="true" />
+        <span className="mt-0.5 font-mono text-[11px] font-extrabold tabular-nums opacity-95">
+          {hud.score} {hud.score === 1 ? 'pt' : 'pts'}
+        </span>
+        <span className="text-[10px] sm:text-[11px] font-bold opacity-90 inline-flex items-center gap-1">
+          <Hand className="h-3 w-3" aria-hidden="true" />
           Drag
         </span>
       </button>
     );
   };
 
+  const teamAScore = hudScores.filter((h) => h.team === 'A').reduce((s, h) => s + h.score, 0);
+  const teamBScore = hudScores.filter((h) => h.team === 'B').reduce((s, h) => s + h.score, 0);
+
   return (
     <div className="relative z-10 flex h-[100dvh] w-full flex-col overflow-hidden bg-transparent">
       <GameTopBar
         title="Air Hockey"
         subtitle={
-          isFourWay
+          isTeamMode
+            ? '2v2 Electric Ice · P1+P3 vs P2+P4 · Bonus Golden Puck (+2)'
+            : isFourWay
             ? '4-Crease Electric Ice · 60s Match · Bonus Golden Puck (+2)'
             : 'Electric Ice Rink · First to 5 Goals or 60s Timer'
         }
@@ -1076,26 +1205,34 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
             <span className="rounded-full border border-cyan-500/45 bg-[#141824] px-2.5 py-0.5 font-mono text-xs sm:text-sm font-extrabold tabular-nums text-cyan-200 shadow-xs">
               {timeLeft}s
             </span>
-            {hudScores.map((h) => {
-              const slot = PLAYER_SLOTS.find((s) => s.id === h.id)!;
-              return (
-                <span
-                  key={h.id}
-                  className="flex items-center gap-1.5 rounded-full border bg-[#141824] px-2 py-0.5 font-mono text-xs font-extrabold tabular-nums text-white shadow-xs"
-                  style={{ borderColor: h.color }}
-                >
+            {isTeamMode ? (
+              <span className="flex items-center gap-2 rounded-full border border-sky-400/45 bg-[#141824] px-2.5 py-0.5 font-mono text-xs font-extrabold tabular-nums text-white">
+                <span className="text-sky-300">A {teamAScore}</span>
+                <span className="text-slate-400">vs</span>
+                <span className="text-rose-300">{teamBScore} B</span>
+              </span>
+            ) : (
+              hudScores.map((h) => {
+                const slot = PLAYER_SLOTS.find((s) => s.id === h.id)!;
+                return (
                   <span
-                    className={`player-badge-round p${h.id} flex h-5 w-5 items-center justify-center text-[10px] font-extrabold`}
-                    style={{
-                      color: slot.id === 4 ? '#422006' : slot.id === 3 ? '#052E16' : '#FFFFFF',
-                    }}
+                    key={h.id}
+                    className="flex items-center gap-1.5 rounded-full border bg-[#141824] px-2 py-0.5 font-mono text-xs font-extrabold tabular-nums text-white shadow-xs"
+                    style={{ borderColor: h.color }}
                   >
-                    {h.isAi ? 'AI' : `P${h.id}`}
+                    <span
+                      className={`player-badge-round p${h.id} flex h-5 w-5 items-center justify-center text-[10px] font-extrabold`}
+                      style={{
+                        color: slot.id === 4 ? '#422006' : slot.id === 3 ? '#052E16' : '#FFFFFF',
+                      }}
+                    >
+                      {h.isAi ? 'AI' : `P${h.id}`}
+                    </span>
+                    <span>{h.score}</span>
                   </span>
-                  <span>{h.score}</span>
-                </span>
-              );
-            })}
+                );
+              })
+            )}
           </div>
         }
       />
@@ -1122,6 +1259,11 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
 
         {playerCount === 1 ? (
           renderRoundCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : playerCount === 2 ? (
+          <>
+            {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
+            {renderRoundCorner(2, 'absolute top-2.5 right-2.5')}
+          </>
         ) : (
           <>
             {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}

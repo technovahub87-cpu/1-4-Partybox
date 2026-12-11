@@ -164,6 +164,7 @@ export const StarCatcherGame: React.FC<ActiveGameProps> = ({
     let hudSyncTimer = 0;
     let finished = false;
     let rafId = 0;
+    let countdownClearTimer: number | null = null;
     let lastTime = performance.now();
 
     const syncHud = () => setHudPlayers(players.map((p) => ({ ...p, trail: [] })));
@@ -172,6 +173,7 @@ export const StarCatcherGame: React.FC<ActiveGameProps> = ({
 
     const spawnBurst = (x: number, y: number, color: string, count = 14) => {
       for (let i = 0; i < count; i++) {
+        if (particles.length >= 90) particles.shift();
         const a = Math.random() * Math.PI * 2;
         const spd = 65 + Math.random() * 210;
         particles.push({
@@ -582,7 +584,7 @@ export const StarCatcherGame: React.FC<ActiveGameProps> = ({
     };
 
     const tick = (now: number) => {
-      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      const dt = Math.min(0.032, (now - lastTime) / 1000);
       lastTime = now;
 
       if (!isPausedRef.current && !finished) {
@@ -614,7 +616,8 @@ export const StarCatcherGame: React.FC<ActiveGameProps> = ({
           if (countdownTimer <= 0) {
             setCountdownText('GO!');
             soundEngine.playCountdownTick(true);
-            setTimeout(() => setCountdownText(''), 500);
+            if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
+            countdownClearTimer = window.setTimeout(() => setCountdownText(''), 500);
           }
         } else {
           remaining = Math.max(0, remaining - dt);
@@ -644,6 +647,7 @@ export const StarCatcherGame: React.FC<ActiveGameProps> = ({
               vx = (Math.random() - 0.5) * 165;
             }
 
+            if (skyObjects.length >= 26) skyObjects.shift();
             skyObjects.push({
               id: nextObjId++,
               kind,
@@ -770,6 +774,7 @@ export const StarCatcherGame: React.FC<ActiveGameProps> = ({
                   screenShake = 0.45;
                   soundEngine.playMeteorHit();
                   spawnBurst(obj.x, obj.y, '#EF4444', 20);
+                  if (callouts.length >= 14) callouts.shift();
                   callouts.push({
                     x: obj.x,
                     y: obj.y - 24,
@@ -782,6 +787,7 @@ export const StarCatcherGame: React.FC<ActiveGameProps> = ({
                   p.score += 10 * mult;
                   soundEngine.playPowerUp();
                   spawnBurst(obj.x, obj.y, '#E879F9', 16);
+                  if (callouts.length >= 14) callouts.shift();
                   callouts.push({
                     x: obj.x,
                     y: obj.y - 24,
@@ -799,6 +805,7 @@ export const StarCatcherGame: React.FC<ActiveGameProps> = ({
                   p.score += pts;
                   soundEngine.playStarCatch(isComet);
                   spawnBurst(obj.x, obj.y, isComet ? '#38BDF8' : '#FACC15', isComet ? 20 : 12);
+                  if (callouts.length >= 14) callouts.shift();
                   callouts.push({
                     x: obj.x,
                     y: obj.y - 24,
@@ -839,6 +846,7 @@ export const StarCatcherGame: React.FC<ActiveGameProps> = ({
 
     return () => {
       cancelAnimationFrame(rafId);
+      if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
       window.removeEventListener('keydown', keyDown);
       window.removeEventListener('keyup', keyUp);
       canvas.removeEventListener('pointerdown', onCanvasPointerDown);
@@ -901,7 +909,7 @@ export const StarCatcherGame: React.FC<ActiveGameProps> = ({
         </div>
         <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5">
           <Hand className="h-3 w-3" aria-hidden="true" />
-          Dash!
+          {`${hud.score} pts`}
         </span>
       </button>
     );
@@ -968,6 +976,11 @@ export const StarCatcherGame: React.FC<ActiveGameProps> = ({
 
         {playerCount === 1 ? (
           renderRoundCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : playerCount === 2 ? (
+          <>
+            {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
+            {renderRoundCorner(2, 'absolute top-2.5 right-2.5')}
+          </>
         ) : (
           <>
             {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}

@@ -19,7 +19,7 @@ export const GameResultOverlay: React.FC<GameResultOverlayProps> = ({
   onSurpriseNext,
   onBackToLobby,
 }) => {
-  const { selectedMode, partyRun, onRestartPartyRun } = useGameModeContext();
+  const { selectedMode, partyRun, onRestartPartyRun, winStreaks, lastWinCallout } = useGameModeContext();
   const sorted = [...result.entries].sort((a, b) => b.numericScore - a.numericScore);
 
   const is2v2 = selectedMode === '2v2';
@@ -97,8 +97,13 @@ export const GameResultOverlay: React.FC<GameResultOverlayProps> = ({
               ? `Final standings across ${partyRun.totalRounds} party games`
               : result.subline}
           </p>
+          {!isPartyFinal && lastWinCallout && (
+            <div className="mt-2 inline-flex items-center gap-1.5 rounded-xl border border-amber-500/55 bg-gradient-to-r from-amber-100 via-orange-50 to-amber-100 px-3 py-1 font-display text-xs font-extrabold text-amber-950 shadow-xs">
+              <span>{lastWinCallout}</span>
+            </div>
+          )}
           {!isPartyFinal && result.highlights && result.highlights.length > 0 && (
-            <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5">
+            <div className="mt-2.5 flex flex-wrap items-center justify-center gap-1.5">
               {result.highlights.map((item) => (
                 <span
                   key={item}
@@ -213,6 +218,11 @@ export const GameResultOverlay: React.FC<GameResultOverlayProps> = ({
                     <span>{entry.name}</span>
                     {entry.isWinner && (
                       <Trophy className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
+                    )}
+                    {(winStreaks[entry.slotId] ?? 0) >= 2 && (
+                      <span className="rounded-md bg-amber-200/85 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-950">
+                        🔥 {winStreaks[entry.slotId]}x
+                      </span>
                     )}
                   </div>
                 </div>
