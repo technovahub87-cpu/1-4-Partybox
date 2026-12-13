@@ -1,17 +1,17 @@
 <svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Party Box 1-4 App Icon">
   <defs>
     <!-- Rounded Square Master Badge Background -->
-    <radialGradient id="iconBg" cx="50%" cy="36%" r="74%">
-      <stop offset="0%" stop-color="#5B21B6" />
-      <stop offset="48%" stop-color="#28125E" />
-      <stop offset="100%" stop-color="#0B051A" />
+    <radialGradient id="iconBg" cx="50%" cy="38%" r="74%">
+      <stop offset="0%" stop-color="#4C1D95" />
+      <stop offset="52%" stop-color="#21104C" />
+      <stop offset="100%" stop-color="#090416" />
     </radialGradient>
     <linearGradient id="iconBezel" x1="32" y1="16" x2="480" y2="496" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#FFFBEB" />
-      <stop offset="26%" stop-color="#FDE047" />
-      <stop offset="52%" stop-color="#F8FAFC" />
-      <stop offset="78%" stop-color="#38BDF8" />
-      <stop offset="100%" stop-color="#B45309" />
+      <stop offset="25%" stop-color="#FDE047" />
+      <stop offset="50%" stop-color="#F8FAFC" />
+      <stop offset="76%" stop-color="#38BDF8" />
+      <stop offset="100%" stop-color="#D97706" />
     </linearGradient>
     <linearGradient id="ringMetal" x1="88" y1="64" x2="424" y2="448" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#FFFFFF" />
@@ -21,10 +21,33 @@
       <stop offset="100%" stop-color="#92400E" />
     </linearGradient>
     <linearGradient id="chassisGrad" x1="256" y1="78" x2="256" y2="434" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#334155" />
-      <stop offset="50%" stop-color="#141B31" />
-      <stop offset="100%" stop-color="#060813" />
+      <stop offset="0%" stop-color="#3B4966" />
+      <stop offset="48%" stop-color="#182038" />
+      <stop offset="100%" stop-color="#070A16" />
     </linearGradient>
+
+    <!-- Balanced 4-Player Crystal Wing Gradients -->
+    <linearGradient id="greenArm" x1="182" y1="24" x2="330" y2="212" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#86EFAC" />
+      <stop offset="50%" stop-color="#22C55E" />
+      <stop offset="100%" stop-color="#15803D" />
+    </linearGradient>
+    <linearGradient id="yellowArm" x1="182" y1="300" x2="330" y2="488" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FEF08A" />
+      <stop offset="52%" stop-color="#FACC15" />
+      <stop offset="100%" stop-color="#D97706" />
+    </linearGradient>
+    <linearGradient id="redArm" x1="24" y1="182" x2="212" y2="330" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF8FA3" />
+      <stop offset="50%" stop-color="#FF2E54" />
+      <stop offset="100%" stop-color="#9F1239" />
+    </linearGradient>
+    <linearGradient id="blueArm" x1="300" y1="182" x2="488" y2="330" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#93C5FD" />
+      <stop offset="50%" stop-color="#2563EB" />
+      <stop offset="100%" stop-color="#1E40AF" />
+    </linearGradient>
+
     <radialGradient id="coreGem" cx="36%" cy="30%" r="72%">
       <stop offset="0%" stop-color="#FFFFFF" />
       <stop offset="30%" stop-color="#E0F2FE" />
@@ -35,64 +58,67 @@
       <stop offset="0%" stop-color="#FFFBEB" />
       <stop offset="42%" stop-color="#FDE047" />
       <stop offset="75%" stop-color="#F59E0B" />
-      <stop offset="100%" stop-color="#78350F" />
+      <stop offset="100%" stop-color="#92400E" />
     </linearGradient>
   </defs>
 
   <!-- Play Store Master Icon Rounded Square with 3D Extruded Bezel -->
-  <rect x="18" y="24" width="476" height="476" rx="112" fill="#05020C" opacity="0.7" />
+  <rect x="18" y="24" width="476" height="476" rx="112" fill="#05020C" opacity="0.72" />
   <rect x="18" y="18" width="476" height="476" rx="112" fill="url(#iconBg)" stroke="url(#iconBezel)" stroke-width="15" />
   <rect x="38" y="38" width="436" height="436" rx="94" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="4" />
 
   <!-- Subtle Radial Gloss -->
-  <ellipse cx="256" cy="144" rx="196" ry="96" fill="#FFFFFF" fill-opacity="0.08" />
+  <ellipse cx="256" cy="136" rx="186" ry="82" fill="#FFFFFF" fill-opacity="0.08" />
 
   <!-- Deeply Embossed Outer Metallic Ring -->
   <circle cx="256" cy="266" r="184" fill="#04020B" fill-opacity="0.78" />
-  <circle cx="256" cy="256" r="182" fill="url(#chassisGrad)" stroke="url(#ringMetal)" stroke-width="16" />
-  <circle cx="256" cy="256" r="160" stroke="#090514" stroke-width="7" />
-  <circle cx="256" cy="256" r="153" stroke="#FFFFFF" stroke-opacity="0.24" stroke-width="3" stroke-dasharray="22 14" />
+  <circle cx="256" cy="256" r="181" fill="url(#chassisGrad)" stroke="url(#ringMetal)" stroke-width="15" />
+  <circle cx="256" cy="256" r="158" stroke="#090514" stroke-width="7" />
+  <circle cx="256" cy="256" r="152" stroke="#FFFFFF" stroke-opacity="0.24" stroke-width="3" stroke-dasharray="22 14" />
 
   <!-- Embossed Diagonal Steel Spokes -->
-  <path d="M134 134L378 378M378 134L134 378" stroke="#090514" stroke-width="22" stroke-linecap="round" />
-  <path d="M134 134L378 378M378 134L134 378" stroke="#64748B" stroke-width="11" stroke-linecap="round" />
-  <path d="M134 131L378 375M378 131L134 375" stroke="#F8FAFC" stroke-opacity="0.48" stroke-width="3" stroke-linecap="round" />
+  <path d="M128 128L384 384M384 128L128 384" stroke="#090514" stroke-width="22" stroke-linecap="round" />
+  <path d="M128 128L384 384M384 128L128 384" stroke="#64748B" stroke-width="11" stroke-linecap="round" />
+  <path d="M128 125L384 381M384 125L128 381" stroke="#F8FAFC" stroke-opacity="0.48" stroke-width="3" stroke-linecap="round" />
 
-  <!-- Top Wing: 4-Plane Faceted Emerald Crystal -->
+  <!-- Top Wing: 4-Plane Faceted Emerald Green Crystal (P3) -->
   <g>
-    <path d="M256 40L314 142L256 206L198 142L256 40Z" fill="#05020C" transform="translate(0 10)" opacity="0.65" />
-    <path d="M256 40L314 142L256 206L198 142L256 40Z" fill="#16A34A" stroke="#090514" stroke-width="10" stroke-linejoin="round" />
-    <path d="M256 46L256 198L204 142L256 46Z" fill="#4ADE80" />
-    <path d="M256 46L308 142L256 198V46Z" fill="#15803D" />
-    <path d="M256 64L236 134L256 164L276 134L256 64Z" fill="#DCFCE7" fill-opacity="0.6" />
-    <path d="M256 48L224 114L244 128L256 72Z" fill="#FFFFFF" fill-opacity="0.4" />
+    <path d="M256 24L330 142L256 212L182 142L256 24Z" fill="#05020C" transform="translate(0 10)" opacity="0.65" />
+    <path d="M256 24L330 142L256 212L182 142L256 24Z" fill="url(#greenArm)" stroke="#090514" stroke-width="10" stroke-linejoin="round" />
+    <path d="M256 32L256 202L192 142L256 32Z" fill="#4ADE80" />
+    <path d="M256 32L320 142L256 202V32Z" fill="#16A34A" />
+    <path d="M256 52L234 132L256 164L278 132L256 52Z" fill="#DCFCE7" fill-opacity="0.72" />
+    <path d="M256 74L262 94L282 100L262 106L256 126L250 106L230 100L250 94Z" fill="#FFFFFF" fill-opacity="0.92" />
   </g>
 
-  <!-- Bottom Wing: 4-Plane Faceted Topaz Gold Crystal -->
+  <!-- Bottom Wing: 4-Plane Faceted Solar Yellow Crystal (P4) -->
   <g>
-    <path d="M256 472L314 370L256 306L198 370L256 472Z" fill="#05020C" transform="translate(0 10)" opacity="0.65" />
-    <path d="M256 472L314 370L256 306L198 370L256 472Z" fill="#EAB308" stroke="#090514" stroke-width="10" stroke-linejoin="round" />
-    <path d="M256 314L256 466L204 370L256 314Z" fill="#FEF08A" />
-    <path d="M256 314L308 370L256 466V314Z" fill="#B45309" />
-    <path d="M256 344L236 374L256 442L276 374L256 344Z" fill="#FEF9C3" fill-opacity="0.58" />
+    <path d="M256 488L330 370L256 300L182 370L256 488Z" fill="#05020C" transform="translate(0 10)" opacity="0.65" />
+    <path d="M256 488L330 370L256 300L182 370L256 488Z" fill="url(#yellowArm)" stroke="#090514" stroke-width="10" stroke-linejoin="round" />
+    <path d="M256 310L256 480L192 370L256 310Z" fill="#FEF08A" />
+    <path d="M256 310L320 370L256 480V310Z" fill="#EAB308" />
+    <path d="M256 342L234 374L256 454L278 374L256 342Z" fill="#FEF9C3" fill-opacity="0.76" />
+    <path d="M256 386L262 406L282 412L262 418L256 438L250 418L230 412L250 406Z" fill="#FFFFFF" fill-opacity="0.92" />
   </g>
 
-  <!-- Left Wing: 4-Plane Faceted Crimson Ruby Crystal -->
+  <!-- Left Wing: 4-Plane Faceted Crimson Red Crystal (P1) -->
   <g>
-    <path d="M40 256L142 198L206 256L142 314L40 256Z" fill="#05020C" transform="translate(0 10)" opacity="0.65" />
-    <path d="M40 256L142 198L206 256L142 314L40 256Z" fill="#E11D48" stroke="#090514" stroke-width="10" stroke-linejoin="round" />
-    <path d="M46 256L142 204L198 256H46Z" fill="#FB7185" />
-    <path d="M46 256H198L142 308L46 256Z" fill="#9F1239" />
-    <path d="M68 256L138 230L170 256L138 282L68 256Z" fill="#FFE4E6" fill-opacity="0.52" />
+    <path d="M24 256L142 182L212 256L142 330L24 256Z" fill="#05020C" transform="translate(0 10)" opacity="0.65" />
+    <path d="M24 256L142 182L212 256L142 330L24 256Z" fill="url(#redArm)" stroke="#090514" stroke-width="10" stroke-linejoin="round" />
+    <path d="M32 256L142 192L202 256H32Z" fill="#FF6B84" />
+    <path d="M32 256H202L142 320L32 256Z" fill="#E11D48" />
+    <path d="M58 256L136 228L172 256L136 284L58 256Z" fill="#FFE4E6" fill-opacity="0.66" />
+    <path d="M100 230L106 250L126 256L106 262L100 282L94 262L74 256L94 250Z" fill="#FFFFFF" fill-opacity="0.92" />
   </g>
 
-  <!-- Right Wing: 4-Plane Faceted Cobalt Sapphire Crystal -->
+  <!-- Right Wing: 4-Plane Faceted Cobalt Blue Crystal (P2) -->
   <g>
-    <path d="M472 256L370 198L306 256L370 314L472 256Z" fill="#05020C" transform="translate(0 10)" opacity="0.65" />
-    <path d="M472 256L370 198L306 256L370 314L472 256Z" fill="#2563EB" stroke="#090514" stroke-width="10" stroke-linejoin="round" />
-    <path d="M314 256L370 204L466 256H314Z" fill="#60A5FA" />
-    <path d="M314 256H466L370 308L314 256Z" fill="#1E3A8A" />
-    <path d="M342 256L374 230L444 256L374 282L342 256Z" fill="#E0F2FE" fill-opacity="0.54" />
+    <path d="M488 256L370 182L300 256L370 330L488 256Z" fill="#05020C" transform="translate(0 10)" opacity="0.65" />
+    <path d="M488 256L370 182L300 256L370 330L488 256Z" fill="url(#blueArm)" stroke="#090514" stroke-width="10" stroke-linejoin="round" />
+    <path d="M310 256L370 192L480 256H310Z" fill="#60A5FA" />
+    <path d="M310 256H480L370 320L310 256Z" fill="#1D4ED8" />
+    <path d="M340 256L376 228L454 256L376 284L340 256Z" fill="#E0F2FE" fill-opacity="0.68" />
+    <path d="M412 230L418 250L438 256L418 262L412 282L406 262L386 256L406 250Z" fill="#FFFFFF" fill-opacity="0.92" />
   </g>
 
   <!-- Raised Gold Crown Claws -->
@@ -105,23 +131,38 @@
   />
 
   <!-- Embossed Center Core Socket -->
-  <circle cx="256" cy="264" r="84" fill="#04020B" opacity="0.75" />
-  <circle cx="256" cy="256" r="82" fill="#090D1A" stroke="url(#goldProng)" stroke-width="12" />
+  <circle cx="256" cy="264" r="83" fill="#04020B" opacity="0.75" />
+  <circle cx="256" cy="256" r="80" fill="#090D1A" stroke="url(#goldProng)" stroke-width="11" />
 
   <!-- 3D Faceted Diamond Star Core -->
   <path
-    d="M256 166L285 227L346 256L285 285L256 346L227 285L166 256L227 227L256 166Z"
+    d="M256 165L285 227L347 256L285 285L256 347L227 285L165 256L227 227L256 165Z"
     fill="url(#coreGem)"
     stroke="#090514"
     stroke-width="9"
     stroke-linejoin="round"
   />
-  <path d="M256 174L279 233L256 256L233 233L256 174Z" fill="#FFFFFF" fill-opacity="0.82" />
-  <path d="M256 256L174 256L233 233L256 256Z" fill="#E0F2FE" fill-opacity="0.7" />
+  <path d="M256 174L279 233L256 256L233 233L256 174Z" fill="#FFFFFF" fill-opacity="0.86" />
+  <path d="M256 256L174 256L233 233L256 256Z" fill="#E0F2FE" fill-opacity="0.72" />
   <path d="M256 256L338 256L279 279L256 256Z" fill="#0284C7" fill-opacity="0.62" />
   <path d="M256 256L279 279L256 338L233 279L256 256Z" fill="#1E40AF" fill-opacity="0.48" />
 
   <!-- Center Luminous Jewel Heart -->
-  <circle cx="256" cy="256" r="23" fill="#FEF08A" stroke="#090514" stroke-width="7" />
+  <circle cx="256" cy="256" r="22" fill="#FEF08A" stroke="#090514" stroke-width="7" />
   <circle cx="249" cy="249" r="7.5" fill="#FFFFFF" />
+
+  <!-- Balanced 4-Corner Star Accents -->
+  <g>
+    <path d="M86 59L94 78L113 86L94 94L86 113L78 94L59 86L78 78Z" fill="#4ADE80" stroke="#090514" stroke-width="5" stroke-linejoin="round" />
+    <circle cx="86" cy="86" r="5.5" fill="#FFFFFF" />
+
+    <path d="M426 59L434 78L453 86L434 94L426 113L418 94L399 86L418 78Z" fill="#60A5FA" stroke="#090514" stroke-width="5" stroke-linejoin="round" />
+    <circle cx="426" cy="86" r="5.5" fill="#FFFFFF" />
+
+    <path d="M86 399L94 418L113 426L94 434L86 453L78 434L59 426L78 418Z" fill="#FF5C7C" stroke="#090514" stroke-width="5" stroke-linejoin="round" />
+    <circle cx="86" cy="426" r="5.5" fill="#FFFFFF" />
+
+    <path d="M426 399L434 418L453 426L434 434L426 453L418 434L399 426L418 418Z" fill="#FDE047" stroke="#090514" stroke-width="5" stroke-linejoin="round" />
+    <circle cx="426" cy="426" r="5.5" fill="#FFFFFF" />
+  </g>
 </svg>
