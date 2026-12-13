@@ -19,7 +19,7 @@ import { SoccerPenaltyGame } from './components/games/SoccerPenaltyGame';
 import { MemoryGame } from './components/games/MemoryGame';
 import { FiveFruitsGame } from './components/games/FiveFruitsGame';
 import { ReflexRaceGame } from './components/games/ReflexRaceGame';
-import { FarkleGame } from './components/games/FarkleGame';
+import { PinballBumperClashGame } from './components/games/PinballBumperClashGame';
 import { TripleGame } from './components/games/TripleGame';
 import { GuessPersonGame } from './components/games/GuessPersonGame';
 import { GuessAnimalGame } from './components/games/GuessAnimalGame';
@@ -51,7 +51,7 @@ import { StarCatcherGame } from './components/games/StarCatcherGame';
 import { FrogsFightGame } from './components/games/FrogsFightGame';
 import { ChessGame } from './components/games/ChessGame';
 import { MoneyGrabberGame } from './components/games/MoneyGrabberGame';
-import { BrainrotStackGame } from './components/games/BrainrotStackGame';
+import { LaserMirrorDuelGame } from './components/games/LaserMirrorDuelGame';
 import { ExplosiveFestivalGame } from './components/games/ExplosiveFestivalGame';
 import { PiranhaRushGame } from './components/games/PiranhaRushGame';
 import { FrozenBeaksGame } from './components/games/FrozenBeaksGame';
@@ -60,6 +60,11 @@ import { LightFingersGame } from './components/games/LightFingersGame';
 import { HappyBirdsGame } from './components/games/HappyBirdsGame';
 import { RatRaceGame } from './components/games/RatRaceGame';
 import { MathQuizGame } from './components/games/MathQuizGame';
+import { LavaSurfersGame } from './components/games/LavaSurfersGame';
+import { GhostBustersDashGame } from './components/games/GhostBustersDashGame';
+import { SkyGlidersGame } from './components/games/SkyGlidersGame';
+import { GemMinerRushGame } from './components/games/GemMinerRushGame';
+import { MeteorShieldGame } from './components/games/MeteorShieldGame';
 import { GameModeProvider, PartyRunState } from './components/games/modeContext';
 import { MatchResult } from './components/games/types';
 import {
@@ -74,6 +79,8 @@ import {
   saveHubStats,
 } from './data/games';
 import { soundEngine } from './utils/sound';
+import { adController, RewardedPlacement, RewardedResult } from './services/ads';
+import { multiplayerService, useOnlineRoomState } from './services/multiplayer';
 
 type AppScreen = 'SPLASH' | 'MAIN' | 'PLAYER_SELECT' | 'LOBBY' | 'PLAYING';
 
@@ -128,15 +135,61 @@ export function App() {
     4: 0,
   });
   const [lastWinCallout, setLastWinCallout] = useState<string | null>(null);
+  const onlineRoom = useOnlineRoomState();
 
   const selectedPlayers: PlayerCount = useMemo(
-    () => modeToPlayerCount(selectedMode),
-    [selectedMode]
+    () =>
+      onlineRoom.active
+        ? multiplayerService.getEffectivePlayerCount()
+        : modeToPlayerCount(selectedMode),
+    [onlineRoom, selectedMode]
   );
 
   useEffect(() => {
     saveHubStats(stats);
   }, [stats]);
+
+  // Policy-friendly banner lifecycle: only show on MAIN / PLAYER_SELECT / LOBBY when no modal covers UI
+  useEffect(() => {
+    if (
+      !statsOpen &&
+      (screen === 'MAIN' || screen === 'PLAYER_SELECT' || screen === 'LOBBY')
+    ) {
+      adController.setBannerPlacement(screen, true);
+    } else {
+      adController.hideBanner();
+    }
+  }, [screen, statsOpen]);
+
+  // Attach global remote input relay during active online gameplay
+  useEffect(() => {
+    if (screen !== 'PLAYING' || !onlineRoom.active) return;
+    return multiplayerService.attachGameplayInputBridge();
+  }, [screen, onlineRoom.active]);
+
+  // Listen to inbound online room events (host starts lobby, game launch, return to lobby)
+  useEffect(() => {
+    return multiplayerService.subscribeEvents((ev) => {
+      if (ev.type === 'room:start_lobby') {
+        const count = multiplayerService.getEffectivePlayerCount();
+        setSelectedMode(count === 2 ? '2p' : count === 3 ? '3p' : '4p');
+        setPartyRun(EMPTY_PARTY_RUN);
+        setActiveGameId(null);
+        setScreen('LOBBY');
+      } else if (ev.type === 'game:launch') {
+        soundEngine.playStartGame();
+        adController.markMatchStarted();
+        setPartyRun(EMPTY_PARTY_RUN);
+        setActiveGameId(ev.gameId);
+        setScreen('PLAYING');
+      } else if (ev.type === 'game:exit_lobby') {
+        soundEngine.playBack();
+        setPartyRun(EMPTY_PARTY_RUN);
+        setActiveGameId(null);
+        setScreen('LOBBY');
+      }
+    });
+  }, []);
 
   const handleToggleSound = useCallback(() => {
     const next = soundEngine.toggle();
@@ -171,10 +224,20 @@ export function App() {
     setScreen('LOBBY');
   }, []);
 
+  const handleEnterOnlineLobby = useCallback((roomPlayerCount: PlayerCount) => {
+    const mode: GameModeId =
+      roomPlayerCount <= 2 ? '2p' : roomPlayerCount === 3 ? '3p' : '4p';
+    setSelectedMode(mode);
+    setPartyRun(EMPTY_PARTY_RUN);
+    setActiveGameId(null);
+    setScreen('LOBBY');
+  }, []);
+
   const handleStartPartyRun = useCallback(() => {
     const queue = buildPartyQueue(4);
     if (queue.length === 0) return;
     soundEngine.playSurpriseWin();
+    adController.markMatchStarted();
     setSelectedMode('party');
     setPartyRun({
       active: true,
@@ -190,58 +253,104 @@ export function App() {
 
   const handleBackToMain = useCallback(() => {
     soundEngine.playBack();
+    if (onlineRoom.active) {
+      multiplayerService.leaveRoom();
+    }
     setScreen('MAIN');
-  }, []);
+  }, [onlineRoom.active]);
 
   const handleBackToPlayers = useCallback(() => {
     soundEngine.playBack();
+    if (onlineRoom.active) {
+      multiplayerService.leaveRoom();
+    }
     setPartyRun(EMPTY_PARTY_RUN);
     setScreen('PLAYER_SELECT');
-  }, []);
+  }, [onlineRoom.active]);
 
-  const handleLaunchGame = useCallback((id: GameId) => {
-    soundEngine.playStartGame();
-    setPartyRun(EMPTY_PARTY_RUN);
-    setActiveGameId(id);
-    setScreen('PLAYING');
-  }, []);
+  const handleLaunchGame = useCallback(
+    (id: GameId) => {
+      soundEngine.playStartGame();
+      adController.markMatchStarted();
+      if (onlineRoom.active) {
+        multiplayerService.syncGameLaunch(id);
+      }
+      setPartyRun(EMPTY_PARTY_RUN);
+      setActiveGameId(id);
+      setScreen('PLAYING');
+    },
+    [onlineRoom.active]
+  );
 
   const handleExitToLobby = useCallback(() => {
-    soundEngine.playBack();
-    setPartyRun(EMPTY_PARTY_RUN);
-    setActiveGameId(null);
-    setScreen('LOBBY');
-  }, []);
-
-  const handleSurpriseNextGame = useCallback(() => {
-    if (partyRun.active) {
-      if (partyRun.round < partyRun.totalRounds) {
-        const nextRound = partyRun.round + 1;
-        const nextId = partyRun.queue[nextRound - 1];
-        if (nextId) {
-          soundEngine.playStartGame();
-          setPartyRun((prev) => ({
-            ...prev,
-            round: nextRound,
-          }));
-          setActiveGameId(nextId);
-          setScreen('PLAYING');
-          return;
-        }
+    const finishExit = () => {
+      soundEngine.playBack();
+      if (onlineRoom.active) {
+        multiplayerService.syncExitToLobby();
       }
-      // After Round 4, "Freeplay Random" exits Party Run into standard random play
       setPartyRun(EMPTY_PARTY_RUN);
+      setActiveGameId(null);
+      setScreen('LOBBY');
+    };
+
+    if (!adController.hasNativeBridge()) {
+      finishExit();
+      return;
     }
 
-    soundEngine.playSurpriseWin();
-    const candidates = PLAYABLE_IDS.filter((id) => id !== activeGameId);
-    const pool = candidates.length > 0 ? candidates : PLAYABLE_IDS;
-    const nextId = pool[Math.floor(Math.random() * pool.length)];
-    setActiveGameId(nextId);
-    setScreen('PLAYING');
-  }, [activeGameId, partyRun]);
+    void adController
+      .maybeShowPostMatchInterstitial('match_complete_exit')
+      .finally(finishExit);
+  }, [onlineRoom.active]);
+
+  const handleSurpriseNextGame = useCallback(() => {
+    const advanceNext = () => {
+      if (partyRun.active) {
+        if (partyRun.round < partyRun.totalRounds) {
+          const nextRound = partyRun.round + 1;
+          const nextId = partyRun.queue[nextRound - 1];
+          if (nextId) {
+            soundEngine.playStartGame();
+            adController.markMatchStarted();
+            setPartyRun((prev) => ({
+              ...prev,
+              round: nextRound,
+            }));
+            setActiveGameId(nextId);
+            setScreen('PLAYING');
+            return;
+          }
+        }
+        // After Round 4, "Freeplay Random" exits Party Run into standard random play
+        setPartyRun(EMPTY_PARTY_RUN);
+      }
+
+      soundEngine.playSurpriseWin();
+      adController.markMatchStarted();
+      const candidates = PLAYABLE_IDS.filter((id) => id !== activeGameId);
+      const pool = candidates.length > 0 ? candidates : PLAYABLE_IDS;
+      const nextId = pool[Math.floor(Math.random() * pool.length)];
+      if (onlineRoom.active) {
+        multiplayerService.syncGameLaunch(nextId);
+      }
+      setActiveGameId(nextId);
+      setScreen('PLAYING');
+    };
+
+    if (!adController.hasNativeBridge()) {
+      advanceNext();
+      return;
+    }
+
+    const reason =
+      partyRun.active && partyRun.round >= partyRun.totalRounds
+        ? 'party_cup_complete'
+        : 'match_complete_next';
+    void adController.maybeShowPostMatchInterstitial(reason).finally(advanceNext);
+  }, [activeGameId, onlineRoom.active, partyRun]);
 
   const handleMatchComplete = useCallback((result: MatchResult) => {
+    adController.recordMatchCompleted();
     const winnerSlots = result.entries.filter((e) => e.isWinner).map((e) => e.slotId);
     const nonTieWinners = winnerSlots.length < result.entries.length ? winnerSlots : [];
     setWinStreaks((prev) => {
@@ -438,6 +547,22 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [screen, statsOpen, handleBackToMain, handleBackToPlayers]);
 
+  const handleClaimRewardedBonus = useCallback(
+    async (placement: RewardedPlacement, onGranted: () => void): Promise<RewardedResult> => {
+      return adController.requestRewardedAd(placement, () => {
+        setStats((prev) => ({
+          ...prev,
+          wins: {
+            ...prev.wins,
+            1: (prev.wins[1] ?? 0) + 1,
+          },
+        }));
+        onGranted();
+      });
+    },
+    []
+  );
+
   const modeContextValue = useMemo(
     () => ({
       selectedMode,
@@ -445,8 +570,10 @@ export function App() {
       onRestartPartyRun: handleStartPartyRun,
       winStreaks,
       lastWinCallout,
+      canClaimRewardedBonus: adController.canShowRewarded(),
+      onClaimRewardedBonus: handleClaimRewardedBonus,
     }),
-    [selectedMode, partyRun, handleStartPartyRun, winStreaks, lastWinCallout]
+    [selectedMode, partyRun, handleStartPartyRun, winStreaks, lastWinCallout, handleClaimRewardedBonus]
   );
 
   const renderPlayableGame = () => {
@@ -492,8 +619,8 @@ export function App() {
         return <FiveFruitsGame key={`ff-${keySuffix}`} {...sharedProps} />;
       case 'reflex-race':
         return <ReflexRaceGame key={`rr-${keySuffix}`} {...sharedProps} />;
-      case 'farkle':
-        return <FarkleGame key={`fk-${keySuffix}`} {...sharedProps} />;
+      case 'pinball-bumper-clash':
+        return <PinballBumperClashGame key={`pbc-${keySuffix}`} {...sharedProps} />;
       case 'triple':
         return <TripleGame key={`tr-${keySuffix}`} {...sharedProps} />;
       case 'guess-the-person':
@@ -556,8 +683,8 @@ export function App() {
         return <ChessGame key={`ch-${keySuffix}`} {...sharedProps} />;
       case 'money-grabber':
         return <MoneyGrabberGame key={`mgr-${keySuffix}`} {...sharedProps} />;
-      case 'brainrot-stack':
-        return <BrainrotStackGame key={`brs-${keySuffix}`} {...sharedProps} />;
+      case 'laser-mirror-duel':
+        return <LaserMirrorDuelGame key={`lmd-${keySuffix}`} {...sharedProps} />;
       case 'explosive-festival':
         return <ExplosiveFestivalGame key={`exf-${keySuffix}`} {...sharedProps} />;
       case 'piranha-rush':
@@ -574,23 +701,37 @@ export function App() {
         return <RatRaceGame key={`rtr-${keySuffix}`} {...sharedProps} />;
       case 'math-quiz':
         return <MathQuizGame key={`mtq-${keySuffix}`} {...sharedProps} />;
+      case 'lava-surfers':
+        return <LavaSurfersGame key={`lvs-${keySuffix}`} {...sharedProps} />;
+      case 'ghost-busters-dash':
+        return <GhostBustersDashGame key={`gbd-${keySuffix}`} {...sharedProps} />;
+      case 'sky-gliders':
+        return <SkyGlidersGame key={`skg-${keySuffix}`} {...sharedProps} />;
+      case 'gem-miner-rush':
+        return <GemMinerRushGame key={`gmr-${keySuffix}`} {...sharedProps} />;
+      case 'meteor-shield':
+        return <MeteorShieldGame key={`mts-${keySuffix}`} {...sharedProps} />;
       default:
         return null;
     }
   };
 
-  const isLightTheme = screen === 'LOBBY';
-
   return (
     <GameModeProvider value={modeContextValue}>
-      <div
-        className={`relative min-h-[100dvh] w-full overflow-x-hidden transition-colors duration-300 ${
-          isLightTheme ? 'bg-[#F4F1EA] text-[#141824]' : 'bg-[#0B0B10] text-slate-100'
-        }`}
-      >
+      <div className="relative min-h-[100dvh] w-full overflow-x-hidden bg-[#080B14] text-slate-100 transition-colors duration-300">
         <ArcadeBackground
           intense={screen === 'SPLASH' || screen === 'MAIN'}
-          variant={isLightTheme ? 'light' : 'dark'}
+          variant={
+            screen === 'SPLASH'
+              ? 'splash'
+              : screen === 'MAIN'
+                ? 'main'
+                : screen === 'PLAYER_SELECT'
+                  ? 'mode'
+                  : screen === 'LOBBY'
+                    ? 'lobby'
+                    : 'dark'
+          }
         />
 
         {screen === 'SPLASH' && <SplashScreen onComplete={handleSplashComplete} />}
@@ -614,6 +755,7 @@ export function App() {
             onSelectMode={handleSelectMode}
             onContinue={handleEnterLobby}
             onStartPartyRun={handleStartPartyRun}
+            onEnterOnlineLobby={handleEnterOnlineLobby}
             onBack={handleBackToMain}
             onToggleSound={handleToggleSound}
             onOpenStats={handleOpenStats}

@@ -70,7 +70,7 @@ interface ShardParticle {
 const ARENA_W = 1040;
 const ARENA_H = 600;
 const MATCH_DURATION = 45;
-const HEX_R = 46;
+const HEX_R = 50;
 const SURGE_THRESHOLD = 12;
 
 function buildHexGrid(): HexTile[] {
@@ -78,7 +78,7 @@ function buildHexGrid(): HexTile[] {
   const dx = HEX_R * Math.sqrt(3) + 6;
   const dy = HEX_R * 1.5 + 5;
   const rows = [7, 8, 9, 8, 7];
-  const startY = ARENA_H / 2 - ((rows.length - 1) * dy) / 2 + 8;
+  const startY = ARENA_H / 2 - ((rows.length - 1) * dy) / 2 + 6;
 
   let id = 1;
   rows.forEach((cols, rIdx) => {
@@ -313,7 +313,13 @@ export const BrokenTilesGame: React.FC<ActiveGameProps> = ({
       bg.addColorStop(0.58, frenzy ? '#1F0933' : '#07172A');
       bg.addColorStop(1, '#020712');
       ctx.fillStyle = bg;
-      ctx.fillRect(vl, vt, vw, vh);
+      ctx.beginPath();
+      ctx.moveTo(vl, vt);
+      ctx.lineTo(vr, vt);
+      ctx.lineTo(vr, vb);
+      ctx.lineTo(vl, vb);
+      ctx.closePath();
+      ctx.fill();
 
       // Curved Aurora Ribbons descending into the chasm (no straight bars)
       for (const beam of [180, 520, 860]) {
@@ -473,7 +479,7 @@ export const BrokenTilesGame: React.FC<ActiveGameProps> = ({
       const bob = Math.sin(elapsed * 5 + g.id) * 4.5;
       ctx.save();
       ctx.translate(g.x, g.y - 13 + bob);
-      ctx.scale(1.3, 1.3);
+      ctx.scale(1.48, 1.48);
 
       // Soft hex shadow on tile
       ctx.fillStyle = 'rgba(4,16,30,0.44)';
@@ -562,12 +568,12 @@ export const BrokenTilesGame: React.FC<ActiveGameProps> = ({
         const sScale = Math.max(0.5, 1 - leapLift / 60);
         ctx.fillStyle = 'rgba(4, 16, 30, 0.5)';
         ctx.beginPath();
-        ctx.ellipse(0, 15, 17 * sScale, 7.5 * sScale, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, 19, 21 * sScale, 9 * sScale, 0, 0, Math.PI * 2);
         ctx.fill();
       }
 
       ctx.translate(0, -leapLift + (p.fallTimer > 0 ? (1.05 - p.fallTimer) * 75 : 0));
-      ctx.scale(fallShrink * 1.44, fallShrink * 1.44);
+      ctx.scale(fallShrink * 1.96, fallShrink * 1.96);
 
       const step = Math.sin(p.stride) * 5.5;
 
@@ -602,18 +608,42 @@ export const BrokenTilesGame: React.FC<ActiveGameProps> = ({
       ctx.fill();
       ctx.stroke();
 
-      // Aero Visor Helmet + Curved Shield Visor (zero roundRect!)
+      // Sculpted Sky-Jumper Winged Aero Helmet + Curved Shield Visor
       const lookX = Math.cos(p.facing) * 3.5;
       const lookY = Math.sin(p.facing) * 1.8;
+      // Side aero wing fins
+      ctx.fillStyle = p.color;
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-9, -18);
+      ctx.lineTo(-16, -24);
+      ctx.lineTo(-12, -13);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(9, -18);
+      ctx.lineTo(16, -24);
+      ctx.lineTo(12, -13);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
       const helmGrad = ctx.createRadialGradient(-3, -21, 2, 0, -18, 12);
       helmGrad.addColorStop(0, '#FFFFFF');
-      helmGrad.addColorStop(0.6, '#E2E8F0');
+      helmGrad.addColorStop(0.55, '#E2E8F0');
       helmGrad.addColorStop(1, '#64748B');
       ctx.fillStyle = helmGrad;
       ctx.strokeStyle = '#090514';
       ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.arc(0, -18, 10.5, 0, Math.PI * 2);
+      ctx.moveTo(-10.5, -16);
+      ctx.quadraticCurveTo(-11.5, -28, 0, -29);
+      ctx.quadraticCurveTo(11.5, -28, 10.5, -16);
+      ctx.quadraticCurveTo(8, -8, 0, -7.5);
+      ctx.quadraticCurveTo(-8, -8, -10.5, -16);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
@@ -621,7 +651,11 @@ export const BrokenTilesGame: React.FC<ActiveGameProps> = ({
       ctx.strokeStyle = p.color;
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.ellipse(lookX, -17.5 + lookY, 6.8, 3.6, 0, 0, Math.PI * 2);
+      ctx.moveTo(lookX - 7, -20 + lookY);
+      ctx.quadraticCurveTo(lookX, -22.5 + lookY, lookX + 7, -20 + lookY);
+      ctx.quadraticCurveTo(lookX + 5.5, -14 + lookY, lookX, -14.2 + lookY);
+      ctx.quadraticCurveTo(lookX - 5.5, -14 + lookY, lookX - 7, -20 + lookY);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
@@ -632,17 +666,17 @@ export const BrokenTilesGame: React.FC<ActiveGameProps> = ({
 
       ctx.restore();
 
-      // Crisp outlined player tag (no rectangular box!)
+      // Crisp outlined player tag
       if (p.fallTimer <= 0) {
         ctx.save();
-        ctx.font = '900 13px "Outfit", sans-serif';
+        ctx.font = '900 14px "Outfit", sans-serif';
         ctx.textAlign = 'center';
         ctx.strokeStyle = '#090514';
         ctx.lineWidth = 4;
         const label = p.isAi ? 'AI' : `P${p.id}`;
-        ctx.strokeText(label, p.x, p.y - 44 - leapLift);
+        ctx.strokeText(label, p.x, p.y - 58 - leapLift);
         ctx.fillStyle = p.color;
-        ctx.fillText(label, p.x, p.y - 44 - leapLift);
+        ctx.fillText(label, p.x, p.y - 58 - leapLift);
         ctx.restore();
       }
     };
@@ -953,7 +987,7 @@ export const BrokenTilesGame: React.FC<ActiveGameProps> = ({
               g.active = false;
               continue;
             }
-            if (Math.hypot(p.x - g.x, p.y - g.y) < 32) {
+            if (Math.hypot(p.x - g.x, p.y - g.y) < 36) {
               g.active = false;
               p.gems += 1;
               p.combo = nextMultiplier(p.combo);
@@ -1053,23 +1087,23 @@ export const BrokenTilesGame: React.FC<ActiveGameProps> = ({
       const { cssW, cssH, dpr } = syncCanvasBitmap(canvas);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      let padSide = 12;
-      let padTop = 10;
-      let padBot = cssW >= 640 ? 132 : 122;
+      let padSide = 10;
+      let padTop = 8;
+      let padBot = cssW >= 640 ? 110 : 100;
       if (playerCount >= 2) {
-        const wingW = Math.max(1, cssW - 268);
-        const wingH = Math.max(1, cssH - 20);
+        const wingW = Math.max(1, cssW - 232);
+        const wingH = Math.max(1, cssH - 16);
         const sWing = Math.min(wingW / ARENA_W, wingH / ARENA_H);
-        const bandTop = cssW >= 640 ? 128 : 120;
-        const bandW = Math.max(1, cssW - 24);
+        const bandTop = cssW >= 640 ? 108 : 98;
+        const bandW = Math.max(1, cssW - 20);
         const bandH = Math.max(1, cssH - bandTop * 2);
         const sBand = Math.min(bandW / ARENA_W, bandH / ARENA_H);
         if (wingW >= 340 && sWing >= sBand) {
-          padSide = 134;
-          padTop = 10;
-          padBot = 10;
+          padSide = 114;
+          padTop = 8;
+          padBot = 8;
         } else {
-          padSide = 12;
+          padSide = 10;
           padTop = bandTop;
           padBot = bandTop;
         }

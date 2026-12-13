@@ -820,6 +820,29 @@ class SoundEngine {
       this.playTone(880, 0.1, 'triangle', 0.09, 0.03, 1174.66);
     }
   }
+
+  public playMirrorBounce(combo = 1) {
+    const mult = Math.pow(1.12, Math.min(5, Math.max(0, combo - 1)));
+    this.playTone(640 * mult, 0.075, 'sine', 0.1, 0, 1080 * mult);
+    this.playTone(1240 * mult, 0.09, 'triangle', 0.08, 0.025, 1620 * mult);
+  }
+
+  public playPrismShatter() {
+    [783.99, 1046.5, 1318.51].forEach((f, idx) =>
+      this.playTone(f, 0.09, 'triangle', 0.1, idx * 0.03)
+    );
+  }
+
+  public playPinballFlipper() {
+    this.playTone(230, 0.055, 'triangle', 0.12, 0, 420);
+    this.playTone(460, 0.04, 'sine', 0.07, 0.01, 690);
+  }
+
+  public playPinballBumper(tier: 'gold' | 'cyan' | 'rose' = 'cyan') {
+    const base = tier === 'gold' ? 740 : tier === 'cyan' ? 580 : 510;
+    this.playTone(base, 0.085, 'triangle', 0.12, 0, base * 1.45);
+    this.playTone(base * 1.5, 0.07, 'sine', 0.08, 0.025, base * 1.9);
+  }
 }
 
 export const soundEngine = new SoundEngine();

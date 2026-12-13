@@ -93,7 +93,7 @@ const BustAvatarSvg: React.FC<{
   showScoreOnBody?: boolean;
   isAi?: boolean;
   sizeClass?: string;
-}> = ({ theme, score = 0, showScoreOnBody = true, isAi = false, sizeClass = 'h-16 w-16 sm:h-20 sm:w-20' }) => {
+}> = ({ theme, score = 0, showScoreOnBody = true, isAi = false, sizeClass = 'h-12 w-12 sm:h-16 sm:w-16' }) => {
   const uid = useId().replace(/:/g, '');
   const pal = THEME_PALETTE[theme];
 
@@ -110,7 +110,7 @@ const BustAvatarSvg: React.FC<{
           <stop offset="100%" stopColor={pal.bodyDark} />
         </linearGradient>
         <filter id={`drop-${uid}`} x="-20%" y="-20%" width="140%" height="145%">
-          <feDropShadow dx="0" dy="4" stdDeviation="3.5" floodColor="#0F172A" floodOpacity="0.4" />
+          <feDropShadow dx="0" dy="4" stdDeviation="3.5" floodColor="#090B14" floodOpacity="0.6" />
         </filter>
       </defs>
 
@@ -280,10 +280,10 @@ export const PlayerAvatarDock: React.FC<PlayerAvatarDockProps> = ({
           <>
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute -inset-1.5 z-0 rounded-full bg-amber-400/25 blur-md animate-pulse"
+              className="pointer-events-none absolute -inset-1 z-0 rounded-full bg-amber-400/25 blur-md animate-pulse"
             />
-            <div className="absolute -top-4 left-1/2 z-20 -translate-x-1/2 rounded-full border border-amber-200 bg-gradient-to-b from-amber-300 to-amber-500 p-1 shadow-[0_0_20px_rgba(251,191,36,0.98)] animate-bounce">
-              <Crown className="h-3.5 w-3.5 text-amber-950" aria-hidden="true" />
+            <div className="absolute -top-3 left-1/2 z-20 -translate-x-1/2 rounded-full border border-amber-200 bg-gradient-to-b from-amber-300 to-amber-500 p-1 shadow-[0_0_16px_rgba(251,191,36,0.9)]">
+              <Crown className="h-3 w-3 text-amber-950" aria-hidden="true" />
             </div>
           </>
         )}
@@ -293,19 +293,19 @@ export const PlayerAvatarDock: React.FC<PlayerAvatarDockProps> = ({
           className="relative z-10 flex items-end justify-center rounded-2xl transition-transform duration-200"
           style={{
             filter: isLeader
-              ? 'drop-shadow(0 0 18px rgba(251, 191, 36, 0.9))'
+              ? 'drop-shadow(0 0 16px rgba(251, 191, 36, 0.85))'
               : `drop-shadow(0 6px 12px ${primaryPal.glow})`,
-            transform: isLeader ? 'translateY(-4px) scale(1.06)' : undefined,
+            transform: isLeader ? 'translateY(-3px) scale(1.04)' : undefined,
           }}
         >
           {item.themes.length === 2 ? (
             /* Paired 2v2 Layered Duo Avatars with Bold Team Win Count Centered Front */
             <div className="relative flex items-end justify-center px-1">
-              <div className="-mr-5 scale-90 opacity-95">
+              <div className="-mr-4 scale-90 opacity-95">
                 <BustAvatarSvg
                   theme={item.themes[1]}
                   showScoreOnBody={false}
-                  sizeClass="h-14 w-14 sm:h-16 sm:w-16"
+                  sizeClass="h-11 w-11 sm:h-14 sm:w-14"
                 />
               </div>
               <div className="relative z-10">
@@ -313,7 +313,7 @@ export const PlayerAvatarDock: React.FC<PlayerAvatarDockProps> = ({
                   theme={item.themes[0]}
                   score={item.score}
                   showScoreOnBody={true}
-                  sizeClass="h-16 w-16 sm:h-20 sm:w-20"
+                  sizeClass="h-12 w-12 sm:h-16 sm:w-16"
                 />
               </div>
             </div>
@@ -323,14 +323,14 @@ export const PlayerAvatarDock: React.FC<PlayerAvatarDockProps> = ({
               score={item.score}
               showScoreOnBody={true}
               isAi={item.isAi}
-              sizeClass="h-16 w-16 sm:h-20 sm:w-20"
+              sizeClass="h-12 w-12 sm:h-16 sm:w-16"
             />
           )}
         </div>
 
-        {/* Crisp Label Plate Under Bust */}
+        {/* Crisp Metallic-Rim Label Plate Under Bust */}
         <span
-          className="relative z-20 -mt-2 rounded-full border border-white/75 px-2.5 py-0.5 font-display text-[10px] sm:text-[11px] font-extrabold tracking-wide shadow-md whitespace-nowrap"
+          className="relative z-20 -mt-1.5 rounded-full border border-white/75 px-2.5 py-0.5 font-display text-[10px] sm:text-[11px] font-extrabold tracking-wide shadow-[0_4px_10px_rgba(0,0,0,0.6)] whitespace-nowrap"
           style={{
             backgroundColor: primaryPal.tagBg,
             color: primaryPal.tagText,
@@ -344,10 +344,11 @@ export const PlayerAvatarDock: React.FC<PlayerAvatarDockProps> = ({
 
   return (
     <div
-      style={{ position: 'fixed', bottom: 0, left: 0, right: 0, zIndex: 50, pointerEvents: 'none' }}
+      style={{ position: 'fixed', bottom: 0, left: 0, right: 0, zIndex: 40, pointerEvents: 'none' }}
       aria-label="Pinned player win-points avatar dock"
+      className="bg-gradient-to-t from-[#11061E]/95 via-[#180929]/78 to-transparent pt-5"
     >
-      <div className="mx-auto flex w-full max-w-6xl items-end justify-between px-3 pb-2.5 sm:px-6 sm:pb-3">
+      <div className="mx-auto flex w-full max-w-6xl items-end justify-between px-3 pb-2 sm:px-6 sm:pb-2.5">
         {isSplitEdge ? (
           <>
             {/* Left Side Player / Team */}
@@ -361,7 +362,7 @@ export const PlayerAvatarDock: React.FC<PlayerAvatarDockProps> = ({
                 disabled={!hasAnyScore}
                 title="Reset session scores"
                 aria-label="Reset session scores"
-                className="flex h-9 w-9 items-center justify-center rounded-full border border-stone-900/20 bg-[#FAF7F0]/92 text-slate-700 shadow-md backdrop-blur-md transition-all hover:scale-105 hover:border-rose-400 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-35 disabled:pointer-events-none cursor-pointer"
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-white/20 bg-[#121628]/95 text-slate-300 shadow-lg backdrop-blur-md transition-all hover:scale-105 hover:border-rose-400 hover:bg-rose-950/70 hover:text-rose-200 disabled:opacity-35 disabled:pointer-events-none cursor-pointer"
               >
                 <RotateCcw className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -384,7 +385,7 @@ export const PlayerAvatarDock: React.FC<PlayerAvatarDockProps> = ({
                 disabled={!hasAnyScore}
                 title="Reset session scores"
                 aria-label="Reset session scores"
-                className="flex h-9 w-9 items-center justify-center rounded-full border border-stone-900/20 bg-[#FAF7F0]/92 text-slate-700 shadow-md backdrop-blur-md transition-all hover:scale-105 hover:border-rose-400 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-35 disabled:pointer-events-none cursor-pointer"
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-white/20 bg-[#121628]/95 text-slate-300 shadow-lg backdrop-blur-md transition-all hover:scale-105 hover:border-rose-400 hover:bg-rose-950/70 hover:text-rose-200 disabled:opacity-35 disabled:pointer-events-none cursor-pointer"
               >
                 <RotateCcw className="h-4 w-4" aria-hidden="true" />
               </button>

@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Dices, Flame, Hand, Sparkles } from 'lucide-react';
+import { Dices, Flame, Hand, Sparkles, Zap } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
+import { syncCanvasBitmap } from '../../utils/canvasStage';
 import { soundEngine } from '../../utils/sound';
-import { beginFullStage, clientToArena, endFullStage } from '../../utils/canvasStage';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
 import { GameTopBar } from './GameTopBar';
@@ -39,16 +39,97 @@ interface SparkParticle {
   maxLife: number;
 }
 
+interface Shockwave {
+  x: number;
+  y: number;
+  radius: number;
+  maxRadius: number;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
 interface ComboEvaluation {
   label: string;
   points: number;
   tier: 'normal' | 'good' | 'yazy';
 }
 
-const ARENA_W = 1040;
-const ARENA_H = 600;
+const ARENA_W = 760;
+const ARENA_H = 540;
 const ROUNDS_PER_PLAYER = 3;
 const TURN_SECONDS = 12;
+
+function computeSafeStage(cssW: number, cssH: number, playerCount: number) {
+  const padCorner = cssW >= 640 ? 116 : 104;
+  let padSide = 6;
+  let padTop = 4;
+  let padBot = padCorner + 4;
+
+  if (playerCount >= 2) {
+    const wingW = Math.max(1, cssW - padCorner * 2);
+    const wingH = Math.max(1, cssH - 8);
+    const sWing = Math.min(wingW / ARENA_W, wingH / ARENA_H);
+
+    const bandW = Math.max(1, cssW - 12);
+    const bandH = Math.max(1, cssH - padCorner * 2);
+    const sBand = Math.min(bandW / ARENA_W, bandH / ARENA_H);
+
+    if (wingW >= 240 && sWing >= sBand) {
+      padSide = padCorner;
+      padTop = 4;
+      padBot = 4;
+    } else {
+      padSide = 6;
+      padTop = padCorner;
+      padBot = padCorner;
+    }
+  }
+
+  const availW = Math.max(1, cssW - padSide * 2);
+  const availH = Math.max(1, cssH - padTop - padBot);
+  const scaleView = Math.min(availW / ARENA_W, availH / ARENA_H);
+  const offsetX = padSide + (availW - ARENA_W * scaleView) * 0.5;
+  const offsetY = padTop + (availH - ARENA_H * scaleView) * 0.5;
+  return { scaleView, offsetX, offsetY };
+}
+
+function tracePolygonPath(
+  ctx: CanvasRenderingContext2D,
+  left: number,
+  top: number,
+  right: number,
+  bottom: number
+) {
+  ctx.beginPath();
+  ctx.moveTo(left, top);
+  ctx.lineTo(right, top);
+  ctx.lineTo(right, bottom);
+  ctx.lineTo(left, bottom);
+  ctx.closePath();
+}
+
+function traceCurvedBox(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+) {
+  const cr = Math.min(r, w * 0.45, h * 0.45);
+  ctx.beginPath();
+  ctx.moveTo(x + cr, y);
+  ctx.lineTo(x + w - cr, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + cr);
+  ctx.lineTo(x + w, y + h - cr);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - cr, y + h);
+  ctx.lineTo(x + cr, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - cr);
+  ctx.lineTo(x, y + cr);
+  ctx.quadraticCurveTo(x, y, x + cr, y);
+  ctx.closePath();
+}
 
 function evaluateYazyDice(values: number[]): ComboEvaluation {
   const counts: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 };
@@ -72,9 +153,7 @@ function evaluateYazyDice(values: number[]): ComboEvaluation {
   if (freq[0] === 3 && freq[1] === 2) {
     return { label: 'FULL HOUSE!', points: 55, tier: 'good' };
   }
-  if (
-    uniqueMask.includes('1111')
-  ) {
+  if (uniqueMask.includes('1111')) {
     return { label: 'SMALL STRAIGHT!', points: 50, tier: 'good' };
   }
   if (freq[0] === 3) {
@@ -94,6 +173,26 @@ function chooseAiHolds(values: number[]): boolean[] {
   values.forEach((v) => {
     counts[v] = (counts[v] ?? 0) + 1;
   });
+
+  // Check if holding a 4-in-a-row straight makes sense
+  const uniqueMask = [1, 2, 3, 4, 5, 6].map((n) => (counts[n] > 0 ? '1' : '0')).join('');
+  if (uniqueMask === '111110' || uniqueMask === '011111') {
+    return [true, true, true, true, true];
+  }
+  const runIdx = uniqueMask.indexOf('1111');
+  if (runIdx >= 0) {
+    const low = runIdx + 1;
+    const high = low + 3;
+    const seen = new Set<number>();
+    return values.map((v) => {
+      if (v >= low && v <= high && !seen.has(v)) {
+        seen.add(v);
+        return true;
+      }
+      return false;
+    });
+  }
+
   let bestFace = 6;
   let bestCount = 0;
   for (let f = 6; f >= 1; f--) {
@@ -125,6 +224,7 @@ export const YazyGame: React.FC<ActiveGameProps> = ({
   const [roundNum, setRoundNum] = useState(1);
   const [rollsLeft, setRollsLeft] = useState(3);
   const [turnTimer, setTurnTimer] = useState(TURN_SECONDS);
+  const [isFinaleHud, setIsFinaleHud] = useState(false);
   const [comboPreview, setComboPreview] = useState<ComboEvaluation>({
     label: 'READY TO ROLL',
     points: 0,
@@ -163,6 +263,7 @@ export const YazyGame: React.FC<ActiveGameProps> = ({
     isPausedRef.current = false;
     setIsPaused(false);
     setResult(null);
+    setIsFinaleHud(false);
     setCountdownText('3');
     setActiveTurnIdx(0);
     setRoundNum(1);
@@ -201,20 +302,21 @@ export const YazyGame: React.FC<ActiveGameProps> = ({
     }));
 
     const dieLayout = (idx: number) => ({
-      x: 220 + idx * 150,
-      y: 285,
-      size: 108,
+      x: 112 + idx * 134,
+      y: 256,
+      size: 130,
     });
-    const rollBtnRect = { x: ARENA_W / 2 - 210, y: 425, w: 195, h: 66 };
-    const bankBtnRect = { x: ARENA_W / 2 + 15, y: 425, w: 195, h: 66 };
+    const rollBtnRect = { x: ARENA_W / 2 - 262, y: 414, w: 248, h: 82 };
+    const bankBtnRect = { x: ARENA_W / 2 + 14, y: 414, w: 248, h: 82 };
 
     const particles: SparkParticle[] = [];
+    const shockwaves: Shockwave[] = [];
     let turnIdx = 0;
     let currentRound = 1;
     let rollsRemaining = 3;
     let hasRolledThisTurn = false;
     let rollAnimTimer = 0;
-    let cursorIndex = 5; // 0..4 = dice, 5 = ROLL button, 6 = BANK button
+    let cursorIndex = 5;
     let turnClock = TURN_SECONDS;
     let aiThinkTimer = 0.75;
     let lastCountdown = 3;
@@ -224,23 +326,38 @@ export const YazyGame: React.FC<ActiveGameProps> = ({
     let prevTime = performance.now();
     let bannerFlash = '';
     let bannerTimer = 0;
+    let screenShake = 0;
+    let finaleAnnounced = false;
 
-    const addBurst = (x: number, y: number, color: string, count = 16) => {
+    const addBurst = (x: number, y: number, color: string, count = 18) => {
       for (let i = 0; i < count; i++) {
-        if (particles.length >= 90) particles.shift();
+        if (particles.length >= 100) particles.shift();
         const a = (Math.PI * 2 * i) / count + Math.random() * 0.35;
-        const spd = 80 + Math.random() * 190;
+        const spd = 85 + Math.random() * 210;
         particles.push({
           x,
           y,
           vx: Math.cos(a) * spd,
           vy: Math.sin(a) * spd - 45,
-          r: 3 + Math.random() * 4.5,
-          color,
+          r: 3.4 + Math.random() * 4.5,
+          color: i % 3 === 0 ? '#FFFFFF' : color,
           life: 0.55 + Math.random() * 0.35,
           maxLife: 0.9,
         });
       }
+    };
+
+    const addWave = (x: number, y: number, color: string, maxRadius = 110) => {
+      if (shockwaves.length >= 14) shockwaves.shift();
+      shockwaves.push({
+        x,
+        y,
+        radius: 14,
+        maxRadius,
+        color,
+        life: 0.45,
+        maxLife: 0.45,
+      });
     };
 
     const syncHud = () => {
@@ -331,11 +448,14 @@ export const YazyGame: React.FC<ActiveGameProps> = ({
       hasRolledThisTurn = true;
       rollAnimTimer = 0.44;
       soundEngine.playYazyRoll();
+      screenShake = Math.max(screenShake, 4);
       dice.forEach((d, idx) => {
         if (!d.held) {
           d.value = Math.floor(Math.random() * 6) + 1;
           d.spinVel = (idx % 2 === 0 ? 1 : -1) * (16 + Math.random() * 10);
-          d.bounceY = -28;
+          d.bounceY = -30;
+          const pos = dieLayout(idx);
+          addWave(pos.x, pos.y, '#FDE047', 74);
         }
       });
       if (rollsRemaining === 0) cursorIndex = 6;
@@ -346,19 +466,35 @@ export const YazyGame: React.FC<ActiveGameProps> = ({
       if (!hasRolledThisTurn || rollAnimTimer > 0) return;
       const active = players[turnIdx];
       const evalRes = evaluateYazyDice(dice.map((d) => d.value));
-      active.score += evalRes.points;
-      if (evalRes.points > active.bestTurnPts) {
-        active.bestTurnPts = evalRes.points;
+      const mult = currentRound === ROUNDS_PER_PLAYER ? 2 : 1;
+      const pts = evalRes.points * mult;
+      active.score += pts;
+      if (pts > active.bestTurnPts) {
+        active.bestTurnPts = pts;
         active.bestCombo = evalRes.label;
       }
       if (evalRes.label.startsWith('YAZY')) active.yazys += 1;
 
       soundEngine.playYazyCombo(evalRes.tier === 'yazy' ? 'yazy' : 'good');
-      addBurst(ARENA_W / 2, 275, evalRes.tier === 'yazy' ? '#FDE047' : active.color, evalRes.tier === 'yazy' ? 28 : 16);
-      bannerFlash = `${active.name}: ${evalRes.label} +${evalRes.points}`;
+      if (evalRes.tier !== 'normal') {
+        soundEngine.playStreakChime(evalRes.tier === 'yazy' ? 4 : 2);
+      }
+      addBurst(
+        ARENA_W / 2,
+        264,
+        evalRes.tier === 'yazy' ? '#FDE047' : active.color,
+        evalRes.tier === 'yazy' ? 32 : 18
+      );
+      addWave(
+        ARENA_W / 2,
+        264,
+        evalRes.tier === 'yazy' ? '#FDE047' : active.color,
+        evalRes.tier === 'yazy' ? 200 : 135
+      );
+      screenShake = Math.max(screenShake, evalRes.tier === 'yazy' ? 10 : 5);
+      bannerFlash = `${active.name}: ${evalRes.label} +${pts}`;
       bannerTimer = 1.45;
 
-      // Advance turn
       dice.forEach((d) => {
         d.held = false;
         d.spinAngle = 0;
@@ -374,6 +510,12 @@ export const YazyGame: React.FC<ActiveGameProps> = ({
       if (turnIdx >= players.length) {
         turnIdx = 0;
         currentRound += 1;
+        if (currentRound === ROUNDS_PER_PLAYER && !finaleAnnounced) {
+          finaleAnnounced = true;
+          setIsFinaleHud(true);
+          soundEngine.playFrenzyAlert();
+          screenShake = Math.max(screenShake, 8);
+        }
       }
       if (currentRound > ROUNDS_PER_PLAYER) {
         syncHud();
@@ -388,19 +530,20 @@ export const YazyGame: React.FC<ActiveGameProps> = ({
       const d = dice[idx];
       if (!d) return;
       d.held = !d.held;
+      const pos = dieLayout(idx);
+      addWave(pos.x, pos.y, d.held ? '#FBBF24' : '#E2E8F0', 76);
       soundEngine.playClick();
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat) return;
-      const active = players[turnIdx];
-      if (!active || active.isAi) return;
-      const pid = active.id;
-
-      if (e.code === 'Escape') {
+      if (e.code === 'Escape' || e.code === 'KeyP') {
         togglePause();
         return;
       }
+      const active = players[turnIdx];
+      if (!active || active.isAi) return;
+      const pid = active.id;
 
       if (e.code.startsWith('Digit')) {
         const num = Number(e.code.replace('Digit', ''));
@@ -445,11 +588,14 @@ export const YazyGame: React.FC<ActiveGameProps> = ({
     };
 
     const onCanvasDown = (e: PointerEvent) => {
+      soundEngine.unlockNow();
       const active = players[turnIdx];
       if (!active || active.isAi || countdownRemaining > 0 || isPausedRef.current || finished) return;
-      const { x, y } = clientToArena(canvas, e.clientX, e.clientY, ARENA_W, ARENA_H);
+      const rect = canvas.getBoundingClientRect();
+      const { scaleView, offsetX, offsetY } = computeSafeStage(rect.width, rect.height, playerCount);
+      const x = (e.clientX - rect.left - offsetX) / scaleView;
+      const y = (e.clientY - rect.top - offsetY) / scaleView;
 
-      // Check dice clicks
       for (let i = 0; i < 5; i++) {
         const box = dieLayout(i);
         if (Math.abs(x - box.x) <= box.size * 0.56 && Math.abs(y - box.y) <= box.size * 0.56) {
@@ -459,7 +605,6 @@ export const YazyGame: React.FC<ActiveGameProps> = ({
         }
       }
 
-      // Check Roll & Bank buttons
       if (
         x >= rollBtnRect.x &&
         x <= rollBtnRect.x + rollBtnRect.w &&
@@ -485,11 +630,15 @@ export const YazyGame: React.FC<ActiveGameProps> = ({
     const drawPip = (px: number, py: number, color: string) => {
       ctx.fillStyle = color;
       ctx.beginPath();
-      ctx.arc(px, py, 8.6, 0, Math.PI * 2);
+      ctx.arc(px, py, 10.6, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,0.22)';
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(255,255,255,0.28)';
       ctx.beginPath();
-      ctx.arc(px - 2.2, py - 2.2, 2.6, 0, Math.PI * 2);
+      ctx.arc(px - 2.8, py - 2.8, 3.1, 0, Math.PI * 2);
       ctx.fill();
     };
 
@@ -501,49 +650,52 @@ export const YazyGame: React.FC<ActiveGameProps> = ({
       ctx.rotate(d.spinAngle);
 
       // Felt Shadow
-      ctx.fillStyle = 'rgba(0,0,0,0.45)';
-      ctx.beginPath();
-      ctx.roundRect(-half + 5, -half + 10, box.size, box.size, 18);
+      ctx.fillStyle = 'rgba(0,0,0,0.48)';
+      traceCurvedBox(ctx, -half + 5, -half + 12, box.size, box.size, 22);
       ctx.fill();
 
-      // Held or Cursor Glow
+      // Held or Cursor Halo
       if (d.held) {
         ctx.strokeStyle = '#FBBF24';
-        ctx.lineWidth = 6;
-        ctx.beginPath();
-        ctx.roundRect(-half - 5, -half - 5, box.size + 10, box.size + 10, 22);
+        ctx.lineWidth = 6.5;
+        traceCurvedBox(ctx, -half - 6, -half - 6, box.size + 12, box.size + 12, 26);
         ctx.stroke();
       } else if (isCursor) {
         ctx.strokeStyle = activeColor;
-        ctx.lineWidth = 4.5;
-        ctx.beginPath();
-        ctx.roundRect(-half - 5, -half - 5, box.size + 10, box.size + 10, 22);
+        ctx.lineWidth = 5;
+        traceCurvedBox(ctx, -half - 6, -half - 6, box.size + 12, box.size + 12, 26);
         ctx.stroke();
       }
+
+      // 3D Bottom Lip Thickness
+      ctx.fillStyle = '#B8AD97';
+      traceCurvedBox(ctx, -half, -half + 6, box.size, box.size, 22);
+      ctx.fill();
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 3.6;
+      ctx.stroke();
 
       // 3D Ivory Sculpted Body
       const dieGrad = ctx.createLinearGradient(-half, -half, half, half);
       dieGrad.addColorStop(0, '#FFFFFF');
-      dieGrad.addColorStop(0.6, '#F8F4EA');
-      dieGrad.addColorStop(1, '#DFD7C5');
+      dieGrad.addColorStop(0.58, '#F8F4EA');
+      dieGrad.addColorStop(1, '#E2DAC7');
       ctx.fillStyle = dieGrad;
-      ctx.beginPath();
-      ctx.roundRect(-half, -half, box.size, box.size, 18);
+      traceCurvedBox(ctx, -half, -half, box.size, box.size, 22);
       ctx.fill();
 
-      ctx.strokeStyle = d.held ? '#F59E0B' : 'rgba(148,163,184,0.55)';
-      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 3.4;
       ctx.stroke();
 
       // Inner recessed face
-      ctx.fillStyle = 'rgba(255,255,255,0.55)';
-      ctx.beginPath();
-      ctx.roundRect(-half + 7, -half + 7, box.size - 14, box.size - 14, 14);
+      ctx.fillStyle = 'rgba(255,255,255,0.58)';
+      traceCurvedBox(ctx, -half + 8, -half + 8, box.size - 16, box.size - 16, 16);
       ctx.fill();
 
       // Pips
-      const o = 28;
-      const pipColor = d.value === 1 ? '#DC2626' : '#0F172A';
+      const o = 33;
+      const pipColor = d.value === 1 ? '#E11D48' : '#0F172A';
       if (d.value === 1) {
         drawPip(0, 0, pipColor);
       } else if (d.value === 2) {
@@ -578,98 +730,104 @@ export const YazyGame: React.FC<ActiveGameProps> = ({
       if (d.held) {
         ctx.save();
         ctx.fillStyle = '#F59E0B';
-        ctx.beginPath();
-        ctx.roundRect(box.x - 32, box.y + half + 10, 64, 22, 11);
+        traceCurvedBox(ctx, box.x - 38, box.y + half + 12, 76, 24, 12);
         ctx.fill();
-        ctx.fillStyle = '#422006';
-        ctx.font = '900 11px ui-sans-serif, system-ui, sans-serif';
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+        ctx.fillStyle = '#090514';
+        ctx.font = '900 12px "Outfit", sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('LOCKED', box.x, box.y + half + 21);
+        ctx.fillText('LOCKED', box.x, box.y + half + 24);
         ctx.restore();
       }
     };
 
     const renderScene = () => {
-      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, '#3B1408');
-      // Mahogany Rail Background
-      const woodGrad = ctx.createLinearGradient(
-        stage.visibleLeft,
-        stage.visibleTop,
-        stage.visibleRight,
-        stage.visibleBottom
-      );
-      woodGrad.addColorStop(0, '#4A1D0D');
-      woodGrad.addColorStop(0.5, '#6B2A14');
+      const { cssW, cssH, dpr } = syncCanvasBitmap(canvas);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const isFinale = currentRound === ROUNDS_PER_PLAYER;
+
+      // Full-bleed Mahogany Rail Backdrop
+      const woodGrad = ctx.createLinearGradient(0, 0, cssW, cssH);
+      woodGrad.addColorStop(0, '#4E1F0E');
+      woodGrad.addColorStop(0.5, '#6E2D15');
       woodGrad.addColorStop(1, '#3B1408');
       ctx.fillStyle = woodGrad;
-      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
-
-      // Felt Surface
-      const feltGrad = ctx.createRadialGradient(
-        ARENA_W / 2,
-        ARENA_H / 2,
-        40,
-        ARENA_W / 2,
-        ARENA_H / 2,
-        Math.max(stage.visibleW, stage.visibleH) * 0.56
-      );
-      feltGrad.addColorStop(0, '#11633B');
-      feltGrad.addColorStop(0.65, '#094025');
-      feltGrad.addColorStop(1, '#042415');
-      ctx.fillStyle = feltGrad;
-      ctx.beginPath();
-      ctx.roundRect(
-        stage.visibleLeft + 26,
-        stage.visibleTop + 24,
-        stage.visibleW - 52,
-        stage.visibleH - 48,
-        36
-      );
+      tracePolygonPath(ctx, 0, 0, cssW, cssH);
       ctx.fill();
 
-      // Gold Pin-Stripe Inlay
-      ctx.strokeStyle = 'rgba(251, 191, 36, 0.45)';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.roundRect(
-        stage.visibleLeft + 38,
-        stage.visibleTop + 36,
-        stage.visibleW - 76,
-        stage.visibleH - 72,
-        28
+      // Full-bleed Emerald Casino Felt
+      const feltGrad = ctx.createRadialGradient(
+        cssW * 0.5,
+        cssH * 0.5,
+        40,
+        cssW * 0.5,
+        cssH * 0.5,
+        Math.max(cssW, cssH) * 0.65
       );
+      feltGrad.addColorStop(0, isFinale ? '#177549' : '#126940');
+      feltGrad.addColorStop(0.65, '#094327');
+      feltGrad.addColorStop(1, '#042415');
+      ctx.fillStyle = feltGrad;
+      traceCurvedBox(ctx, 18, 16, Math.max(40, cssW - 36), Math.max(40, cssH - 32), 34);
+      ctx.fill();
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 4.5;
       ctx.stroke();
+
+      // Gold Pin-Stripe Inlay
+      ctx.strokeStyle = isFinale ? 'rgba(253, 224, 71, 0.72)' : 'rgba(251, 191, 36, 0.45)';
+      ctx.lineWidth = 3;
+      traceCurvedBox(ctx, 28, 26, Math.max(30, cssW - 56), Math.max(30, cssH - 52), 26);
+      ctx.stroke();
+
+      const { scaleView, offsetX, offsetY } = computeSafeStage(cssW, cssH, playerCount);
+      ctx.save();
+      ctx.translate(offsetX, offsetY);
+      ctx.scale(scaleView, scaleView);
+      if (screenShake > 0.2) {
+        ctx.translate(
+          (Math.random() - 0.5) * screenShake,
+          (Math.random() - 0.5) * screenShake
+        );
+      }
 
       const active = players[turnIdx];
       const evalRes = hasRolledThisTurn
         ? evaluateYazyDice(dice.map((d) => d.value))
         : { label: `${active.name.toUpperCase()}'S TURN`, points: 0, tier: 'normal' as const };
+      const mult = isFinale ? 2 : 1;
 
       // Turn & Combo Header Plaque
-      ctx.fillStyle = 'rgba(4, 24, 15, 0.72)';
-      ctx.beginPath();
-      ctx.roundRect(ARENA_W / 2 - 260, 62, 520, 96, 22);
+      ctx.fillStyle = 'rgba(9, 5, 20, 0.88)';
+      traceCurvedBox(ctx, ARENA_W / 2 - 295, 16, 590, 102, 24);
       ctx.fill();
-      ctx.strokeStyle = active.color;
-      ctx.lineWidth = 3;
+      ctx.strokeStyle = isFinale ? '#FDE047' : active.color;
+      ctx.lineWidth = 3.6;
       ctx.stroke();
 
-      ctx.fillStyle = '#CBD5E1';
-      ctx.font = '800 13px ui-sans-serif, system-ui, sans-serif';
+      ctx.fillStyle = isFinale ? '#FDE047' : '#CBD5E1';
+      ctx.font = '800 15px "Outfit", sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(
-        `ROUND ${Math.min(ROUNDS_PER_PLAYER, currentRound)}/${ROUNDS_PER_PLAYER} · ${active.name.toUpperCase()} · ${Math.ceil(turnClock)}S`,
+        isFinale
+          ? `FINALE 2X · ROUND ${ROUNDS_PER_PLAYER}/${ROUNDS_PER_PLAYER} · ${active.name.toUpperCase()} · ${Math.ceil(turnClock)}S`
+          : `ROUND ${Math.min(ROUNDS_PER_PLAYER, currentRound)}/${ROUNDS_PER_PLAYER} · ${active.name.toUpperCase()} · ${Math.ceil(turnClock)}S`,
         ARENA_W / 2,
-        90
+        46
       );
 
       ctx.fillStyle = evalRes.tier === 'yazy' ? '#FDE047' : evalRes.tier === 'good' ? '#6EE7B7' : '#FFFFFF';
-      ctx.font = '900 28px ui-sans-serif, system-ui, sans-serif';
+      ctx.font = '900 31px "Outfit", sans-serif';
       ctx.fillText(
-        hasRolledThisTurn ? `${evalRes.label} (+${evalRes.points} PTS)` : 'TAP ROLL OR PRESS SPACE!',
+        hasRolledThisTurn
+          ? `${evalRes.label} (+${evalRes.points * mult} PTS)`
+          : 'TAP ROLL OR PRESS SPACE!',
         ARENA_W / 2,
-        130
+        90
       );
 
       // Dice Row
@@ -686,25 +844,39 @@ export const YazyGame: React.FC<ActiveGameProps> = ({
         focused: boolean
       ) => {
         ctx.save();
-        ctx.globalAlpha = enabled ? 1 : 0.4;
+        ctx.globalAlpha = enabled ? 1 : 0.42;
+
+        ctx.fillStyle = 'rgba(0,0,0,0.45)';
+        traceCurvedBox(ctx, r.x + 3, r.y + 6, r.w, r.h, 20);
+        ctx.fill();
+
         const g = ctx.createLinearGradient(r.x, r.y, r.x, r.y + r.h);
         g.addColorStop(0, primaryColor);
         g.addColorStop(1, darkColor);
         ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.roundRect(r.x, r.y, r.w, r.h, 18);
+        traceCurvedBox(ctx, r.x, r.y, r.w, r.h, 20);
         ctx.fill();
-        ctx.strokeStyle = focused ? '#FFFFFF' : 'rgba(255,255,255,0.55)';
-        ctx.lineWidth = focused ? 4 : 2;
+
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 3.8;
+        ctx.stroke();
+
+        ctx.strokeStyle = focused ? '#FFFFFF' : 'rgba(255,255,255,0.45)';
+        ctx.lineWidth = focused ? 3.2 : 1.8;
+        traceCurvedBox(ctx, r.x + 4, r.y + 4, r.w - 8, r.h - 8, 16);
         ctx.stroke();
 
         ctx.fillStyle = '#FFFFFF';
-        ctx.font = '900 19px ui-sans-serif, system-ui, sans-serif';
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 4;
+        ctx.font = '900 22px "Outfit", sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(label, r.x + r.w / 2, r.y + 28);
-        ctx.font = '700 12px ui-sans-serif, system-ui, sans-serif';
-        ctx.fillStyle = 'rgba(255,255,255,0.9)';
-        ctx.fillText(sub, r.x + r.w / 2, r.y + 49);
+        ctx.strokeText(label, r.x + r.w / 2, r.y + 32);
+        ctx.fillText(label, r.x + r.w / 2, r.y + 32);
+
+        ctx.font = '700 13px "Outfit", sans-serif';
+        ctx.fillStyle = 'rgba(255,255,255,0.92)';
+        ctx.fillText(sub, r.x + r.w / 2, r.y + 56);
         ctx.restore();
       };
 
@@ -721,7 +893,7 @@ export const YazyGame: React.FC<ActiveGameProps> = ({
       drawBtn(
         bankBtnRect,
         'BANK SCORE',
-        hasRolledThisTurn ? `+${evalRes.points} pts now` : 'Roll first',
+        hasRolledThisTurn ? `+${evalRes.points * mult} pts now` : 'Roll first',
         !active.isAi && hasRolledThisTurn && rollAnimTimer <= 0,
         '#10B981',
         '#047857',
@@ -731,22 +903,31 @@ export const YazyGame: React.FC<ActiveGameProps> = ({
       if (bannerTimer > 0 && bannerFlash) {
         ctx.save();
         ctx.globalAlpha = Math.min(1, bannerTimer * 1.4);
-        ctx.fillStyle = 'rgba(15,23,42,0.88)';
-        ctx.beginPath();
-        ctx.roundRect(ARENA_W / 2 - 220, 178, 440, 44, 22);
+        ctx.fillStyle = '#090514';
+        traceCurvedBox(ctx, ARENA_W / 2 - 245, 128, 490, 44, 22);
         ctx.fill();
         ctx.strokeStyle = '#FDE047';
-        ctx.lineWidth = 2.5;
+        ctx.lineWidth = 3;
         ctx.stroke();
         ctx.fillStyle = '#FDE047';
-        ctx.font = '900 19px ui-sans-serif, system-ui, sans-serif';
+        ctx.font = '900 19px "Outfit", sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(bannerFlash, ARENA_W / 2, 200);
+        ctx.fillText(bannerFlash, ARENA_W / 2, 150);
         ctx.restore();
       }
 
-      // Particles
+      for (const sw of shockwaves) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, sw.life / sw.maxLife) * 0.85;
+        ctx.strokeStyle = sw.color;
+        ctx.lineWidth = 4.2;
+        ctx.beginPath();
+        ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
       particles.forEach((pt) => {
         ctx.save();
         ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
@@ -754,9 +935,13 @@ export const YazyGame: React.FC<ActiveGameProps> = ({
         ctx.beginPath();
         ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
         ctx.fill();
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
         ctx.restore();
       });
-      endFullStage(ctx);
+
+      ctx.restore();
     };
 
     const tick = (now: number) => {
@@ -784,7 +969,7 @@ export const YazyGame: React.FC<ActiveGameProps> = ({
             dice.forEach((d) => {
               if (!d.held) {
                 d.spinAngle += d.spinVel * dt;
-                d.bounceY = -Math.sin((rollAnimTimer / 0.44) * Math.PI) * 26;
+                d.bounceY = -Math.sin((rollAnimTimer / 0.44) * Math.PI) * 28;
                 if (rollAnimTimer <= 0.02) {
                   d.spinAngle = 0;
                   d.bounceY = 0;
@@ -816,7 +1001,6 @@ export const YazyGame: React.FC<ActiveGameProps> = ({
                   }
                 }
               } else {
-                // Human turn clock & queued actions
                 turnClock = Math.max(0, turnClock - dt);
                 setTurnTimer(Math.ceil(turnClock));
 
@@ -859,6 +1043,14 @@ export const YazyGame: React.FC<ActiveGameProps> = ({
             }
           }
 
+          for (let i = shockwaves.length - 1; i >= 0; i--) {
+            const sw = shockwaves[i];
+            sw.life -= dt;
+            const t = 1 - Math.max(0, sw.life / sw.maxLife);
+            sw.radius = 14 + (sw.maxRadius - 14) * t;
+            if (sw.life <= 0) shockwaves.splice(i, 1);
+          }
+
           for (let i = particles.length - 1; i >= 0; i--) {
             const pt = particles[i];
             pt.life -= dt;
@@ -867,6 +1059,8 @@ export const YazyGame: React.FC<ActiveGameProps> = ({
             pt.vy += 260 * dt;
             if (pt.life <= 0) particles.splice(i, 1);
           }
+
+          screenShake = Math.max(0, screenShake - dt * 26);
         }
       }
 
@@ -884,6 +1078,7 @@ export const YazyGame: React.FC<ActiveGameProps> = ({
   }, [matchSeed, onMatchComplete, playerCount, selectedMode, togglePause]);
 
   const startRoundPad = (slotId: 1 | 2 | 3 | 4, e: React.PointerEvent<HTMLButtonElement>) => {
+    soundEngine.unlockNow();
     e.currentTarget.setPointerCapture(e.pointerId);
     padOriginRef.current[slotId] = { x: e.clientX, y: e.clientY, pointerId: e.pointerId, moved: false };
     setPressedPads((prev) => ({ ...prev, [slotId]: true }));
@@ -955,7 +1150,7 @@ export const YazyGame: React.FC<ActiveGameProps> = ({
     <div className="relative z-10 flex h-[100dvh] w-full flex-col overflow-hidden bg-transparent">
       <GameTopBar
         title="Yazy"
-        subtitle="Tap dice to LOCK · Tap corner / Space to Roll · Swipe corner or tap Bank Score to cash in!"
+        subtitle="Tap dice to LOCK · Tap corner / Space to Roll · Tap Bank Score to cash in!"
         soundEnabled={soundEnabled}
         isPaused={isPaused}
         onToggleSound={onToggleSound}
@@ -964,9 +1159,21 @@ export const YazyGame: React.FC<ActiveGameProps> = ({
         onExit={onExitLobby}
         centerHud={
           <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
-            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/50 bg-[#141824] px-2.5 py-0.5 font-mono text-xs font-extrabold tabular-nums text-emerald-200 shadow-xs">
-              <Sparkles className="h-3 w-3 text-amber-300" />
-              R{Math.min(ROUNDS_PER_PLAYER, roundNum)}/{ROUNDS_PER_PLAYER} · {turnTimer}s
+            <span
+              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-xs font-extrabold tabular-nums shadow-xs ${
+                isFinaleHud
+                  ? 'border-amber-400 bg-rose-950 text-amber-300 animate-pulse'
+                  : 'border-emerald-400/50 bg-[#141824] text-emerald-200'
+              }`}
+            >
+              {isFinaleHud ? (
+                <Zap className="h-3 w-3 text-amber-300" />
+              ) : (
+                <Sparkles className="h-3 w-3 text-amber-300" />
+              )}
+              {isFinaleHud
+                ? `FINALE 2X · R${ROUNDS_PER_PLAYER}/${ROUNDS_PER_PLAYER} · ${turnTimer}s`
+                : `R${Math.min(ROUNDS_PER_PLAYER, roundNum)}/${ROUNDS_PER_PLAYER} · ${turnTimer}s`}
             </span>
             {hudPlayers.map((p, idx) => (
               <div
@@ -990,7 +1197,7 @@ export const YazyGame: React.FC<ActiveGameProps> = ({
             ))}
             {comboPreview.points > 0 && (
               <span className="hidden sm:inline-flex items-center rounded-full border border-amber-400/50 bg-amber-950/70 px-2.5 py-0.5 font-mono text-[11px] font-extrabold text-amber-200">
-                {comboPreview.label} (+{comboPreview.points})
+                {comboPreview.label} (+{comboPreview.points * (isFinaleHud ? 2 : 1)})
               </span>
             )}
           </div>

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Flame, Hand, Sparkles, Timer } from 'lucide-react';
+import { Flame, Hand, Sparkles, Timer, Zap } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
-import { beginFullStage, endFullStage } from '../../utils/canvasStage';
+import { syncCanvasBitmap } from '../../utils/canvasStage';
 import { soundEngine } from '../../utils/sound';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
@@ -22,8 +22,11 @@ interface PyroPlayer {
   fireCooldown: number;
   stunTimer: number;
   score: number;
+  combo: number;
+  maxCombo: number;
   hitsLanded: number;
   lanternsLit: number;
+  trail: Array<{ x: number; y: number }>;
 }
 
 interface FestivalRocket {
@@ -72,7 +75,9 @@ interface SparkFX {
   vy: number;
   color: string;
   life: number;
+  maxLife: number;
   size: number;
+  star: boolean;
 }
 
 interface FloatScore {
@@ -81,15 +86,83 @@ interface FloatScore {
   text: string;
   color: string;
   life: number;
+  scale: number;
 }
 
-const ARENA_W = 1040;
-const ARENA_H = 600;
+const ARENA_W = 880;
+const ARENA_H = 560;
 const MATCH_DURATION = 48;
-const PLAZA_L = 86;
-const PLAZA_R = ARENA_W - 86;
-const PLAZA_T = 68;
-const PLAZA_B = ARENA_H - 64;
+const FEVER_THRESHOLD = 10;
+const PLAZA_L = 38;
+const PLAZA_R = ARENA_W - 38;
+const PLAZA_T = 38;
+const PLAZA_B = ARENA_H - 38;
+
+function computeSafeStage(cssW: number, cssH: number, playerCount: number) {
+  let padSide = 8;
+  let padTop = 6;
+  let padBot = cssW >= 640 ? 110 : 100;
+  if (playerCount >= 2) {
+    const wingW = Math.max(1, cssW - 224);
+    const wingH = Math.max(1, cssH - 12);
+    const sWing = Math.min(wingW / ARENA_W, wingH / ARENA_H);
+    const bandTop = cssW >= 640 ? 108 : 98;
+    const bandW = Math.max(1, cssW - 16);
+    const bandH = Math.max(1, cssH - bandTop * 2);
+    const sBand = Math.min(bandW / ARENA_W, bandH / ARENA_H);
+    if (wingW >= 320 && sWing >= sBand) {
+      padSide = cssW >= 640 ? 112 : 102;
+      padTop = 6;
+      padBot = 6;
+    } else {
+      padSide = 8;
+      padTop = bandTop;
+      padBot = bandTop;
+    }
+  }
+  const availW = Math.max(1, cssW - padSide * 2);
+  const availH = Math.max(1, cssH - padTop - padBot);
+  const scaleView = Math.min(availW / ARENA_W, availH / ARENA_H);
+  const offsetX = padSide + (availW - ARENA_W * scaleView) * 0.5;
+  const offsetY = padTop + (availH - ARENA_H * scaleView) * 0.5;
+  return { scaleView, offsetX, offsetY };
+}
+
+function tracePolygonPath(
+  ctx: CanvasRenderingContext2D,
+  left: number,
+  top: number,
+  right: number,
+  bottom: number
+) {
+  ctx.beginPath();
+  ctx.moveTo(left, top);
+  ctx.lineTo(right, top);
+  ctx.lineTo(right, bottom);
+  ctx.lineTo(left, bottom);
+  ctx.closePath();
+}
+
+function traceCourtyardPath(
+  ctx: CanvasRenderingContext2D,
+  left: number,
+  top: number,
+  right: number,
+  bottom: number,
+  bevel: number
+) {
+  ctx.beginPath();
+  ctx.moveTo(left + bevel, top);
+  ctx.lineTo(right - bevel, top);
+  ctx.quadraticCurveTo(right, top, right, top + bevel);
+  ctx.lineTo(right, bottom - bevel);
+  ctx.quadraticCurveTo(right, bottom, right - bevel, bottom);
+  ctx.lineTo(left + bevel, bottom);
+  ctx.quadraticCurveTo(left, bottom, left, bottom - bevel);
+  ctx.lineTo(left, top + bevel);
+  ctx.quadraticCurveTo(left, top, left + bevel, top);
+  ctx.closePath();
+}
 
 export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
   playerCount,
@@ -104,6 +177,7 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
   const [matchSeed, setMatchSeed] = useState(0);
   const [countdownText, setCountdownText] = useState<string>('3');
   const [timeLeft, setTimeLeft] = useState<number>(MATCH_DURATION);
+  const [isFeverHud, setIsFeverHud] = useState(false);
   const [hudPlayers, setHudPlayers] = useState<PyroPlayer[]>([]);
   const [result, setResult] = useState<MatchResult | null>(null);
   const [isPaused, setIsPaused] = useState(false);
@@ -117,6 +191,11 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
   const padSteerRef = useRef<Record<number, { x: number; y: number }>>({});
   const padOriginRef = useRef<Record<number, { x: number; y: number; pointerId: number } | null>>({});
   const padFireQueueRef = useRef<Record<number, boolean>>({});
+  const canvasPointerRef = useRef<{ active: boolean; x: number; y: number }>({
+    active: false,
+    x: ARENA_W / 2,
+    y: ARENA_H / 2,
+  });
 
   const togglePause = useCallback(() => {
     if (resultRef.current) return;
@@ -139,6 +218,7 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
     isPausedRef.current = false;
     setIsPaused(false);
     setResult(null);
+    setIsFeverHud(false);
     setCountdownText('3');
     setTimeLeft(MATCH_DURATION);
     setMatchSeed((s) => s + 1);
@@ -152,11 +232,14 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
 
     const total = playerCount === 1 ? 2 : playerCount;
     const spawns = [
-      { x: 240, y: 450, face: -0.6 },
-      { x: 800, y: 170, face: 2.5 },
-      { x: 240, y: 170, face: 0.6 },
-      { x: 800, y: 450, face: -2.5 },
+      { x: 200, y: 410, face: -0.6 },
+      { x: 680, y: 150, face: 2.5 },
+      { x: 200, y: 150, face: 0.6 },
+      { x: 680, y: 410, face: -2.5 },
     ];
+
+    const isTeammate = (aId: number, bId: number) =>
+      selectedMode === '2v2' && aId % 2 === bId % 2;
 
     const players: PyroPlayer[] = PLAYER_SLOTS.slice(0, total).map((slot, idx) => {
       const isAi = playerCount === 1 && slot.id > 1;
@@ -174,17 +257,21 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
         fireCooldown: 0,
         stunTimer: 0,
         score: 0,
+        combo: 0,
+        maxCombo: 1,
         hitsLanded: 0,
         lanternsLit: 0,
+        trail: [],
       };
     });
 
     const rockets: FestivalRocket[] = [];
     const blasts: FireworkBlast[] = [];
+    const shockwaves: Array<{ x: number; y: number; r: number; maxR: number; color: string; life: number }> = [];
     const lanterns: SkyLantern[] = [];
     const sparks: SparkFX[] = [];
     const floats: FloatScore[] = [];
-    const petals: PetalFX[] = Array.from({ length: 24 }, () => ({
+    const petals: PetalFX[] = Array.from({ length: 26 }, () => ({
       x: Math.random() * ARENA_W,
       y: Math.random() * ARENA_H,
       vx: -18 - Math.random() * 20,
@@ -197,6 +284,9 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
     let countdownTimer = 1.65;
     let lastCountMark = 3;
     let remaining = MATCH_DURATION;
+    let elapsed = 0;
+    let feverTriggered = false;
+    let screenShake = 0;
     let finished = false;
     let hudSync = 0;
     let countdownClearTimer: number | null = null;
@@ -206,10 +296,10 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
       const cols = ['#FACC15', '#FB7185', '#38BDF8', '#A78BFA'];
       lanterns.push({
         id: lanternIdSeq++,
-        x: PLAZA_L + 60 + Math.random() * (PLAZA_R - PLAZA_L - 120),
-        y: PLAZA_T + 50 + Math.random() * (PLAZA_B - PLAZA_T - 100),
-        vx: (Math.random() - 0.5) * 44,
-        vy: (Math.random() - 0.5) * 38,
+        x: PLAZA_L + 56 + Math.random() * (PLAZA_R - PLAZA_L - 112),
+        y: PLAZA_T + 48 + Math.random() * (PLAZA_B - PLAZA_T - 96),
+        vx: (Math.random() - 0.5) * 48,
+        vy: (Math.random() - 0.5) * 40,
         bobPhase: Math.random() * Math.PI * 2,
         color: cols[Math.floor(Math.random() * cols.length)],
       });
@@ -217,50 +307,66 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
 
     for (let i = 0; i < 6; i++) spawnLantern();
 
-    const spawnSparks = (x: number, y: number, color: string, count = 18) => {
+    const spawnSparks = (x: number, y: number, color: string, count = 20, withStars = true) => {
       const palette = [color, '#FDE047', '#FFFFFF'];
       for (let i = 0; i < count; i++) {
-        if (sparks.length >= 90) sparks.shift();
+        if (sparks.length >= 110) sparks.shift();
         const ang = (Math.PI * 2 * i) / count + Math.random() * 0.35;
-        const spd = 75 + Math.random() * 220;
+        const spd = 80 + Math.random() * 235;
+        const life = 0.45 + Math.random() * 0.32;
         sparks.push({
           x,
           y,
           vx: Math.cos(ang) * spd,
           vy: Math.sin(ang) * spd,
           color: palette[i % palette.length],
-          life: 0.5 + Math.random() * 0.3,
-          size: 2.5 + Math.random() * 3.5,
+          life,
+          maxLife: life,
+          size: 3 + Math.random() * 3.8,
+          star: withStars && i % 2 === 0,
         });
       }
     };
 
-    const spawnFloat = (x: number, y: number, text: string, color: string) => {
-      if (floats.length >= 14) floats.shift();
-      floats.push({ x, y, text, color, life: 0.9 });
+    const spawnRing = (x: number, y: number, color: string, maxR = 112) => {
+      if (shockwaves.length >= 18) shockwaves.shift();
+      shockwaves.push({ x, y, r: 14, maxR, color, life: 0.38 });
+    };
+
+    const spawnFloat = (x: number, y: number, text: string, color: string, scale = 1.08) => {
+      if (floats.length >= 16) floats.shift();
+      floats.push({ x, y, text, color, life: 0.95, scale });
     };
 
     const detonateRocket = (x: number, y: number, ownerId: number, color: string) => {
       soundEngine.playFestivalBoom();
-      spawnSparks(x, y, color, 26);
+      screenShake = Math.max(screenShake, 0.28);
+      spawnSparks(x, y, color, 28, true);
+      spawnRing(x, y, '#FDE047', 112);
       if (blasts.length >= 20) blasts.shift();
       blasts.push({
         ownerId,
         x,
         y,
         color,
-        radius: 76,
-        life: 0.42,
-        maxLife: 0.42,
+        radius: 88,
+        life: 0.44,
+        maxLife: 0.44,
         hitIds: new Set(),
       });
     };
 
     setHudPlayers([...players]);
     setTimeLeft(MATCH_DURATION);
+    soundEngine.playCountdownTick(false);
 
     const keyDown = (e: KeyboardEvent) => {
-      keysHeldRef.current.add(e.key.toLowerCase());
+      const low = e.key.toLowerCase();
+      if ((low === 'escape' || low === 'p') && !e.repeat) {
+        togglePause();
+        return;
+      }
+      keysHeldRef.current.add(low);
       keysHeldRef.current.add(e.code);
       if (e.key === ' ') {
         e.preventDefault();
@@ -268,9 +374,9 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
       } else if (e.key === 'Enter') {
         e.preventDefault();
         padFireQueueRef.current[2] = true;
-      } else if (e.key.toLowerCase() === 'u') {
+      } else if (low === 'u') {
         padFireQueueRef.current[3] = true;
-      } else if (e.code === 'Numpad0' || e.key.toLowerCase() === 'r') {
+      } else if (e.code === 'Numpad0' || low === 'r') {
         padFireQueueRef.current[4] = true;
       }
     };
@@ -293,6 +399,16 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
         if (k.has('d')) x += 1;
         if (k.has('w')) y -= 1;
         if (k.has('s')) y += 1;
+        if (playerCount === 1 && canvasPointerRef.current.active) {
+          const p1 = players[0];
+          const dx = canvasPointerRef.current.x - p1.x;
+          const dy = canvasPointerRef.current.y - p1.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist > 14) {
+            x += dx / dist;
+            y += dy / dist;
+          }
+        }
       } else if (id === 2) {
         if (k.has('arrowleft')) x -= 1;
         if (k.has('arrowright')) x += 1;
@@ -357,9 +473,10 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
             : p.score === topScore,
       }));
 
+      const peakMult = Math.max(...players.map((p) => p.maxCombo), 1);
       const highlights = [
         `Pyro Ace: ${[...players].sort((a, b) => b.hitsLanded - a.hitsLanded)[0]?.name ?? 'P1'}`,
-        `Lanterns Lit: ${players.reduce((s, p) => s + p.lanternsLit, 0)}`,
+        `Lanterns Lit: ${players.reduce((s, p) => s + p.lanternsLit, 0)} · Peak x${peakMult}`,
       ];
 
       const res: MatchResult = {
@@ -375,93 +492,169 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
     };
 
     const renderScene = () => {
-      const finale = remaining <= 10;
-      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, {
-        top: '#1B0C29',
-        bottom: '#0B0615',
-      });
-      const vl = stage.visibleLeft;
-      const vt = stage.visibleTop;
-      const vw = stage.visibleW;
-      const vh = stage.visibleH;
+      const finale = remaining <= FEVER_THRESHOLD && countdownTimer <= 0;
+      const { cssW, cssH, dpr } = syncCanvasBitmap(canvas);
+      const { scaleView, offsetX, offsetY } = computeSafeStage(cssW, cssH, playerCount);
 
-      // Moonlit Lantern Festival Plaza Sky & Cobblestone Courtyard
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = '#0B0615';
+      tracePolygonPath(ctx, 0, 0, cssW, cssH);
+      ctx.fill();
+
+      ctx.save();
+      ctx.translate(offsetX, offsetY);
+      ctx.scale(scaleView, scaleView);
+      if (screenShake > 0) {
+        const mag = screenShake * 11;
+        ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
+      }
+
+      const vl = -offsetX / scaleView - 40;
+      const vt = -offsetY / scaleView - 40;
+      const vr = (cssW - offsetX) / scaleView + 40;
+      const vb = (cssH - offsetY) / scaleView + 40;
+
+      // Moonlit Lantern Festival Sky & Courtyard edge-to-edge (zero fillRect!)
       const bg = ctx.createRadialGradient(
         ARENA_W / 2,
         ARENA_H / 2,
         40,
         ARENA_W / 2,
         ARENA_H / 2,
-        Math.max(vw, vh) * 0.68,
+        Math.max(vr - vl, vb - vt) * 0.68
       );
-      bg.addColorStop(0, '#2E1338');
+      bg.addColorStop(0, finale ? '#4C1D4B' : '#2E1338');
       bg.addColorStop(0.55, '#1B0C29');
       bg.addColorStop(1, '#0B0615');
       ctx.fillStyle = bg;
-      ctx.fillRect(vl, vt, vw, vh);
+      tracePolygonPath(ctx, vl, vt, vr, vb);
+      ctx.fill();
 
-      // Plaza Concentric Paver Rings
-      ctx.strokeStyle = 'rgba(251, 113, 133, 0.14)';
-      ctx.lineWidth = 2;
-      [90, 175, 255].forEach((r) => {
+      // Shaded Stone Courtyard Platform (zero roundRect!)
+      const courtGrad = ctx.createRadialGradient(
+        ARENA_W / 2,
+        ARENA_H / 2,
+        30,
+        ARENA_W / 2,
+        ARENA_H / 2,
+        460
+      );
+      courtGrad.addColorStop(0, '#3B194D');
+      courtGrad.addColorStop(1, '#1A0B26');
+      ctx.fillStyle = courtGrad;
+      traceCourtyardPath(ctx, PLAZA_L, PLAZA_T, PLAZA_R, PLAZA_B, 34);
+      ctx.fill();
+
+      // Plaza Concentric Paver Rings & Golden Star Emblem
+      ctx.strokeStyle = 'rgba(251, 113, 133, 0.16)';
+      ctx.lineWidth = 2.5;
+      for (const r of [78, 154, 224]) {
         ctx.beginPath();
-        ctx.arc(ARENA_W / 2, ARENA_H / 2 + 4, r, 0, Math.PI * 2);
+        ctx.arc(ARENA_W / 2, ARENA_H / 2, r, 0, Math.PI * 2);
         ctx.stroke();
-      });
+      }
 
-      // Plaza Stone Border & Hanging Festive Lantern Trim
+      // Plaza Stone Border & Glowing Rim (zero roundRect!)
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 10;
+      traceCourtyardPath(ctx, PLAZA_L, PLAZA_T, PLAZA_R, PLAZA_B, 34);
+      ctx.stroke();
+
       ctx.strokeStyle = finale ? '#FACC15' : '#FB7185';
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.roundRect(PLAZA_L, PLAZA_T, PLAZA_R - PLAZA_L, PLAZA_B - PLAZA_T, 24);
+      ctx.lineWidth = 4.5;
+      traceCourtyardPath(ctx, PLAZA_L, PLAZA_T, PLAZA_R, PLAZA_B, 34);
       ctx.stroke();
 
       if (finale) {
-        ctx.fillStyle = 'rgba(250, 204, 21, 0.22)';
-        ctx.font = '900 22px Outfit, sans-serif';
+        ctx.save();
+        ctx.font = '900 19px "Outfit", sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('GRAND FINALE · 2X POINTS!', ARENA_W / 2, PLAZA_T + 30);
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 5;
+        const fText = 'GRAND FINALE · 2X POINTS!';
+        ctx.strokeText(fText, ARENA_W / 2, PLAZA_T + 28);
+        ctx.fillStyle = '#FEF08A';
+        ctx.fillText(fText, ARENA_W / 2, PLAZA_T + 28);
+        ctx.restore();
       }
 
       // Drifting Sakura Petals
-      ctx.fillStyle = 'rgba(253, 164, 175, 0.55)';
+      ctx.fillStyle = 'rgba(253, 164, 175, 0.6)';
       for (const pt of petals) {
         ctx.save();
         ctx.translate(pt.x, pt.y);
         ctx.rotate(pt.rot);
         ctx.beginPath();
-        ctx.ellipse(0, 0, 5, 2.6, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, 0, 5.5, 2.8, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
       }
 
-      // Floating Glowing Paper Lanterns
+      // Floating Glowing Paper Lanterns (zero roundRect!)
       for (const l of lanterns) {
-        const by = l.y + Math.sin(l.bobPhase) * 4;
+        const by = l.y + Math.sin(l.bobPhase) * 4.5;
         ctx.save();
         ctx.translate(l.x, by);
-        ctx.scale(1.22, 1.22);
-        const lg = ctx.createRadialGradient(0, 0, 2, 0, 0, 34);
+        ctx.scale(1.52, 1.52);
+
+        const lg = ctx.createRadialGradient(0, 0, 2, 0, 0, 38);
         lg.addColorStop(0, l.color);
         lg.addColorStop(1, 'rgba(0,0,0,0)');
         ctx.fillStyle = lg;
         ctx.beginPath();
-        ctx.arc(0, 0, 34, 0, Math.PI * 2);
+        ctx.arc(0, 0, 38, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.fillStyle = l.color;
-        ctx.strokeStyle = '#FEF9C3';
-        ctx.lineWidth = 2;
+        // Silky golden hanging tassel
+        ctx.strokeStyle = '#FACC15';
+        ctx.lineWidth = 2.4;
         ctx.beginPath();
-        ctx.ellipse(0, 0, 14, 18, 0, 0, Math.PI * 2);
+        ctx.moveTo(0, 17);
+        ctx.quadraticCurveTo(Math.sin(elapsed * 5 + l.id) * 3, 25, 0, 30);
+        ctx.stroke();
+
+        // Shaded glowing paper globe
+        const globeGrad = ctx.createRadialGradient(-4, -5, 2, 0, 0, 18);
+        globeGrad.addColorStop(0, '#FFFFFF');
+        globeGrad.addColorStop(0.45, l.color);
+        globeGrad.addColorStop(1, '#1E1B4B');
+        ctx.fillStyle = globeGrad;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 15, 19, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
 
-        ctx.fillStyle = '#78350F';
+        // Ribbed lantern bands
+        ctx.strokeStyle = 'rgba(255,255,255,0.42)';
+        ctx.lineWidth = 1.4;
         ctx.beginPath();
-        ctx.roundRect(-7, -20, 14, 4, 2);
-        ctx.roundRect(-7, 16, 14, 4, 2);
-        ctx.fill();
+        ctx.ellipse(0, 0, 7.5, 18.5, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Curved golden end caps (zero roundRect!)
+        ctx.fillStyle = '#FACC15';
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 1.8;
+        for (const capY of [-19, 16]) {
+          ctx.beginPath();
+          ctx.ellipse(0, capY + 1.5, 8.5, 3, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // Shockwaves
+      for (const sw of shockwaves) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, sw.life * 2.3);
+        ctx.strokeStyle = sw.color;
+        ctx.lineWidth = 4.5;
+        ctx.beginPath();
+        ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
+        ctx.stroke();
         ctx.restore();
       }
 
@@ -481,139 +674,274 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
         ctx.fill();
 
         ctx.strokeStyle = '#FEF08A';
-        ctx.lineWidth = 3;
+        ctx.lineWidth = 3.5;
         ctx.beginPath();
         ctx.arc(b.x, b.y, curR, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
 
-      // Bamboo Rockets in Flight
+      // Sculpted Bamboo Rockets in Flight (zero roundRect!)
       for (const r of rockets) {
         ctx.save();
         ctx.translate(r.x, r.y);
         ctx.rotate(Math.atan2(r.vy, r.vx));
-        ctx.scale(1.24, 1.24);
-        // Flame tail
+        ctx.scale(1.56, 1.56);
+
+        // Fiery flame plume
         ctx.fillStyle = '#FACC15';
         ctx.beginPath();
-        ctx.moveTo(-10, -4);
-        ctx.lineTo(-24, 0);
-        ctx.lineTo(-10, 4);
+        ctx.moveTo(-10, -5);
+        ctx.quadraticCurveTo(-20, -2, -26 - Math.random() * 4, 0);
+        ctx.quadraticCurveTo(-20, 2, -10, 5);
         ctx.closePath();
         ctx.fill();
-        // Rocket body
-        ctx.fillStyle = r.color;
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 2;
+
+        // Stabilizer tail fins
+        ctx.fillStyle = '#F43F5E';
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 1.6;
+        for (const dir of [-1, 1]) {
+          ctx.beginPath();
+          ctx.moveTo(-6, dir * 5);
+          ctx.lineTo(-14, dir * 10);
+          ctx.lineTo(-12, dir * 4);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+
+        // Tapered curved rocket hull (zero roundRect!)
+        const rGrad = ctx.createLinearGradient(0, -6, 0, 6);
+        rGrad.addColorStop(0, '#FFFFFF');
+        rGrad.addColorStop(0.45, r.color);
+        rGrad.addColorStop(1, '#090514');
+        ctx.fillStyle = rGrad;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 2.2;
         ctx.beginPath();
-        ctx.roundRect(-12, -5, 20, 10, 4);
+        ctx.moveTo(-12, -5.5);
+        ctx.quadraticCurveTo(-2, -6.5, 8, -5.5);
+        ctx.quadraticCurveTo(10, 0, 8, 5.5);
+        ctx.quadraticCurveTo(-2, 6.5, -12, 5.5);
+        ctx.closePath();
         ctx.fill();
         ctx.stroke();
+
         // Cone nose
         ctx.fillStyle = '#FEF08A';
         ctx.beginPath();
-        ctx.moveTo(8, -6);
-        ctx.lineTo(18, 0);
-        ctx.lineTo(8, 6);
+        ctx.moveTo(7, -6.5);
+        ctx.lineTo(19, 0);
+        ctx.lineTo(7, 6.5);
         ctx.closePath();
         ctx.fill();
+        ctx.stroke();
         ctx.restore();
       }
 
-      // Pyro Sprinters
+      // Sprinter Motion Trails
+      for (const p of players) {
+        if (p.trail.length >= 2) {
+          ctx.save();
+          for (let i = 1; i < p.trail.length; i++) {
+            const pt = p.trail[i];
+            const prev = p.trail[i - 1];
+            ctx.strokeStyle = p.color;
+            ctx.globalAlpha = (i / p.trail.length) * 0.28;
+            ctx.lineWidth = 8 + (i / p.trail.length) * 14;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(prev.x, prev.y);
+            ctx.lineTo(pt.x, pt.y);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+      }
+
+      // Dragon-Mask Festival Heroes (bold 2.04x scale + sculpted horned hood & tunic!)
       for (const p of players) {
         ctx.save();
         ctx.translate(p.x, p.y);
-        ctx.scale(1.28, 1.28);
+        ctx.scale(2.04, 2.04);
 
         // Shadow
-        ctx.fillStyle = 'rgba(0,0,0,0.42)';
+        ctx.fillStyle = 'rgba(0,0,0,0.44)';
         ctx.beginPath();
-        ctx.ellipse(0, 15, 22, 9, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, 16, 22, 9, 0, 0, Math.PI * 2);
         ctx.fill();
 
         ctx.rotate(p.facing);
 
-        // Bamboo Sparkler Tube held right
-        ctx.fillStyle = '#D97706';
-        ctx.strokeStyle = '#FEF08A';
-        ctx.lineWidth = 1.6;
+        // Fluttering Festive Headband Ribbons trailing behind
+        const wave = Math.sin(elapsed * 12 + p.id) * 4;
+        ctx.fillStyle = '#FACC15';
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 1.8;
+        for (const dir of [-1, 1]) {
+          ctx.beginPath();
+          ctx.moveTo(-14, dir * 5);
+          ctx.quadraticCurveTo(-25, dir * 10 + wave, -34, dir * 4 - wave);
+          ctx.quadraticCurveTo(-25, dir * 3, -15, dir * 2);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+
+        // Armored Festival Tunic Shoulders
+        const shoulderGrad = ctx.createLinearGradient(-12, -19, 10, 19);
+        shoulderGrad.addColorStop(0, '#FFFFFF');
+        shoulderGrad.addColorStop(0.35, p.color);
+        shoulderGrad.addColorStop(1, '#0F172A');
+        ctx.fillStyle = shoulderGrad;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 2.6;
         ctx.beginPath();
-        ctx.roundRect(6, 10, 22, 7, 3);
+        ctx.moveTo(-11, -18);
+        ctx.lineTo(5, -20);
+        ctx.lineTo(12, -8);
+        ctx.lineTo(12, 8);
+        ctx.lineTo(5, 20);
+        ctx.lineTo(-11, 18);
+        ctx.quadraticCurveTo(-17, 0, -11, -18);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Flared Dragon-Head Bamboo Sparkler Cannon
+        const tubeGrad = ctx.createLinearGradient(6, 7, 6, 19);
+        tubeGrad.addColorStop(0, '#FDE68A');
+        tubeGrad.addColorStop(0.5, '#D97706');
+        tubeGrad.addColorStop(1, '#78350F');
+        ctx.fillStyle = tubeGrad;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(4, 8);
+        ctx.quadraticCurveTo(18, 7, 29, 8);
+        ctx.lineTo(32, 13.5);
+        ctx.lineTo(29, 19);
+        ctx.quadraticCurveTo(18, 20, 4, 17);
+        ctx.closePath();
         ctx.fill();
         ctx.stroke();
 
         // Sparkler tip ember
         ctx.fillStyle = p.fireCooldown <= 0.1 ? '#FDE047' : '#94A3B8';
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 1.6;
         ctx.beginPath();
-        ctx.arc(28, 13.5, 4, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Shaded Sprinter Body + Festival Hat Trim
-        const pg = ctx.createRadialGradient(-4, -5, 3, 0, 0, 21);
-        pg.addColorStop(0, '#FFFFFF');
-        pg.addColorStop(0.35, p.color);
-        pg.addColorStop(1, '#090D16');
-        ctx.fillStyle = pg;
-        ctx.strokeStyle = p.stunTimer > 0 ? '#FB7185' : '#FFFFFF';
-        ctx.lineWidth = 2.6;
-        ctx.beginPath();
-        ctx.arc(0, 0, 20, 0, Math.PI * 2);
+        ctx.moveTo(29, 10);
+        ctx.lineTo(36, 13.5);
+        ctx.lineTo(29, 17);
+        ctx.closePath();
         ctx.fill();
         ctx.stroke();
 
-        // Eyes
-        ctx.fillStyle = '#FFFFFF';
+        // Horned Dragon Festival Mask / Hood (Non-Circular!)
+        const pg = ctx.createRadialGradient(-4, -5, 2, 2, 0, 20);
+        pg.addColorStop(0, '#FFFFFF');
+        pg.addColorStop(0.38, p.color);
+        pg.addColorStop(1, '#090514');
+        ctx.fillStyle = pg;
+        ctx.strokeStyle = p.stunTimer > 0 ? '#FB7185' : '#090514';
+        ctx.lineWidth = 2.8;
         ctx.beginPath();
-        ctx.arc(8, -6, 4, 0, Math.PI * 2);
-        ctx.arc(8, 6, 4, 0, Math.PI * 2);
+        ctx.moveTo(-14, -10);
+        ctx.lineTo(-4, -16);
+        ctx.lineTo(12, -12);
+        ctx.lineTo(18, 0);
+        ctx.lineTo(12, 12);
+        ctx.lineTo(-4, 16);
+        ctx.lineTo(-14, 10);
+        ctx.closePath();
         ctx.fill();
-        ctx.fillStyle = '#090514';
-        ctx.beginPath();
-        ctx.arc(9.5, -6, 2, 0, Math.PI * 2);
-        ctx.arc(9.5, 6, 2, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.stroke();
+
+        // Swept Golden Dragon Horns
+        ctx.fillStyle = '#FACC15';
+        ctx.lineWidth = 2;
+        for (const dir of [-1, 1]) {
+          ctx.beginPath();
+          ctx.moveTo(-2, dir * 11);
+          ctx.lineTo(-13, dir * 21);
+          ctx.lineTo(5, dir * 13);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+
+        // Fierce Glowing Festival Eyes
+        ctx.fillStyle = '#FEF08A';
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 1.4;
+        for (const dir of [-1, 1]) {
+          ctx.beginPath();
+          ctx.moveTo(5, dir * 3);
+          ctx.lineTo(14, dir * 5);
+          ctx.lineTo(11, dir * 9);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
 
         ctx.restore();
 
-        // Score Pill
+        // Crisp Player Label + Multiplier
+        const mult = Math.min(4, Math.max(1, p.combo + (p.combo > 0 ? 1 : 0)));
         ctx.save();
-        ctx.fillStyle = '#FFFFFF';
-        ctx.font = '900 13px Outfit, sans-serif';
+        ctx.font = '900 14.5px "Outfit", sans-serif';
         ctx.textAlign = 'center';
         ctx.strokeStyle = '#090514';
-        ctx.lineWidth = 3.5;
-        const label = `${p.isAi ? 'AI' : `P${p.id}`} · ${p.score}`;
-        ctx.strokeText(label, p.x, p.y - 38);
-        ctx.fillText(label, p.x, p.y - 38);
+        ctx.lineWidth = 4.5;
+        const label = `${p.isAi ? 'AI' : `P${p.id}`} · ${p.score}${mult >= 2 ? ` · x${mult}` : ''}`;
+        ctx.strokeText(label, p.x, p.y - 54);
+        ctx.fillStyle = mult >= 2 ? '#FEF08A' : '#FFFFFF';
+        ctx.fillText(label, p.x, p.y - 54);
         ctx.restore();
       }
 
       // Sparks & Floating Popups
       for (const sp of sparks) {
         ctx.save();
-        ctx.globalAlpha = Math.max(0, Math.min(1, sp.life * 1.4));
+        ctx.globalAlpha = Math.max(0, Math.min(1, (sp.life / sp.maxLife) * 1.4));
         ctx.fillStyle = sp.color;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 1.2;
         ctx.beginPath();
-        ctx.arc(sp.x, sp.y, sp.size, 0, Math.PI * 2);
+        if (sp.star) {
+          for (let i = 0; i < 8; i++) {
+            const rad = i % 2 === 0 ? sp.size * 1.4 : sp.size * 0.55;
+            const ang = (i * Math.PI) / 4;
+            if (i === 0) ctx.moveTo(sp.x + Math.cos(ang) * rad, sp.y + Math.sin(ang) * rad);
+            else ctx.lineTo(sp.x + Math.cos(ang) * rad, sp.y + Math.sin(ang) * rad);
+          }
+          ctx.closePath();
+        } else {
+          ctx.arc(sp.x, sp.y, sp.size, 0, Math.PI * 2);
+        }
         ctx.fill();
+        ctx.stroke();
         ctx.restore();
       }
 
       for (const fl of floats) {
         ctx.save();
         ctx.globalAlpha = Math.max(0, Math.min(1, fl.life * 1.3));
-        ctx.font = '900 18px Outfit, sans-serif';
+        ctx.translate(fl.x, fl.y);
+        ctx.scale(fl.scale, fl.scale);
+        ctx.font = '900 19px "Outfit", sans-serif';
         ctx.textAlign = 'center';
         ctx.strokeStyle = '#090514';
-        ctx.lineWidth = 4;
-        ctx.strokeText(fl.text, fl.x, fl.y);
+        ctx.lineWidth = 5;
+        ctx.strokeText(fl.text, 0, 0);
         ctx.fillStyle = fl.color;
-        ctx.fillText(fl.text, fl.x, fl.y);
+        ctx.fillText(fl.text, 0, 0);
         ctx.restore();
       }
-      endFullStage(ctx);
+
+      ctx.restore();
     };
 
     let lastTime = performance.now();
@@ -624,6 +952,9 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
       lastTime = now;
 
       if (!isPausedRef.current && !finished) {
+        elapsed += dt;
+        if (screenShake > 0) screenShake = Math.max(0, screenShake - dt * 2.4);
+
         for (const pt of petals) {
           pt.x += pt.vx * dt;
           pt.y += pt.vy * dt;
@@ -647,15 +978,26 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
           }
         } else {
           remaining = Math.max(0, remaining - dt);
+          const isFinalTen = remaining <= FEVER_THRESHOLD;
+          const feverMult = isFinalTen ? 2 : 1;
+
+          if (isFinalTen && !feverTriggered) {
+            feverTriggered = true;
+            setIsFeverHud(true);
+            screenShake = 0.55;
+            soundEngine.playFrenzyAlert();
+            spawnRing(ARENA_W * 0.5, ARENA_H * 0.5, '#FACC15', 320);
+            spawnFloat(ARENA_W * 0.5, ARENA_H * 0.36, 'GRAND FINALE · 2X!', '#FDE047', 1.38);
+          }
+
           if (remaining <= 0) {
+            setTimeLeft(0);
             finalizeMatch();
           }
 
-          const mult = remaining <= 10 ? 2 : 1;
-
           lanternSpawnTimer -= dt;
-          if (lanternSpawnTimer <= 0 && lanterns.length < (remaining <= 10 ? 10 : 6)) {
-            lanternSpawnTimer = remaining <= 10 ? 1.1 : 1.9;
+          if (lanternSpawnTimer <= 0 && lanterns.length < (isFinalTen ? 10 : 6)) {
+            lanternSpawnTimer = isFinalTen ? 1.05 : 1.85;
             spawnLantern();
           }
 
@@ -673,12 +1015,11 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
               let wantsFire = false;
 
               if (p.isAi) {
-                // Target nearest rival or sky lantern
                 let tx = ARENA_W / 2;
                 let ty = ARENA_H / 2;
                 let bestD = Infinity;
                 for (const other of players) {
-                  if (other.id === p.id) continue;
+                  if (other.id === p.id || isTeammate(p.id, other.id)) continue;
                   const d = Math.hypot(other.x - p.x, other.y - p.y);
                   if (d < bestD) {
                     bestD = d;
@@ -687,7 +1028,7 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
                   }
                 }
                 for (const l of lanterns) {
-                  const d = Math.hypot(l.x - p.x, l.y - p.y) * 0.85;
+                  const d = Math.hypot(l.x - p.x, l.y - p.y) * 0.82;
                   if (d < bestD) {
                     bestD = d;
                     tx = l.x;
@@ -699,9 +1040,8 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
                 sx = Math.cos(ang);
                 sy = Math.sin(ang);
 
-                // Dodge active blasts
                 for (const b of blasts) {
-                  if (b.ownerId !== p.id && Math.hypot(b.x - p.x, b.y - p.y) < 120) {
+                  if (b.ownerId !== p.id && !isTeammate(p.id, b.ownerId) && Math.hypot(b.x - p.x, b.y - p.y) < 125) {
                     const away = Math.atan2(p.y - b.y, p.x - b.x);
                     sx += Math.cos(away) * 1.5;
                     sy += Math.sin(away) * 1.5;
@@ -731,28 +1071,30 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
                 }
               }
 
-              const spd = 255;
+              const spd = 265;
               p.vx += (sx * spd - p.vx) * Math.min(1, dt * 11);
               p.vy += (sy * spd - p.vy) * Math.min(1, dt * 11);
 
               if (wantsFire && p.fireCooldown <= 0) {
-                p.fireCooldown = 0.55;
+                p.fireCooldown = 0.52;
                 soundEngine.playFestivalRocket();
                 if (rockets.length >= 24) rockets.shift();
                 rockets.push({
                   ownerId: p.id,
                   color: p.color,
-                  x: p.x + Math.cos(p.facing) * 26,
-                  y: p.y + Math.sin(p.facing) * 26,
-                  vx: Math.cos(p.facing) * 520,
-                  vy: Math.sin(p.facing) * 520,
-                  distLeft: 260,
+                  x: p.x + Math.cos(p.facing) * 32,
+                  y: p.y + Math.sin(p.facing) * 32,
+                  vx: Math.cos(p.facing) * 530,
+                  vy: Math.sin(p.facing) * 530,
+                  distLeft: 265,
                 });
               }
             }
 
-            p.x = Math.max(PLAZA_L + 22, Math.min(PLAZA_R - 22, p.x + p.vx * dt));
-            p.y = Math.max(PLAZA_T + 22, Math.min(PLAZA_B - 22, p.y + p.vy * dt));
+            p.x = Math.max(PLAZA_L + 30, Math.min(PLAZA_R - 30, p.x + p.vx * dt));
+            p.y = Math.max(PLAZA_T + 30, Math.min(PLAZA_B - 30, p.y + p.vy * dt));
+            p.trail.push({ x: p.x, y: p.y });
+            if (p.trail.length > 8) p.trail.shift();
           }
 
           // Sky Lantern drift & touch pickup
@@ -761,18 +1103,23 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
             l.bobPhase += dt * 3;
             l.x += l.vx * dt;
             l.y += l.vy * dt;
-            if (l.x < PLAZA_L + 24 || l.x > PLAZA_R - 24) l.vx *= -1;
-            if (l.y < PLAZA_T + 24 || l.y > PLAZA_B - 24) l.vy *= -1;
+            if (l.x < PLAZA_L + 28 || l.x > PLAZA_R - 28) l.vx *= -1;
+            if (l.y < PLAZA_T + 28 || l.y > PLAZA_B - 28) l.vy *= -1;
 
             let popped = false;
             for (const p of players) {
-              if (Math.hypot(p.x - l.x, p.y - l.y) < 34) {
-                const pts = 20 * mult;
+              if (Math.hypot(p.x - l.x, p.y - l.y) < 42) {
+                p.combo += 1;
+                const streakMult = Math.min(4, Math.max(1, p.combo + (p.combo > 0 ? 1 : 0)));
+                if (streakMult > p.maxCombo) p.maxCombo = streakMult;
+                const pts = 16 * streakMult * feverMult;
                 p.score += pts;
                 p.lanternsLit += 1;
                 soundEngine.playPowerUp();
-                spawnSparks(l.x, l.y, l.color, 16);
-                spawnFloat(l.x, l.y - 16, `+${pts}`, l.color);
+                if (streakMult >= 2) soundEngine.playStreakChime(streakMult);
+                spawnSparks(l.x, l.y, l.color, 18, true);
+                spawnRing(l.x, l.y, l.color, 72);
+                spawnFloat(l.x, l.y - 18, streakMult >= 2 ? `x${streakMult} +${pts}` : `+${pts}`, l.color);
                 popped = true;
                 break;
               }
@@ -795,7 +1142,7 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
             }
             if (!hit) {
               for (const p of players) {
-                if (p.id !== r.ownerId && Math.hypot(p.x - r.x, p.y - r.y) < 26) {
+                if (p.id !== r.ownerId && !isTeammate(p.id, r.ownerId) && Math.hypot(p.x - r.x, p.y - r.y) < 35) {
                   hit = true;
                   break;
                 }
@@ -804,13 +1151,17 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
             if (!hit) {
               for (let j = lanterns.length - 1; j >= 0; j--) {
                 const l = lanterns[j];
-                if (Math.hypot(l.x - r.x, l.y - r.y) < 24) {
+                if (Math.hypot(l.x - r.x, l.y - r.y) < 30) {
                   const owner = players.find((pl) => pl.id === r.ownerId);
                   if (owner) {
-                    const pts = 20 * mult;
+                    owner.combo += 1;
+                    const streakMult = Math.min(4, Math.max(1, owner.combo + (owner.combo > 0 ? 1 : 0)));
+                    if (streakMult > owner.maxCombo) owner.maxCombo = streakMult;
+                    const pts = 18 * streakMult * feverMult;
                     owner.score += pts;
                     owner.lanternsLit += 1;
-                    spawnFloat(l.x, l.y - 16, `LANTERN +${pts}`, '#FDE047');
+                    if (streakMult >= 2) soundEngine.playStreakChime(streakMult);
+                    spawnFloat(l.x, l.y - 18, `LANTERN x${streakMult} +${pts}`, '#FDE047', 1.15);
                   }
                   lanterns.splice(j, 1);
                   hit = true;
@@ -825,31 +1176,43 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
             }
           }
 
-          // Blasts damage rivals
+          // Blasts damage rivals (protecting 2v2 teammates)
           for (let i = blasts.length - 1; i >= 0; i--) {
             const b = blasts[i];
             b.life -= dt;
             for (const p of players) {
-              if (p.id === b.ownerId || b.hitIds.has(p.id)) continue;
+              if (p.id === b.ownerId || isTeammate(p.id, b.ownerId) || b.hitIds.has(p.id)) continue;
               if (Math.hypot(p.x - b.x, p.y - b.y) <= b.radius) {
                 b.hitIds.add(p.id);
                 p.stunTimer = 0.45;
+                p.combo = 0;
                 const ang = Math.atan2(p.y - b.y, p.x - b.x);
-                p.vx = Math.cos(ang) * 340;
-                p.vy = Math.sin(ang) * 340;
+                p.vx = Math.cos(ang) * 350;
+                p.vy = Math.sin(ang) * 350;
                 p.score = Math.max(0, p.score - 10);
 
                 const owner = players.find((pl) => pl.id === b.ownerId);
                 if (owner) {
-                  const pts = 30 * mult;
+                  owner.combo += 1;
+                  const streakMult = Math.min(4, Math.max(1, owner.combo + (owner.combo > 0 ? 1 : 0)));
+                  if (streakMult > owner.maxCombo) owner.maxCombo = streakMult;
+                  const pts = 24 * streakMult * feverMult;
                   owner.score += pts;
                   owner.hitsLanded += 1;
-                  spawnFloat(p.x, p.y - 26, `BOOM! +${pts}`, owner.color);
+                  if (streakMult >= 2) soundEngine.playStreakChime(streakMult);
+                  spawnFloat(p.x, p.y - 28, `BOOM x${streakMult}! +${pts}`, owner.color, 1.18);
                 }
               }
             }
             if (b.life <= 0) blasts.splice(i, 1);
           }
+        }
+
+        for (let i = shockwaves.length - 1; i >= 0; i--) {
+          const sw = shockwaves[i];
+          sw.r += (sw.maxR - sw.r) * Math.min(1, dt * 11);
+          sw.life -= dt;
+          if (sw.life <= 0) shockwaves.splice(i, 1);
         }
 
         for (let i = sparks.length - 1; i >= 0; i--) {
@@ -889,9 +1252,40 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
       window.removeEventListener('keydown', keyDown);
       window.removeEventListener('keyup', keyUp);
     };
-  }, [matchSeed, onMatchComplete, playerCount, selectedMode]);
+  }, [matchSeed, onMatchComplete, playerCount, selectedMode, togglePause]);
+
+  const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    soundEngine.unlockNow();
+    if (playerCount !== 1 || isPausedRef.current || resultRef.current) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const { scaleView, offsetX, offsetY } = computeSafeStage(rect.width, rect.height, playerCount);
+    canvasPointerRef.current = {
+      active: true,
+      x: (e.clientX - rect.left - offsetX) / scaleView,
+      y: (e.clientY - rect.top - offsetY) / scaleView,
+    };
+    padFireQueueRef.current[1] = true;
+  };
+
+  const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (playerCount !== 1 || !canvasPointerRef.current.active) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const { scaleView, offsetX, offsetY } = computeSafeStage(rect.width, rect.height, playerCount);
+    canvasPointerRef.current.x = (e.clientX - rect.left - offsetX) / scaleView;
+    canvasPointerRef.current.y = (e.clientY - rect.top - offsetY) / scaleView;
+  };
+
+  const handleCanvasPointerUp = () => {
+    canvasPointerRef.current.active = false;
+  };
 
   const startRoundPad = (slotId: 1 | 2 | 3 | 4, e: React.PointerEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    soundEngine.unlockNow();
     e.currentTarget.setPointerCapture(e.pointerId);
     padOriginRef.current[slotId] = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
     padSteerRef.current[slotId] = { x: 0, y: 0 };
@@ -919,6 +1313,7 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
     if (!hud || hud.isAi) return null;
     const slot = PLAYER_SLOTS.find((s) => s.id === slotId)!;
     const pressed = Boolean(pressedPads[slotId]);
+    const mult = Math.min(4, Math.max(1, hud.combo + (hud.combo > 0 ? 1 : 0)));
 
     return (
       <button
@@ -944,6 +1339,11 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
         <div className="flex items-center gap-1 text-sm sm:text-base">
           <Sparkles className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
+          {mult >= 2 && (
+            <span className="rounded-full bg-amber-300 px-1.5 text-[10px] font-black text-slate-950">
+              x{mult}
+            </span>
+          )}
         </div>
         <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-1 tabular-nums">
           <Hand className="h-3 w-3" aria-hidden="true" />
@@ -957,7 +1357,7 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
     <div className="relative z-10 flex h-[100dvh] w-full flex-col overflow-hidden bg-transparent">
       <GameTopBar
         title="Explosive Festival"
-        subtitle="Drag pad / steer keys to sprint · Tap corner / Space to Fire Festival Rockets & light sky lanterns!"
+        subtitle="Drag pad / steer keys to sprint · Tap corner / Space to Fire Rockets & light sky lanterns!"
         soundEnabled={soundEnabled}
         isPaused={isPaused}
         onToggleSound={onToggleSound}
@@ -968,7 +1368,7 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
           <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
             <span
               className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-xs font-extrabold tabular-nums shadow-xs ${
-                timeLeft <= 10
+                isFeverHud
                   ? 'border-amber-400 bg-rose-950 text-amber-300 animate-pulse'
                   : 'border-rose-400/50 bg-[#141824] text-rose-200'
               }`}
@@ -976,24 +1376,37 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
               <Timer className="h-3 w-3 text-rose-300" />
               {timeLeft}s
             </span>
-            {hudPlayers.map((p) => (
-              <div
-                key={p.id}
-                className="flex items-center gap-1.5 rounded-full border bg-[#141824] px-2 py-0.5 font-mono text-xs font-extrabold tabular-nums text-white shadow-xs"
-                style={{ borderColor: p.color }}
-              >
-                <span
-                  className={`player-badge-round p${p.id} flex h-5 w-5 items-center justify-center text-[10px] font-extrabold`}
-                  style={{
-                    color: p.id === 4 ? '#422006' : p.id === 3 ? '#052E16' : '#FFFFFF',
-                  }}
+            {isFeverHud && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-500/20 px-2 py-0.5 font-display text-[11px] font-extrabold text-amber-200 animate-pulse">
+                <Zap className="h-3 w-3 text-amber-300" />
+                FINALE 2X
+              </span>
+            )}
+            {hudPlayers.map((p) => {
+              const mult = Math.min(4, Math.max(1, p.combo + (p.combo > 0 ? 1 : 0)));
+              return (
+                <div
+                  key={p.id}
+                  className="flex items-center gap-1.5 rounded-full border bg-[#141824] px-2 py-0.5 font-mono text-xs font-extrabold tabular-nums text-white shadow-xs"
+                  style={{ borderColor: p.color }}
                 >
-                  {p.isAi ? 'AI' : `P${p.id}`}
-                </span>
-                <span>{p.score}</span>
-                {p.hitsLanded >= 2 && <Flame className="h-3 w-3 text-amber-300" />}
-              </div>
-            ))}
+                  <span
+                    className={`player-badge-round p${p.id} flex h-5 w-5 items-center justify-center text-[10px] font-extrabold`}
+                    style={{
+                      color: p.id === 4 ? '#422006' : p.id === 3 ? '#052E16' : '#FFFFFF',
+                    }}
+                  >
+                    {p.isAi ? 'AI' : `P${p.id}`}
+                  </span>
+                  <span>{p.score}</span>
+                  {mult >= 2 && (
+                    <span className="inline-flex items-center gap-0.5 text-[10px] text-amber-300">
+                      <Flame className="h-3 w-3" />x{mult}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
           </div>
         }
       />
@@ -1001,7 +1414,11 @@ export const ExplosiveFestivalGame: React.FC<ActiveGameProps> = ({
       <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
-          className="block h-full w-full"
+          onPointerDown={handleCanvasPointerDown}
+          onPointerMove={handleCanvasPointerMove}
+          onPointerUp={handleCanvasPointerUp}
+          onPointerCancel={handleCanvasPointerUp}
+          className="block h-full w-full touch-none"
         />
 
         {countdownText && (

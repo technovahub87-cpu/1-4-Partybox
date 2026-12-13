@@ -230,7 +230,7 @@ export const ReflexRaceGame: React.FC<ActiveGameProps> = ({
       r: RacerState,
       laneHeight: number
     ) => {
-      const scale = Math.min(2.0, laneHeight / 50);
+      const scale = Math.min(2.2, laneHeight / 42);
       ctx.save();
       ctx.translate(x, y);
       ctx.scale(scale, scale);
@@ -577,7 +577,13 @@ export const ReflexRaceGame: React.FC<ActiveGameProps> = ({
       sky.addColorStop(0.55, '#1E103C');
       sky.addColorStop(1, '#3B1D5E');
       ctx.fillStyle = sky;
-      ctx.fillRect(vLeft, vTop, vRight - vLeft, horizonY - vTop);
+      ctx.beginPath();
+      ctx.moveTo(vLeft, vTop);
+      ctx.lineTo(vRight, vTop);
+      ctx.lineTo(vRight, horizonY);
+      ctx.lineTo(vLeft, horizonY);
+      ctx.closePath();
+      ctx.fill();
 
       // Glowing Sunset Horizon Disc
       const sunGrad = ctx.createLinearGradient(0, horizonY - 120, 0, horizonY);
@@ -644,7 +650,13 @@ export const ReflexRaceGame: React.FC<ActiveGameProps> = ({
       trackGrad.addColorStop(0, '#0F172A');
       trackGrad.addColorStop(1, '#060A17');
       ctx.fillStyle = trackGrad;
-      ctx.fillRect(vLeft, horizonY, vRight - vLeft, vBottom - horizonY);
+      ctx.beginPath();
+      ctx.moveTo(vLeft, horizonY);
+      ctx.lineTo(vRight, horizonY);
+      ctx.lineTo(vRight, vBottom);
+      ctx.lineTo(vLeft, vBottom);
+      ctx.closePath();
+      ctx.fill();
 
       // Track Horizon Glowing Curb
       ctx.strokeStyle = '#38BDF8';
@@ -686,7 +698,13 @@ export const ReflexRaceGame: React.FC<ActiveGameProps> = ({
       racers.forEach((r, idx) => {
         const ly = getLaneY(idx, racers.length, m);
         ctx.fillStyle = idx % 2 === 0 ? 'rgba(30, 41, 59, 0.54)' : 'rgba(15, 23, 42, 0.64)';
-        ctx.fillRect(vLeft, ly - laneH * 0.44, vRight - vLeft, laneH * 0.88);
+        ctx.beginPath();
+        ctx.moveTo(vLeft, ly - laneH * 0.44);
+        ctx.lineTo(vRight, ly - laneH * 0.44);
+        ctx.lineTo(vRight, ly + laneH * 0.44);
+        ctx.lineTo(vLeft, ly + laneH * 0.44);
+        ctx.closePath();
+        ctx.fill();
 
         ctx.strokeStyle = `${r.color}50`;
         ctx.lineWidth = 2.2;

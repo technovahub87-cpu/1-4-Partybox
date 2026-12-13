@@ -208,7 +208,13 @@ export const WheelieGame: React.FC<ActiveGameProps> = ({
       sky.addColorStop(0.55, '#1D3366');
       sky.addColorStop(1, '#F97316');
       ctx.fillStyle = sky;
-      ctx.fillRect(vLeft, vTop, vRight - vLeft, 158 - vTop);
+      ctx.beginPath();
+      ctx.moveTo(vLeft, vTop);
+      ctx.lineTo(vRight, vTop);
+      ctx.lineTo(vRight, 158);
+      ctx.lineTo(vLeft, 158);
+      ctx.closePath();
+      ctx.fill();
 
       const sunGrad = ctx.createRadialGradient(640, 108, 14, 640, 108, 118);
       sunGrad.addColorStop(0, '#FEF08A');
@@ -515,10 +521,10 @@ export const WheelieGame: React.FC<ActiveGameProps> = ({
       ctx.fill();
       ctx.stroke();
 
-      // Aerodynamic Full-Face Helmet + Curved Iridium Visor
+      // Aerodynamic Full-Face MotoGP Helmet with Rear Spoiler Fin
       const hx = 32 - leanBack;
       const hy = -64;
-      const helmGrad = ctx.createRadialGradient(hx - 4, hy - 4, 2, hx, hy, 13);
+      const helmGrad = ctx.createRadialGradient(hx - 4, hy - 4, 2, hx, hy, 14);
       helmGrad.addColorStop(0, '#FFFFFF');
       helmGrad.addColorStop(0.45, rider.color);
       helmGrad.addColorStop(1, '#0F172A');
@@ -526,7 +532,13 @@ export const WheelieGame: React.FC<ActiveGameProps> = ({
       ctx.strokeStyle = '#090514';
       ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.arc(hx, hy, 12, 0, Math.PI * 2);
+      ctx.moveTo(hx - 15, hy - 5);
+      ctx.quadraticCurveTo(hx - 6, hy - 14, hx + 5, hy - 12);
+      ctx.quadraticCurveTo(hx + 14, hy - 8, hx + 12.5, hy + 4);
+      ctx.quadraticCurveTo(hx + 7, hy + 11, hx - 4, hy + 11);
+      ctx.quadraticCurveTo(hx - 12, hy + 9, hx - 11, hy + 1);
+      ctx.lineTo(hx - 16, hy - 1);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
@@ -849,28 +861,38 @@ export const WheelieGame: React.FC<ActiveGameProps> = ({
       ctx.translate(offsetX, offsetY);
       ctx.scale(scaleView, scaleView);
 
+      const fillBand = (x1: number, y1: number, x2: number, y2: number) => {
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y1);
+        ctx.lineTo(x2, y2);
+        ctx.lineTo(x1, y2);
+        ctx.closePath();
+        ctx.fill();
+      };
+
       // Base dark roadbed fill across whole viewport
       ctx.fillStyle = '#090D16';
-      ctx.fillRect(vLeft, vTop, vRight - vLeft, vBottom - vTop);
+      fillBand(vLeft, vTop, vRight, vBottom);
 
       drawSkyAndHorizon(vLeft, vTop, vRight);
 
-      const scale = total <= 2 ? 1.82 : total === 3 ? 1.4 : 1.16;
+      const scale = total <= 2 ? 1.92 : total === 3 ? 1.48 : 1.24;
 
       riders.forEach((r, idx) => {
         const { laneTop, laneH, roadY } = getLaneLayout(idx);
         const bikeScreenX = 320;
 
         ctx.fillStyle = idx % 2 === 0 ? '#111827' : '#0F172A';
-        ctx.fillRect(vLeft, laneTop, vRight - vLeft, laneH + 4);
+        fillBand(vLeft, laneTop, vRight, laneTop + laneH + 4);
 
         ctx.fillStyle = '#334155';
-        ctx.fillRect(vLeft, laneTop + 3, vRight - vLeft, 7);
+        fillBand(vLeft, laneTop + 3, vRight, laneTop + 10);
         ctx.fillStyle = r.color;
-        ctx.fillRect(vLeft, laneTop + 3, vRight - vLeft, 2.5);
+        fillBand(vLeft, laneTop + 3, vRight, laneTop + 5.5);
 
         ctx.fillStyle = '#1E293B';
-        ctx.fillRect(vLeft, roadY - 2, vRight - vLeft, laneH - (roadY - laneTop) + 4);
+        fillBand(vLeft, roadY - 2, vRight, laneTop + laneH + 2);
 
         const dashSpacing = 115;
         const offset = r.distance % dashSpacing;

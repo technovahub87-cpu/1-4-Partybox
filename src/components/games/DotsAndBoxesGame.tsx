@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Flame, Hand, Share2, Timer } from 'lucide-react';
+import { Flame, Hand, Share2, Timer, Zap } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
+import { syncCanvasBitmap } from '../../utils/canvasStage';
 import { soundEngine } from '../../utils/sound';
-import { beginFullStage, clientToArena, endFullStage } from '../../utils/canvasStage';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
 import { GameTopBar } from './GameTopBar';
@@ -28,7 +28,7 @@ interface EdgeItem {
 interface BoxCell {
   r: number;
   c: number;
-  edges: [number, number, number, number]; // top, right, bottom, left edge indices
+  edges: [number, number, number, number];
   ownerSlotId: number | null;
   markOwner: number | null;
   color: string | null;
@@ -48,13 +48,90 @@ interface DotsPlayer {
   cursorEdgeIdx: number;
 }
 
-const ARENA_W = 1040;
-const ARENA_H = 600;
+interface Shockwave {
+  x: number;
+  y: number;
+  radius: number;
+  maxRadius: number;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
+const ARENA_W = 736;
+const ARENA_H = 576;
 const MATCH_DURATION = 55;
 const DOT_ROWS = 5;
 const DOT_COLS = 6;
-const CELL_W = 92;
-const CELL_H = 92;
+const CELL_W = 128;
+const CELL_H = 110;
+
+function computeSafeStage(cssW: number, cssH: number, playerCount: number) {
+  const padCorner = cssW >= 640 ? 128 : 116;
+  let padSide = 8;
+  let padTop = 6;
+  let padBot = padCorner + 8;
+  if (playerCount >= 2) {
+    const wingW = Math.max(1, cssW - padCorner * 2);
+    const wingH = Math.max(1, cssH - 12);
+    const sWing = Math.min(wingW / ARENA_W, wingH / ARENA_H);
+    const bandW = Math.max(1, cssW - 16);
+    const bandH = Math.max(1, cssH - padCorner * 2);
+    const sBand = Math.min(bandW / ARENA_W, bandH / ARENA_H);
+    if (wingW >= 260 && sWing >= sBand) {
+      padSide = padCorner;
+      padTop = 6;
+      padBot = 6;
+    } else {
+      padSide = 8;
+      padTop = padCorner;
+      padBot = padCorner;
+    }
+  }
+  const availW = Math.max(1, cssW - padSide * 2);
+  const availH = Math.max(1, cssH - padTop - padBot);
+  const scaleView = Math.min(availW / ARENA_W, availH / ARENA_H);
+  const offsetX = padSide + (availW - ARENA_W * scaleView) * 0.5;
+  const offsetY = padTop + (availH - ARENA_H * scaleView) * 0.5;
+  return { scaleView, offsetX, offsetY };
+}
+
+function tracePolygonPath(
+  ctx: CanvasRenderingContext2D,
+  left: number,
+  top: number,
+  right: number,
+  bottom: number
+) {
+  ctx.beginPath();
+  ctx.moveTo(left, top);
+  ctx.lineTo(right, top);
+  ctx.lineTo(right, bottom);
+  ctx.lineTo(left, bottom);
+  ctx.closePath();
+}
+
+function traceCurvedBox(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+) {
+  const cr = Math.min(r, w * 0.4, h * 0.4);
+  ctx.beginPath();
+  ctx.moveTo(x + cr, y);
+  ctx.lineTo(x + w - cr, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + cr);
+  ctx.lineTo(x + w, y + h - cr);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - cr, y + h);
+  ctx.lineTo(x + cr, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - cr);
+  ctx.lineTo(x, y + cr);
+  ctx.quadraticCurveTo(x, y, x + cr, y);
+  ctx.closePath();
+}
 
 export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
   playerCount,
@@ -69,6 +146,7 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
   const [matchSeed, setMatchSeed] = useState(0);
   const [countdownText, setCountdownText] = useState<string>('3');
   const [timeLeft, setTimeLeft] = useState<number>(MATCH_DURATION);
+  const [isFeverHud, setIsFeverHud] = useState(false);
   const [hudPlayers, setHudPlayers] = useState<DotsPlayer[]>([]);
   const [activeSlotId, setActiveSlotId] = useState<number>(1);
   const [result, setResult] = useState<MatchResult | null>(null);
@@ -81,7 +159,7 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
 
   const padActionQueueRef = useRef<Record<number, boolean>>({});
   const padStepQueueRef = useRef<Record<number, { dx: number; dy: number }>>({});
-  const padOriginRef = useRef<Record<number, { x: number; y: number; pointerId: number } | null>>({});
+  const padOriginRef = useRef<Record<number, { x: number; y: number; pointerId: number; didSwipe: boolean } | null>>({});
 
   const togglePause = useCallback(() => {
     if (resultRef.current) return;
@@ -104,6 +182,7 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
     isPausedRef.current = false;
     setIsPaused(false);
     setResult(null);
+    setIsFeverHud(false);
     setCountdownText('3');
     setTimeLeft(MATCH_DURATION);
     setMatchSeed((s) => s + 1);
@@ -118,7 +197,7 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
     const gridW = (DOT_COLS - 1) * CELL_W;
     const gridH = (DOT_ROWS - 1) * CELL_H;
     const gx0 = (ARENA_W - gridW) / 2;
-    const gy0 = (ARENA_H - gridH) / 2 + 12;
+    const gy0 = 86;
 
     const is2v2 = selectedMode === '2v2';
     const total = playerCount === 1 ? 2 : playerCount;
@@ -158,7 +237,6 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
           const x1 = gx0 + c * CELL_W;
           const y1 = gy0 + r * CELL_H;
           const x2 = x1 + CELL_W;
-          const y2 = y1;
           hMap[r][c] = edges.length;
           edges.push({
             id: edges.length,
@@ -168,7 +246,7 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
             x1,
             y1,
             x2,
-            y2,
+            y2: y1,
             cx: (x1 + x2) / 2,
             cy: y1,
             ownerSlotId: null,
@@ -182,7 +260,6 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
         for (let c = 0; c < DOT_COLS; c++) {
           const x1 = gx0 + c * CELL_W;
           const y1 = gy0 + r * CELL_H;
-          const x2 = x1;
           const y2 = y1 + CELL_H;
           vMap[r][c] = edges.length;
           edges.push({
@@ -192,7 +269,7 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
             c,
             x1,
             y1,
-            x2,
+            x2: x1,
             y2,
             cx: x1,
             cy: (y1 + y2) / 2,
@@ -227,7 +304,10 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
     let boardResetTimer = 0;
     let aiThinkTimer = 0.45;
     let hoveredEdgeIdx = -1;
+    let screenShake = 0;
+    let frenzyStarted = false;
 
+    const shockwaves: Shockwave[] = [];
     const particles: Array<{
       x: number;
       y: number;
@@ -256,11 +336,11 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
     syncHud();
     soundEngine.playCountdownTick(false);
 
-    const spawnBurst = (x: number, y: number, color: string, count = 16) => {
+    const spawnBurst = (x: number, y: number, color: string, count = 18) => {
       for (let i = 0; i < count; i++) {
-        if (particles.length >= 90) particles.shift();
+        if (particles.length >= 100) particles.shift();
         const a = Math.random() * Math.PI * 2;
-        const spd = 60 + Math.random() * 195;
+        const spd = 65 + Math.random() * 215;
         particles.push({
           x,
           y,
@@ -268,9 +348,22 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
           vy: Math.sin(a) * spd,
           color: i % 3 === 0 ? '#FFFFFF' : color,
           life: 0.45 + Math.random() * 0.4,
-          size: 2.5 + Math.random() * 4,
+          size: 3 + Math.random() * 4.4,
         });
       }
+    };
+
+    const spawnWave = (x: number, y: number, color: string, maxRadius = 86) => {
+      if (shockwaves.length >= 18) shockwaves.shift();
+      shockwaves.push({
+        x,
+        y,
+        radius: 10,
+        maxRadius,
+        color,
+        life: 0.42,
+        maxLife: 0.42,
+      });
     };
 
     const countDrawnSides = (box: BoxCell) =>
@@ -314,6 +407,7 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
       edge.ownerSlotId = p.id;
       edge.color = p.color;
       edge.drawAnim = 0.01;
+      spawnWave(edge.cx, edge.cy, p.color, 44);
       soundEngine.playClick();
 
       let boxesWonNow = 0;
@@ -328,17 +422,21 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
 
           const bx = gx0 + (box.c + 0.5) * CELL_W;
           const by = gy0 + (box.r + 0.5) * CELL_H;
-          spawnBurst(bx, by, p.color, 18);
+          spawnBurst(bx, by, p.color, 20);
+          spawnWave(bx, by, p.color, 84);
         }
       }
 
       if (boxesWonNow > 0) {
         p.curChain += boxesWonNow;
         if (p.curChain > p.maxChain) p.maxChain = p.curChain;
-        const pts = (boxesWonNow * 20 + (boxesWonNow > 1 ? 10 : 0)) * mult;
+        const chainBonus = p.curChain >= 2 ? p.curChain * 4 : 0;
+        const pts = (boxesWonNow * 20 + (boxesWonNow > 1 ? 10 : 0) + chainBonus) * mult;
         p.score += pts;
         p.boxes += boxesWonNow;
+        screenShake = Math.max(screenShake, boxesWonNow > 1 || p.curChain >= 2 ? 7 : 4);
         soundEngine.playBoxClaim(p.curChain);
+        if (p.curChain >= 2) soundEngine.playStreakChime(Math.min(4, p.curChain));
 
         if (callouts.length >= 14) callouts.shift();
         callouts.push({
@@ -346,29 +444,28 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
           y: edge.cy - 22,
           text:
             p.curChain >= 3
-              ? `+${pts} TRIPLE CHAIN!`
+              ? `+${pts} CHAIN x${p.curChain}!`
               : boxesWonNow >= 2
-              ? `+${pts} DOUBLE BOX!`
-              : `+${pts} BOX!`,
+                ? `+${pts} DOUBLE BOX!`
+                : `+${pts} BOX!`,
           color: '#FDE047',
           life: 1.05,
         });
 
-        // Check if whole board is claimed
         if (board.boxes.every((b) => b.ownerSlotId !== null)) {
-          p.score += 15 * mult;
+          p.score += 20 * mult;
           boardsCleared += 1;
           boardResetTimer = 0.85;
+          screenShake = Math.max(screenShake, 9);
           if (callouts.length >= 14) callouts.shift();
           callouts.push({
             x: ARENA_W / 2,
             y: gy0 - 30,
-            text: `BOARD CLEARED! +${15 * mult}`,
+            text: `BOARD CLEARED! +${20 * mult}`,
             color: '#4ADE80',
             life: 1.2,
           });
         }
-        // Bonus turn! Same player continues
         aiThinkTimer = 0.42;
         syncHud();
       } else {
@@ -387,7 +484,6 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
       const openEdges = board.edges.filter((e) => e.ownerSlotId === null);
       if (openEdges.length === 0) return -1;
 
-      // 1. Complete any 3-wall box immediately!
       for (const box of board.boxes) {
         if (box.ownerSlotId === null && countDrawnSides(box) === 3) {
           const lastEid = box.edges.find((eid) => board.edges[eid].ownerSlotId === null);
@@ -395,7 +491,6 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
         }
       }
 
-      // 2. Safe edges that do NOT give opponent a 3-wall box
       const safeEdges = openEdges.filter((edge) => {
         const adj = board.boxes.filter((b) => b.edges.includes(edge.id));
         return adj.every((b) => countDrawnSides(b) < 2);
@@ -405,13 +500,12 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
         return safeEdges[Math.floor(Math.random() * safeEdges.length)].id;
       }
 
-      // 3. Otherwise minimize gift chain size
       return openEdges[Math.floor(Math.random() * openEdges.length)].id;
     };
 
     const findNearestEdge = (px: number, py: number): number => {
       let bestId = -1;
-      let bestDist = 28;
+      let bestDist = 42;
       for (const e of board.edges) {
         if (e.ownerSlotId !== null) continue;
         const d = Math.hypot(px - e.cx, py - e.cy);
@@ -423,8 +517,14 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
       return bestId;
     };
 
-    const getCanvasXY = (clientX: number, clientY: number) =>
-      clientToArena(canvas, clientX, clientY, ARENA_W, ARENA_H);
+    const getCanvasXY = (clientX: number, clientY: number) => {
+      const rect = canvas.getBoundingClientRect();
+      const { scaleView, offsetX, offsetY } = computeSafeStage(rect.width, rect.height, playerCount);
+      return {
+        x: (clientX - rect.left - offsetX) / scaleView,
+        y: (clientY - rect.top - offsetY) / scaleView,
+      };
+    };
 
     const onCanvasPointerMove = (e: PointerEvent) => {
       const pt = getCanvasXY(e.clientX, e.clientY);
@@ -432,6 +532,7 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
     };
 
     const onCanvasPointerDown = (e: PointerEvent) => {
+      soundEngine.unlockNow();
       if (isPausedRef.current || finished || countdownTimer > 0 || boardResetTimer > 0) return;
       const p = players[turnIdx];
       if (!p || p.isAi) return;
@@ -444,8 +545,12 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
     };
 
     const keyHandler = (e: KeyboardEvent) => {
-      if (e.repeat || isPausedRef.current || finished || countdownTimer > 0 || boardResetTimer > 0)
+      if (e.repeat) return;
+      if (e.code === 'Escape' || e.code === 'KeyP') {
+        togglePause();
         return;
+      }
+      if (isPausedRef.current || finished || countdownTimer > 0 || boardResetTimer > 0) return;
       const p = players[turnIdx];
       if (!p || p.isAi) return;
       const code = e.code;
@@ -509,53 +614,74 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
     canvas.addEventListener('pointerdown', onCanvasPointerDown);
 
     const renderScene = () => {
-      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, '#0C071E');
-      // Twilight velvet strategy room backdrop
-      const bg = ctx.createRadialGradient(
-        ARENA_W / 2,
-        ARENA_H / 2,
-        40,
-        ARENA_W / 2,
-        ARENA_H / 2,
-        Math.max(stage.visibleW, stage.visibleH) * 0.65
-      );
-      bg.addColorStop(0, '#271754');
-      bg.addColorStop(0.58, '#170E35');
-      bg.addColorStop(1, '#0C071E');
-      ctx.fillStyle = bg;
-      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
+      const { cssW, cssH, dpr } = syncCanvasBitmap(canvas);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      // Subtle ornamental diamond lattice
+      const isFinalTen = remaining <= 10 && countdownTimer <= 0;
+
+      // Full-bleed twilight velvet parlor backdrop
+      const bg = ctx.createRadialGradient(
+        cssW * 0.5,
+        cssH * 0.5,
+        40,
+        cssW * 0.5,
+        cssH * 0.5,
+        Math.max(cssW, cssH) * 0.72
+      );
+      bg.addColorStop(0, isFinalTen ? '#3C1459' : '#291859');
+      bg.addColorStop(0.58, '#160D33');
+      bg.addColorStop(1, '#090517');
+      ctx.fillStyle = bg;
+      tracePolygonPath(ctx, 0, 0, cssW, cssH);
+      ctx.fill();
+
+      // Subtle ornamental diamond lattice across viewport
       ctx.strokeStyle = 'rgba(196, 181, 253, 0.05)';
-      ctx.lineWidth = 1;
-      for (let x = stage.visibleLeft - stage.visibleH; x < stage.visibleRight + stage.visibleH; x += 64) {
+      ctx.lineWidth = 1.2;
+      for (let x = -cssH; x < cssW + cssH; x += 68) {
         ctx.beginPath();
-        ctx.moveTo(x, stage.visibleTop);
-        ctx.lineTo(x + stage.visibleH, stage.visibleBottom);
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x + cssH, cssH);
         ctx.stroke();
       }
 
-      // Elevated inlaid tabletop frame
+      const { scaleView, offsetX, offsetY } = computeSafeStage(cssW, cssH, playerCount);
       ctx.save();
-      ctx.fillStyle = '#140B2D';
-      ctx.shadowColor = 'rgba(0,0,0,0.65)';
-      ctx.shadowBlur = 32;
-      ctx.beginPath();
-      ctx.roundRect(gx0 - 44, gy0 - 44, gridW + 88, gridH + 88, 26);
-      ctx.fill();
-      ctx.restore();
+      ctx.translate(offsetX, offsetY);
+      ctx.scale(scaleView, scaleView);
+      if (screenShake > 0.2) {
+        ctx.translate(
+          (Math.random() - 0.5) * screenShake,
+          (Math.random() - 0.5) * screenShake
+        );
+      }
 
-      const rimGrad = ctx.createLinearGradient(gx0 - 44, gy0 - 44, gx0 + gridW + 44, gy0 + gridH + 44);
-      rimGrad.addColorStop(0, '#FDE047');
-      rimGrad.addColorStop(0.45, '#A855F7');
-      rimGrad.addColorStop(1, '#38BDF8');
-      ctx.strokeStyle = rimGrad;
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.roundRect(gx0 - 40, gy0 - 40, gridW + 80, gridH + 80, 22);
+      // Drop shadow under tabletop slab
+      ctx.fillStyle = 'rgba(0,0,0,0.6)';
+      traceCurvedBox(ctx, gx0 - 44, gy0 - 36, gridW + 88, gridH + 84, 30);
+      ctx.fill();
+
+      // Elevated inlaid tabletop frame with bold #090514 outline
+      const slabGrad = ctx.createLinearGradient(gx0 - 40, gy0 - 40, gx0 + gridW + 40, gy0 + gridH + 40);
+      slabGrad.addColorStop(0, '#1D1142');
+      slabGrad.addColorStop(1, '#0F0824');
+      ctx.fillStyle = slabGrad;
+      traceCurvedBox(ctx, gx0 - 40, gy0 - 40, gridW + 80, gridH + 80, 26);
+      ctx.fill();
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 4.5;
       ctx.stroke();
 
-      // Claimed territory stained-glass tiles & player crests
+      const rimGrad = ctx.createLinearGradient(gx0 - 36, gy0 - 36, gx0 + gridW + 36, gy0 + gridH + 36);
+      rimGrad.addColorStop(0, '#FDE047');
+      rimGrad.addColorStop(0.5, '#A855F7');
+      rimGrad.addColorStop(1, '#38BDF8');
+      ctx.strokeStyle = rimGrad;
+      ctx.lineWidth = 2.6;
+      traceCurvedBox(ctx, gx0 - 33, gy0 - 33, gridW + 66, gridH + 66, 20);
+      ctx.stroke();
+
+      // Claimed stained-glass territories
       for (const box of board.boxes) {
         const bx = gx0 + box.c * CELL_W;
         const by = gy0 + box.r * CELL_H;
@@ -567,35 +693,40 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
           ctx.translate(cx, cy);
           ctx.scale(s, s);
           const tileGrad = ctx.createRadialGradient(0, -10, 4, 0, 0, CELL_W * 0.65);
-          tileGrad.addColorStop(0, `${box.color}CC`);
-          tileGrad.addColorStop(1, `${box.color}55`);
+          tileGrad.addColorStop(0, `${box.color}DD`);
+          tileGrad.addColorStop(1, `${box.color}66`);
           ctx.fillStyle = tileGrad;
-          ctx.beginPath();
-          ctx.roundRect(-CELL_W / 2 + 8, -CELL_H / 2 + 8, CELL_W - 16, CELL_H - 16, 14);
+          traceCurvedBox(ctx, -CELL_W / 2 + 10, -CELL_H / 2 + 10, CELL_W - 20, CELL_H - 20, 16);
           ctx.fill();
-          ctx.strokeStyle = '#FFFFFF55';
-          ctx.lineWidth = 1.5;
+          ctx.strokeStyle = '#090514';
+          ctx.lineWidth = 3;
+          ctx.stroke();
+
+          ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+          ctx.lineWidth = 1.6;
+          traceCurvedBox(ctx, -CELL_W / 2 + 14, -CELL_H / 2 + 14, CELL_W - 28, CELL_H - 28, 12);
           ctx.stroke();
 
           ctx.fillStyle = '#FFFFFF';
-          ctx.font = '900 18px sans-serif';
+          ctx.strokeStyle = '#090514';
+          ctx.lineWidth = 4;
+          ctx.font = '900 22px "Outfit", sans-serif';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           const badge = is2v2 ? (box.markOwner === 1 ? 'A' : 'B') : `P${box.ownerSlotId}`;
+          ctx.strokeText(badge, 0, 1);
           ctx.fillText(badge, 0, 1);
           ctx.restore();
         } else {
-          // Faint blueprint cell recess
-          ctx.fillStyle = 'rgba(255,255,255,0.025)';
-          ctx.beginPath();
-          ctx.roundRect(bx + 10, by + 10, CELL_W - 20, CELL_H - 20, 10);
+          ctx.fillStyle = 'rgba(255,255,255,0.03)';
+          traceCurvedBox(ctx, bx + 11, by + 11, CELL_W - 22, CELL_H - 22, 12);
           ctx.fill();
         }
       }
 
       const activeP = players[turnIdx];
 
-      // Guide tracks & neon connecting beams
+      // Guide tracks & bold-outlined energy beams
       for (const e of board.edges) {
         if (e.ownerSlotId === null) {
           const isCursor = !activeP.isAi && e.id === activeP.cursorEdgeIdx;
@@ -603,10 +734,10 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
           ctx.strokeStyle = isHover
             ? activeP.color
             : isCursor
-            ? '#FDE047'
-            : 'rgba(167, 139, 250, 0.22)';
-          ctx.lineWidth = isHover || isCursor ? 5 : 3;
-          ctx.setLineDash(isHover || isCursor ? [] : [6, 6]);
+              ? '#FDE047'
+              : 'rgba(167, 139, 250, 0.25)';
+          ctx.lineWidth = isHover || isCursor ? 6 : 3.4;
+          ctx.setLineDash(isHover || isCursor ? [] : [7, 7]);
           ctx.beginPath();
           ctx.moveTo(e.x1, e.y1);
           ctx.lineTo(e.x2, e.y2);
@@ -615,9 +746,12 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
 
           if (isCursor || isHover) {
             ctx.fillStyle = isHover ? activeP.color : '#FDE047';
+            ctx.strokeStyle = '#090514';
+            ctx.lineWidth = 2.4;
             ctx.beginPath();
-            ctx.arc(e.cx, e.cy, 6, 0, Math.PI * 2);
+            ctx.arc(e.cx, e.cy, 7.5, 0, Math.PI * 2);
             ctx.fill();
+            ctx.stroke();
           }
         } else if (e.color) {
           const t = e.drawAnim;
@@ -625,90 +759,108 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
           const ey = e.y1 + (e.y2 - e.y1) * t;
 
           ctx.save();
-          ctx.strokeStyle = e.color;
-          ctx.shadowColor = e.color;
-          ctx.shadowBlur = 12;
-          ctx.lineWidth = 8;
+          ctx.strokeStyle = '#090514';
+          ctx.lineWidth = 16;
           ctx.lineCap = 'round';
           ctx.beginPath();
           ctx.moveTo(e.x1, e.y1);
           ctx.lineTo(ex, ey);
           ctx.stroke();
 
-          ctx.strokeStyle = '#FFFFFFCC';
-          ctx.shadowBlur = 0;
-          ctx.lineWidth = 2.4;
-          ctx.beginPath();
-          ctx.moveTo(e.x1, e.y1);
-          ctx.lineTo(ex, ey);
+          ctx.strokeStyle = e.color;
+          ctx.lineWidth = 10;
+          ctx.stroke();
+
+          ctx.strokeStyle = 'rgba(255,255,255,0.72)';
+          ctx.lineWidth = 2.6;
           ctx.stroke();
           ctx.restore();
         }
       }
 
-      // Sculpted brass & pearl node pegs
+      // Sculpted brass & pearl node pegs with bold #090514 outlines
       for (let r = 0; r < DOT_ROWS; r++) {
         for (let c = 0; c < DOT_COLS; c++) {
           const dx = gx0 + c * CELL_W;
           const dy = gy0 + r * CELL_H;
-          ctx.fillStyle = 'rgba(0,0,0,0.45)';
+          ctx.fillStyle = 'rgba(0,0,0,0.48)';
           ctx.beginPath();
-          ctx.arc(dx + 1.5, dy + 2.5, 11, 0, Math.PI * 2);
+          ctx.arc(dx + 2.5, dy + 3.5, 14.5, 0, Math.PI * 2);
           ctx.fill();
 
-          const pegGrad = ctx.createRadialGradient(dx - 3, dy - 3, 1.5, dx, dy, 10.5);
+          const pegGrad = ctx.createRadialGradient(dx - 4, dy - 4, 2, dx, dy, 13.5);
           pegGrad.addColorStop(0, '#FEF9C3');
           pegGrad.addColorStop(0.55, '#F59E0B');
           pegGrad.addColorStop(1, '#78350F');
           ctx.fillStyle = pegGrad;
           ctx.beginPath();
-          ctx.arc(dx, dy, 10, 0, Math.PI * 2);
+          ctx.arc(dx, dy, 13.5, 0, Math.PI * 2);
           ctx.fill();
+          ctx.strokeStyle = '#090514';
+          ctx.lineWidth = 2.8;
+          ctx.stroke();
         }
       }
 
-      // Active Turn Pill
+      // Active Turn Plaque
       ctx.save();
-      ctx.fillStyle = 'rgba(15, 10, 36, 0.88)';
-      ctx.strokeStyle = activeP.color;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.roundRect(ARENA_W / 2 - 158, gy0 - 72, 316, 28, 14);
+      ctx.fillStyle = '#090514';
+      traceCurvedBox(ctx, ARENA_W / 2 - 220, gy0 - 76, 440, 32, 16);
       ctx.fill();
+      ctx.strokeStyle = isFinalTen ? '#FDE047' : activeP.color;
+      ctx.lineWidth = 2.6;
       ctx.stroke();
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = 'bold 12px sans-serif';
+      ctx.fillStyle = isFinalTen ? '#FDE047' : '#FFFFFF';
+      ctx.font = '900 13px "Outfit", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(
-        `${activeP.name}'s Turn · Close 4th edge for Bonus Turn!`,
+        isFinalTen
+          ? `SURGE 2X · ${activeP.name} TURN · CLOSE 4TH EDGE FOR BONUS!`
+          : `${activeP.name} TURN · CLOSE 4TH EDGE FOR BONUS TURN!`,
         ARENA_W / 2,
-        gy0 - 58
+        gy0 - 60
       );
       ctx.restore();
 
-      // Sparkles & floating callouts
+      for (const sw of shockwaves) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, sw.life / sw.maxLife) * 0.85;
+        ctx.strokeStyle = sw.color;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
       for (const pt of particles) {
+        ctx.save();
         ctx.globalAlpha = Math.max(0, pt.life * 1.4);
         ctx.fillStyle = pt.color;
         ctx.beginPath();
         ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
         ctx.fill();
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        ctx.restore();
       }
-      ctx.globalAlpha = 1;
 
       for (const c of callouts) {
         ctx.save();
         ctx.globalAlpha = Math.min(1, c.life * 1.4);
-        ctx.fillStyle = c.color;
-        ctx.font = '900 16px sans-serif';
+        ctx.font = '900 19px "Outfit", sans-serif';
         ctx.textAlign = 'center';
-        ctx.shadowColor = 'rgba(0,0,0,0.85)';
-        ctx.shadowBlur = 8;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 5;
+        ctx.strokeText(c.text, c.x, c.y);
+        ctx.fillStyle = c.color;
         ctx.fillText(c.text, c.x, c.y);
         ctx.restore();
       }
-      endFullStage(ctx);
+
+      ctx.restore();
     };
 
     const finalizeMatch = () => {
@@ -737,8 +889,8 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
           teamA === teamB
             ? '2v2 Territory Draw!'
             : aWins
-            ? 'Team A (P1 + P3) Owns the Grid!'
-            : 'Team B (P2 + P4) Owns the Grid!';
+              ? 'Team A (P1 + P3) Owns the Grid!'
+              : 'Team B (P2 + P4) Owns the Grid!';
         subline = `Team A ${teamA} pts vs Team B ${teamB} pts`;
         entries = entries.map((e) => {
           const isA = e.slotId === 1 || e.slotId === 3;
@@ -792,6 +944,13 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
           }
         }
 
+        for (let i = shockwaves.length - 1; i >= 0; i--) {
+          const sw = shockwaves[i];
+          sw.life -= dt;
+          const t = 1 - Math.max(0, sw.life / sw.maxLife);
+          sw.radius = 10 + (sw.maxRadius - 10) * t;
+          if (sw.life <= 0) shockwaves.splice(i, 1);
+        }
         for (let i = particles.length - 1; i >= 0; i--) {
           const pt = particles[i];
           pt.x += pt.vx * dt;
@@ -799,12 +958,12 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
           pt.life -= dt;
           if (pt.life <= 0) particles.splice(i, 1);
         }
-
         for (let i = callouts.length - 1; i >= 0; i--) {
           callouts[i].y -= 26 * dt;
           callouts[i].life -= dt;
           if (callouts[i].life <= 0) callouts.splice(i, 1);
         }
+        screenShake = Math.max(0, screenShake - dt * 26);
 
         if (countdownTimer > 0) {
           countdownTimer -= dt;
@@ -817,10 +976,18 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
           if (countdownTimer <= 0) {
             setCountdownText('GO!');
             soundEngine.playCountdownTick(true);
+            if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
             countdownClearTimer = window.setTimeout(() => setCountdownText(''), 500);
           }
         } else {
           remaining = Math.max(0, remaining - dt);
+          if (remaining <= 10 && !frenzyStarted) {
+            frenzyStarted = true;
+            setIsFeverHud(true);
+            soundEngine.playFrenzyAlert();
+            screenShake = Math.max(screenShake, 7);
+          }
+
           if (boardResetTimer > 0) {
             boardResetTimer -= dt;
             if (boardResetTimer <= 0) {
@@ -882,12 +1049,13 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
       canvas.removeEventListener('pointermove', onCanvasPointerMove);
       canvas.removeEventListener('pointerdown', onCanvasPointerDown);
     };
-  }, [matchSeed, onMatchComplete, playerCount, selectedMode]);
+  }, [matchSeed, onMatchComplete, playerCount, selectedMode, togglePause]);
 
   const startRoundPad = (slotId: 1 | 2 | 3 | 4, e: React.PointerEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    soundEngine.unlockNow();
     e.currentTarget.setPointerCapture(e.pointerId);
-    padOriginRef.current[slotId] = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
-    padActionQueueRef.current[slotId] = true;
+    padOriginRef.current[slotId] = { x: e.clientX, y: e.clientY, pointerId: e.pointerId, didSwipe: false };
     setPressedPads((prev) => ({ ...prev, [slotId]: true }));
   };
 
@@ -896,7 +1064,7 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
     if (!origin || origin.pointerId !== e.pointerId) return;
     const dx = e.clientX - origin.x;
     const dy = e.clientY - origin.y;
-    if (Math.hypot(dx, dy) > 18) {
+    if (Math.hypot(dx, dy) > 20) {
       if (Math.abs(dx) > Math.abs(dy)) {
         padStepQueueRef.current[slotId] = { dx: dx > 0 ? 1 : -1, dy: 0 };
       } else {
@@ -904,11 +1072,16 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
       }
       origin.x = e.clientX;
       origin.y = e.clientY;
+      origin.didSwipe = true;
     }
   };
 
-  const endRoundPad = (slotId: 1 | 2 | 3 | 4) => {
+  const endRoundPad = (slotId: 1 | 2 | 3 | 4, shouldClaim: boolean) => {
+    const origin = padOriginRef.current[slotId];
     padOriginRef.current[slotId] = null;
+    if (shouldClaim && (!origin || !origin.didSwipe)) {
+      padActionQueueRef.current[slotId] = true;
+    }
     setPressedPads((prev) => ({ ...prev, [slotId]: false }));
   };
 
@@ -925,8 +1098,8 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
         type="button"
         onPointerDown={(e) => startRoundPad(slotId, e)}
         onPointerMove={(e) => moveRoundPad(slotId, e)}
-        onPointerUp={() => endRoundPad(slotId)}
-        onPointerCancel={() => endRoundPad(slotId)}
+        onPointerUp={() => endRoundPad(slotId, true)}
+        onPointerCancel={() => endRoundPad(slotId, false)}
         aria-label={`${slot.label} claim edge`}
         style={{
           ...(pressed || isTurn
@@ -956,7 +1129,7 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
     <div className="relative z-10 flex h-[100dvh] w-full flex-col overflow-hidden bg-transparent">
       <GameTopBar
         title="Dots and Boxes"
-        subtitle="Tap edges directly on the board or steer with keys/pad to seal glowing territories!"
+        subtitle="Tap edges directly on the board or swipe/tap corner pad to seal glowing territories!"
         soundEnabled={soundEnabled}
         isPaused={isPaused}
         onToggleSound={onToggleSound}
@@ -967,13 +1140,17 @@ export const DotsAndBoxesGame: React.FC<ActiveGameProps> = ({
           <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
             <span
               className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-xs font-extrabold tabular-nums shadow-xs ${
-                timeLeft <= 10
+                isFeverHud
                   ? 'border-amber-400 bg-rose-950 text-amber-300 animate-pulse'
                   : 'border-violet-400/50 bg-[#141824] text-violet-200'
               }`}
             >
-              <Timer className="h-3 w-3 text-violet-300" />
-              {timeLeft}s
+              {isFeverHud ? (
+                <Zap className="h-3 w-3 text-amber-300" />
+              ) : (
+                <Timer className="h-3 w-3 text-violet-300" />
+              )}
+              {isFeverHud ? `SURGE 2X · ${timeLeft}s` : `${timeLeft}s`}
             </span>
             {hudPlayers.map((p) => (
               <div

@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Flame, Hand, Sparkles, Timer } from 'lucide-react';
+import { Flame, Hand, Sparkles, Timer, Zap } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
+import { syncCanvasBitmap } from '../../utils/canvasStage';
 import { soundEngine } from '../../utils/sound';
-import { beginFullStage, clientToArena, endFullStage } from '../../utils/canvasStage';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
 import { GameTopBar } from './GameTopBar';
@@ -44,10 +44,56 @@ interface CatcherPlayer {
   trail: Array<{ x: number; y: number }>;
 }
 
-const ARENA_W = 1040;
-const ARENA_H = 600;
+const ARENA_W = 880;
+const ARENA_H = 580;
 const MATCH_DURATION = 45;
-const RAIL_Y = ARENA_H - 94;
+const FEVER_THRESHOLD = 10;
+const RAIL_Y = ARENA_H - 64;
+
+function computeSafeStage(cssW: number, cssH: number, playerCount: number) {
+  let padSide = 10;
+  let padTop = 8;
+  let padBot = cssW >= 640 ? 124 : 114;
+  if (playerCount >= 2) {
+    const wingW = Math.max(1, cssW - 244);
+    const wingH = Math.max(1, cssH - 16);
+    const sWing = Math.min(wingW / ARENA_W, wingH / ARENA_H);
+    const bandTop = cssW >= 640 ? 122 : 114;
+    const bandW = Math.max(1, cssW - 20);
+    const bandH = Math.max(1, cssH - bandTop * 2);
+    const sBand = Math.min(bandW / ARENA_W, bandH / ARENA_H);
+    if (wingW >= 320 && sWing >= sBand) {
+      padSide = cssW >= 640 ? 124 : 114;
+      padTop = 8;
+      padBot = 8;
+    } else {
+      padSide = 10;
+      padTop = bandTop;
+      padBot = bandTop;
+    }
+  }
+  const availW = Math.max(1, cssW - padSide * 2);
+  const availH = Math.max(1, cssH - padTop - padBot);
+  const scaleView = Math.min(availW / ARENA_W, availH / ARENA_H);
+  const offsetX = padSide + (availW - ARENA_W * scaleView) * 0.5;
+  const offsetY = padTop + (availH - ARENA_H * scaleView) * 0.5;
+  return { scaleView, offsetX, offsetY };
+}
+
+function tracePolygonPath(
+  ctx: CanvasRenderingContext2D,
+  left: number,
+  top: number,
+  right: number,
+  bottom: number
+) {
+  ctx.beginPath();
+  ctx.moveTo(left, top);
+  ctx.lineTo(right, top);
+  ctx.lineTo(right, bottom);
+  ctx.lineTo(left, bottom);
+  ctx.closePath();
+}
 
 export const StarCatcherGame: React.FC<ActiveGameProps> = ({
   playerCount,
@@ -62,6 +108,7 @@ export const StarCatcherGame: React.FC<ActiveGameProps> = ({
   const [matchSeed, setMatchSeed] = useState(0);
   const [countdownText, setCountdownText] = useState<string>('3');
   const [timeLeft, setTimeLeft] = useState<number>(MATCH_DURATION);
+  const [isFeverHud, setIsFeverHud] = useState(false);
   const [hudPlayers, setHudPlayers] = useState<CatcherPlayer[]>([]);
   const [result, setResult] = useState<MatchResult | null>(null);
   const [isPaused, setIsPaused] = useState(false);
@@ -98,6 +145,7 @@ export const StarCatcherGame: React.FC<ActiveGameProps> = ({
     isPausedRef.current = false;
     setIsPaused(false);
     setResult(null);
+    setIsFeverHud(false);
     setCountdownText('3');
     setTimeLeft(MATCH_DURATION);
     setMatchSeed((s) => s + 1);
@@ -129,20 +177,21 @@ export const StarCatcherGame: React.FC<ActiveGameProps> = ({
         starsCaught: 0,
         cometsCaught: 0,
         combo: 0,
-        maxCombo: 0,
+        maxCombo: 1,
         trail: [],
       };
     });
 
     const skyObjects: FallingSkyObj[] = [];
     let nextObjId = 1;
-    let spawnTimer = 0.35;
+    let spawnTimer = 0.25;
+    let feverTriggered = false;
     let screenShake = 0;
 
-    const bgStars = Array.from({ length: 58 }, (_, i) => ({
+    const bgStars = Array.from({ length: 76 }, (_, i) => ({
       x: ((i * 197) % (ARENA_W - 20)) + 10,
-      y: ((i * 83) % (ARENA_H - 140)) + 12,
-      r: 0.9 + (i % 3) * 0.75,
+      y: ((i * 83) % (ARENA_H - 120)) + 12,
+      r: 1.1 + (i % 3) * 0.9,
       phase: i * 0.65,
     }));
 
@@ -153,9 +202,12 @@ export const StarCatcherGame: React.FC<ActiveGameProps> = ({
       vy: number;
       color: string;
       life: number;
+      maxLife: number;
       size: number;
+      star: boolean;
     }> = [];
-    const callouts: Array<{ x: number; y: number; text: string; color: string; life: number }> = [];
+    const shockwaves: Array<{ x: number; y: number; r: number; maxR: number; color: string; life: number }> = [];
+    const callouts: Array<{ x: number; y: number; text: string; color: string; life: number; scale: number }> = [];
 
     let countdownTimer = 1.9;
     let lastCountdown = 3;
@@ -171,32 +223,52 @@ export const StarCatcherGame: React.FC<ActiveGameProps> = ({
     syncHud();
     soundEngine.playCountdownTick(false);
 
-    const spawnBurst = (x: number, y: number, color: string, count = 14) => {
+    const spawnBurst = (x: number, y: number, color: string, count = 18, withStars = true) => {
       for (let i = 0; i < count; i++) {
-        if (particles.length >= 90) particles.shift();
+        if (particles.length >= 120) particles.shift();
         const a = Math.random() * Math.PI * 2;
-        const spd = 65 + Math.random() * 210;
+        const spd = 80 + Math.random() * 250;
+        const life = 0.42 + Math.random() * 0.36;
         particles.push({
           x,
           y,
           vx: Math.cos(a) * spd,
           vy: Math.sin(a) * spd,
           color: i % 3 === 0 ? '#FFFFFF' : color,
-          life: 0.4 + Math.random() * 0.35,
-          size: 2.5 + Math.random() * 4,
+          life,
+          maxLife: life,
+          size: 3.5 + Math.random() * 4.6,
+          star: withStars && i % 2 === 0,
         });
       }
     };
 
+    const spawnRing = (x: number, y: number, color: string, maxR = 92) => {
+      if (shockwaves.length >= 20) shockwaves.shift();
+      shockwaves.push({ x, y, r: 12, maxR, color, life: 0.36 });
+    };
+
     const triggerDash = (p: CatcherPlayer) => {
       if (p.dashCooldown > 0 || p.stunTimer > 0) return;
-      p.dashTimer = 0.25;
-      p.dashCooldown = 1.05;
+      p.dashTimer = 0.26;
+      p.dashCooldown = 0.95;
       soundEngine.playDash();
-      spawnBurst(p.x, p.y, p.color, 8);
+      spawnBurst(p.x, p.y, p.color, 12, true);
+      spawnRing(p.x, p.y, p.color, 68);
+    };
+
+    const clientToSafeArenaX = (clientX: number) => {
+      const rect = canvas.getBoundingClientRect();
+      const { scaleView, offsetX } = computeSafeStage(rect.width, rect.height, playerCount);
+      return (clientX - rect.left - offsetX) / scaleView;
     };
 
     const keyDown = (e: KeyboardEvent) => {
+      const low = e.key.toLowerCase();
+      if ((low === 'escape' || low === 'p') && !e.repeat) {
+        togglePause();
+        return;
+      }
       keysHeldRef.current.add(e.code);
       if (e.repeat || isPausedRef.current || finished || countdownTimer > 0) return;
       const code = e.code;
@@ -223,14 +295,13 @@ export const StarCatcherGame: React.FC<ActiveGameProps> = ({
 
     const onCanvasPointerDown = (e: PointerEvent) => {
       if (playerCount !== 1 || countdownTimer > 0 || isPausedRef.current || finished) return;
-      const pt = clientToArena(canvas, e.clientX, e.clientY, ARENA_W, ARENA_H);
-      canvasPointerXRef.current = { active: true, x: pt.x };
+      soundEngine.unlockNow();
+      canvasPointerXRef.current = { active: true, x: clientToSafeArenaX(e.clientX) };
     };
 
     const onCanvasPointerMove = (e: PointerEvent) => {
       if (!canvasPointerXRef.current.active || playerCount !== 1) return;
-      const pt = clientToArena(canvas, e.clientX, e.clientY, ARENA_W, ARENA_H);
-      canvasPointerXRef.current.x = pt.x;
+      canvasPointerXRef.current.x = clientToSafeArenaX(e.clientX);
     };
 
     const onCanvasPointerUp = () => {
@@ -256,7 +327,6 @@ export const StarCatcherGame: React.FC<ActiveGameProps> = ({
     };
 
     const drawSkyObj = (obj: FallingSkyObj) => {
-      // Glowing trail behind object
       if (obj.trail.length > 1) {
         const tCol =
           obj.kind === 'comet'
@@ -264,12 +334,12 @@ export const StarCatcherGame: React.FC<ActiveGameProps> = ({
             : obj.kind === 'magnet'
             ? '#E879F9'
             : obj.kind === 'meteor'
-            ? '#EF4444'
+            ? '#F97316'
             : '#FDE047';
         for (let i = 0; i < obj.trail.length - 1; i++) {
           ctx.strokeStyle = tCol;
-          ctx.globalAlpha = ((i + 1) / obj.trail.length) * 0.45;
-          ctx.lineWidth = (i + 1) * 1.4;
+          ctx.globalAlpha = ((i + 1) / obj.trail.length) * 0.56;
+          ctx.lineWidth = (i + 1) * 2.2;
           ctx.lineCap = 'round';
           ctx.beginPath();
           ctx.moveTo(obj.trail[i].x, obj.trail[i].y);
@@ -282,74 +352,124 @@ export const StarCatcherGame: React.FC<ActiveGameProps> = ({
       ctx.save();
       ctx.translate(obj.x, obj.y);
       ctx.rotate(obj.rot);
-      ctx.scale(1.26, 1.26);
+      ctx.scale(1.42, 1.42);
 
       if (obj.kind === 'star' || obj.kind === 'comet') {
         const isComet = obj.kind === 'comet';
-        ctx.shadowColor = isComet ? '#38BDF8' : '#FACC15';
-        ctx.shadowBlur = 18;
+        const aura = ctx.createRadialGradient(0, 0, 4, 0, 0, obj.radius * 1.5);
+        aura.addColorStop(0, isComet ? 'rgba(56, 189, 248, 0.56)' : 'rgba(250, 204, 21, 0.52)');
+        aura.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = aura;
+        ctx.beginPath();
+        ctx.arc(0, 0, obj.radius * 1.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (isComet) {
+          ctx.strokeStyle = '#7DD3FC';
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, obj.radius * 1.25, obj.radius * 0.45, 0.4, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
         const sg = ctx.createRadialGradient(-4, -4, 2, 0, 0, obj.radius);
         sg.addColorStop(0, '#FFFFFF');
         sg.addColorStop(0.5, isComet ? '#38BDF8' : '#FACC15');
-        sg.addColorStop(1, isComet ? '#0284C7' : '#CA8A04');
+        sg.addColorStop(1, isComet ? '#0369A1' : '#B45309');
         ctx.fillStyle = sg;
-        drawStarPoly(0, 0, obj.radius, obj.radius * 0.46, isComet ? 6 : 5);
+        drawStarPoly(0, 0, obj.radius, obj.radius * 0.48, isComet ? 6 : 5);
         ctx.fill();
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 2.5;
         ctx.stroke();
-      } else if (obj.kind === 'magnet') {
-        ctx.shadowColor = '#E879F9';
-        ctx.shadowBlur = 16;
-        const mg = ctx.createRadialGradient(-4, -4, 2, 0, 0, obj.radius);
-        mg.addColorStop(0, '#FDF4FF');
-        mg.addColorStop(0.55, '#D946EF');
-        mg.addColorStop(1, '#701A75');
-        ctx.fillStyle = mg;
-        ctx.beginPath();
-        ctx.arc(0, 0, obj.radius, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 2;
-        ctx.stroke();
+
         ctx.fillStyle = '#FFFFFF';
-        ctx.font = '900 13px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('M', 0, 1);
+        ctx.beginPath();
+        ctx.arc(-4, -4, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (obj.kind === 'magnet') {
+        const aura = ctx.createRadialGradient(0, 0, 4, 0, 0, obj.radius * 1.55);
+        aura.addColorStop(0, 'rgba(232, 121, 249, 0.58)');
+        aura.addColorStop(1, 'rgba(232, 121, 249, 0)');
+        ctx.fillStyle = aura;
+        ctx.beginPath();
+        ctx.arc(0, 0, obj.radius * 1.55, 0, Math.PI * 2);
+        ctx.fill();
+
+        const uGrad = ctx.createLinearGradient(-15, -14, 15, 14);
+        uGrad.addColorStop(0, '#F43F5E');
+        uGrad.addColorStop(0.5, '#D946EF');
+        uGrad.addColorStop(1, '#701A75');
+
+        ctx.fillStyle = uGrad;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(0, 2, 16, Math.PI, 0, false);
+        ctx.lineTo(16, 13);
+        ctx.lineTo(8, 13);
+        ctx.lineTo(8, 2);
+        ctx.arc(0, 2, 8, 0, Math.PI, true);
+        ctx.lineTo(-8, 13);
+        ctx.lineTo(-16, 13);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#F8FAFC';
+        for (const sx of [-16, 8]) {
+          ctx.beginPath();
+          ctx.moveTo(sx, 7);
+          ctx.lineTo(sx + 8, 7);
+          ctx.lineTo(sx + 8, 14);
+          ctx.quadraticCurveTo(sx + 4, 16, sx, 14);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
       } else {
-        // Jagged blazing meteor
-        ctx.shadowColor = '#EF4444';
-        ctx.shadowBlur = 14;
+        const flameAura = ctx.createRadialGradient(0, 0, 4, 0, 0, obj.radius * 1.45);
+        flameAura.addColorStop(0, 'rgba(249, 115, 22, 0.65)');
+        flameAura.addColorStop(1, 'rgba(239, 68, 68, 0)');
+        ctx.fillStyle = flameAura;
+        ctx.beginPath();
+        ctx.arc(0, 0, obj.radius * 1.45, 0, Math.PI * 2);
+        ctx.fill();
+
         const rg = ctx.createRadialGradient(-5, -5, 2, 0, 0, obj.radius);
-        rg.addColorStop(0, '#FCA5A5');
-        rg.addColorStop(0.5, '#7F1D1D');
+        rg.addColorStop(0, '#FDE047');
+        rg.addColorStop(0.35, '#EF4444');
+        rg.addColorStop(0.75, '#7F1D1D');
         rg.addColorStop(1, '#1E293B');
         ctx.fillStyle = rg;
         ctx.beginPath();
-        for (let i = 0; i < 8; i++) {
-          const r = obj.radius * (i % 2 === 0 ? 1.05 : 0.78);
-          const a = (i * Math.PI) / 4;
+        for (let i = 0; i < 10; i++) {
+          const r = obj.radius * (i % 2 === 0 ? 1.1 : 0.72);
+          const a = (i * Math.PI) / 5;
           if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
           else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
         }
         ctx.closePath();
         ctx.fill();
-        ctx.strokeStyle = '#FB923C';
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 2.6;
         ctx.stroke();
+
+        ctx.fillStyle = '#FEF08A';
+        ctx.beginPath();
+        ctx.arc(-4, -3, 4.8, 0, Math.PI * 2);
+        ctx.fill();
       }
 
       ctx.restore();
     };
 
     const drawVessel = (p: CatcherPlayer) => {
-      // Dash ribbon trail
       if (p.trail.length > 1) {
         for (let i = 0; i < p.trail.length - 1; i++) {
           ctx.strokeStyle = p.color;
-          ctx.globalAlpha = ((i + 1) / p.trail.length) * (p.dashTimer > 0 ? 0.65 : 0.28);
-          ctx.lineWidth = 5 + i * 1.4;
+          ctx.globalAlpha = ((i + 1) / p.trail.length) * (p.dashTimer > 0 ? 0.7 : 0.34);
+          ctx.lineWidth = 7 + i * 1.8;
           ctx.lineCap = 'round';
           ctx.beginPath();
           ctx.moveTo(p.trail[i].x, p.trail[i].y + 8);
@@ -361,161 +481,262 @@ export const StarCatcherGame: React.FC<ActiveGameProps> = ({
 
       ctx.save();
       ctx.translate(p.x, p.y);
-      ctx.scale(1.28, 1.28);
+      ctx.scale(1.85, 1.85);
       if (p.stunTimer > 0) {
-        ctx.globalAlpha = 0.6;
-        ctx.rotate(Math.sin(elapsed * 26) * 0.16);
+        ctx.globalAlpha = 0.65;
+        ctx.rotate(Math.sin(elapsed * 28) * 0.18);
+      } else {
+        ctx.rotate(Math.max(-0.16, Math.min(0.16, p.vx * 0.00032)));
       }
 
-      // Magnet Aura Ring
       if (p.magnetTimer > 0) {
-        ctx.strokeStyle = 'rgba(232, 121, 249, 0.72)';
-        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = 'rgba(232, 121, 249, 0.88)';
+        ctx.lineWidth = 2.8;
+        ctx.setLineDash([8, 6]);
         ctx.beginPath();
-        ctx.arc(0, 0, 56 + Math.sin(elapsed * 10) * 4, 0, Math.PI * 2);
+        ctx.arc(0, 0, 56 + Math.sin(elapsed * 10) * 4, elapsed * 3, elapsed * 3 + Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      for (const tx of [-22, 22]) {
+        ctx.fillStyle = p.dashTimer > 0 ? '#FEF08A' : '#38BDF8';
+        ctx.beginPath();
+        ctx.moveTo(tx - 7, 17);
+        ctx.lineTo(tx, 34 + Math.sin(elapsed * 30 + tx) * 4 + (p.dashTimer > 0 ? 12 : 0));
+        ctx.lineTo(tx + 7, 17);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Swept Star-Skiff Collector Wings & Nacelles
+      ctx.fillStyle = '#1E293B';
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2.6;
+      for (const dir of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(dir * 30, -4);
+        ctx.lineTo(dir * 62, -17);
+        ctx.lineTo(dir * 52, 10);
+        ctx.lineTo(dir * 26, 16);
+        ctx.closePath();
+        ctx.fill();
         ctx.stroke();
       }
 
-      // Thruster flame below basket
-      ctx.fillStyle = p.dashTimer > 0 ? '#FEF08A' : '#38BDF8';
+      // Glass Star-Pilot Canopy Bubble beneath Rim
+      const domeGrad = ctx.createRadialGradient(-4, -18, 2, 0, -14, 22);
+      domeGrad.addColorStop(0, '#E0F2FE');
+      domeGrad.addColorStop(0.6, '#38BDF8');
+      domeGrad.addColorStop(1, '#0C4A6E');
+      ctx.fillStyle = domeGrad;
       ctx.beginPath();
-      ctx.moveTo(-12, 18);
-      ctx.lineTo(0, 28 + Math.sin(elapsed * 28) * 5 + (p.dashTimer > 0 ? 12 : 0));
-      ctx.lineTo(12, 18);
+      ctx.moveTo(-18, -14);
+      ctx.quadraticCurveTo(0, -34, 18, -14);
       ctx.closePath();
       ctx.fill();
+      ctx.stroke();
 
-      // Trapezoid metallic Star-Catcher Vessel Basket
-      const vg = ctx.createLinearGradient(-44, -18, 44, 18);
+      const vg = ctx.createLinearGradient(-48, -18, 48, 22);
       vg.addColorStop(0, '#FFFFFF');
       vg.addColorStop(0.28, p.color);
       vg.addColorStop(1, '#0F172A');
       ctx.fillStyle = vg;
       ctx.beginPath();
-      ctx.moveTo(-46, -16);
-      ctx.lineTo(46, -16);
-      ctx.lineTo(32, 18);
-      ctx.lineTo(-32, 18);
+      ctx.moveTo(-48, -14);
+      ctx.quadraticCurveTo(0, -8, 48, -14);
+      ctx.bezierCurveTo(46, 2, 36, 18, 26, 20);
+      ctx.quadraticCurveTo(0, 24, -26, 20);
+      ctx.bezierCurveTo(-36, 18, -46, 2, -48, -14);
       ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2.8;
       ctx.stroke();
 
-      // Glowing Basket Catch Rim
-      ctx.fillStyle = '#FEF08A';
+      const rim = ctx.createLinearGradient(-44, -22, 44, -10);
+      rim.addColorStop(0, '#FEF08A');
+      rim.addColorStop(0.5, '#FACC15');
+      rim.addColorStop(1, '#D97706');
+      ctx.fillStyle = rim;
       ctx.beginPath();
-      ctx.ellipse(0, -16, 44, 6.5, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, -15, 44, 7.5, 0, 0, Math.PI * 2);
       ctx.fill();
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
 
-      // Player Tag
       ctx.fillStyle = '#FFFFFF';
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 3.2;
       ctx.font = '900 12px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(p.isAi ? 'AI' : `P${p.id}`, 0, 2);
+      const label = p.isAi ? 'AI' : `P${p.id}`;
+      ctx.strokeText(label, 0, 5);
+      ctx.fillText(label, 0, 5);
 
       ctx.restore();
     };
 
     const renderScene = () => {
-      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, {
-        top: '#07051A',
-        mid: '#171342',
-        bottom: '#2E1065',
-        glow: 'rgba(168, 85, 247, 0.14)',
-      });
+      const { cssW, cssH, dpr } = syncCanvasBitmap(canvas);
+      const { scaleView, offsetX, offsetY } = computeSafeStage(cssW, cssH, playerCount);
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = '#07051A';
+      tracePolygonPath(ctx, 0, 0, cssW, cssH);
+      ctx.fill();
+
       ctx.save();
+      ctx.translate(offsetX, offsetY);
+      ctx.scale(scaleView, scaleView);
       if (screenShake > 0) {
-        const mag = screenShake * 10;
+        const mag = screenShake * 11;
         ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
       }
 
-      // Deep Twilight Cosmic Gradient across full visible stage
-      const sky = ctx.createLinearGradient(0, stage.visibleTop, 0, stage.visibleBottom);
-      sky.addColorStop(0, '#07051A');
-      sky.addColorStop(0.55, '#171342');
-      sky.addColorStop(1, '#2E1065');
-      ctx.fillStyle = sky;
-      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
+      const vl = -offsetX / scaleView;
+      const vt = -offsetY / scaleView;
+      const vr = (cssW - offsetX) / scaleView;
+      const vb = (cssH - offsetY) / scaleView;
+      const isFinalTen = remaining <= FEVER_THRESHOLD && countdownTimer <= 0;
 
-      // Aurora Nebula Ribbon
-      const aurora = ctx.createLinearGradient(stage.visibleLeft, 60, stage.visibleRight, 240);
-      aurora.addColorStop(0, 'rgba(56, 189, 248, 0.08)');
-      aurora.addColorStop(0.5, 'rgba(168, 85, 247, 0.16)');
-      aurora.addColorStop(1, 'rgba(244, 63, 94, 0.08)');
+      const sky = ctx.createLinearGradient(0, vt, 0, vb);
+      sky.addColorStop(0, '#07051A');
+      sky.addColorStop(0.55, isFinalTen ? '#3B0764' : '#171342');
+      sky.addColorStop(1, isFinalTen ? '#701A75' : '#2E1065');
+      ctx.fillStyle = sky;
+      tracePolygonPath(ctx, vl - 40, vt - 40, vr + 40, vb + 40);
+      ctx.fill();
+
+      // Ringed Cosmic Planet in upper-left sky for vertical depth
+      ctx.save();
+      ctx.translate(ARENA_W * 0.16, 108);
+      const plGrad = ctx.createRadialGradient(-16, -16, 6, 0, 0, 48);
+      plGrad.addColorStop(0, '#A855F7');
+      plGrad.addColorStop(0.65, '#4C1D95');
+      plGrad.addColorStop(1, '#1E1B4B');
+      ctx.fillStyle = plGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, 46, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(216, 180, 254, 0.45)';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.ellipse(0, 4, 72, 18, -0.22, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      const aurora = ctx.createLinearGradient(vl, 50, vr, 280);
+      aurora.addColorStop(0, isFinalTen ? 'rgba(250, 204, 21, 0.16)' : 'rgba(56, 189, 248, 0.12)');
+      aurora.addColorStop(0.5, isFinalTen ? 'rgba(236, 72, 153, 0.28)' : 'rgba(168, 85, 247, 0.20)');
+      aurora.addColorStop(1, 'rgba(244, 63, 94, 0.12)');
       ctx.fillStyle = aurora;
       ctx.beginPath();
-      ctx.moveTo(stage.visibleLeft, 140);
-      ctx.bezierCurveTo(320, 40, 720, 240, stage.visibleRight, 110);
-      ctx.lineTo(stage.visibleRight, 250);
-      ctx.bezierCurveTo(700, 320, 340, 150, stage.visibleLeft, 230);
+      ctx.moveTo(vl - 40, 140 + Math.sin(elapsed) * 18);
+      ctx.bezierCurveTo(280, 35, 620, 255, vr + 40, 110 + Math.cos(elapsed) * 18);
+      ctx.lineTo(vr + 40, 275);
+      ctx.bezierCurveTo(600, 335, 300, 155, vl - 40, 240);
       ctx.closePath();
       ctx.fill();
 
-      // Twinkling distant stars
       for (const s of bgStars) {
-        const alpha = 0.35 + 0.6 * Math.abs(Math.sin(elapsed * 2 + s.phase));
+        const alpha = 0.35 + 0.65 * Math.abs(Math.sin(elapsed * 2.2 + s.phase));
         ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
         ctx.beginPath();
         ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Distant mountain horizon ridge across full width
-      ctx.fillStyle = '#0F0B29';
+      ctx.fillStyle = '#0B0822';
       ctx.beginPath();
-      ctx.moveTo(stage.visibleLeft, stage.visibleBottom);
-      ctx.lineTo(stage.visibleLeft, ARENA_H - 95);
-      ctx.lineTo(180, ARENA_H - 148);
-      ctx.lineTo(360, ARENA_H - 102);
-      ctx.lineTo(540, ARENA_H - 165);
-      ctx.lineTo(760, ARENA_H - 108);
-      ctx.lineTo(930, ARENA_H - 146);
-      ctx.lineTo(stage.visibleRight, ARENA_H - 96);
-      ctx.lineTo(stage.visibleRight, stage.visibleBottom);
+      ctx.moveTo(vl - 40, vb + 40);
+      ctx.lineTo(vl - 40, ARENA_H - 76);
+      ctx.lineTo(150, ARENA_H - 140);
+      ctx.lineTo(310, ARENA_H - 86);
+      ctx.lineTo(470, ARENA_H - 156);
+      ctx.lineTo(650, ARENA_H - 92);
+      ctx.lineTo(790, ARENA_H - 138);
+      ctx.lineTo(vr + 40, ARENA_H - 78);
+      ctx.lineTo(vr + 40, vb + 40);
       ctx.closePath();
       ctx.fill();
 
-      // Glowing Sky-Rail Track
-      ctx.strokeStyle = 'rgba(125, 211, 252, 0.32)';
-      ctx.lineWidth = 3;
+      ctx.strokeStyle = isFinalTen ? 'rgba(253, 224, 71, 0.5)' : 'rgba(125, 211, 252, 0.38)';
+      ctx.lineWidth = 4.5;
       ctx.beginPath();
-      ctx.moveTo(stage.visibleLeft + 24, RAIL_Y + 20);
-      ctx.lineTo(stage.visibleRight - 24, RAIL_Y + 20);
+      ctx.moveTo(vl + 20, RAIL_Y + 24);
+      ctx.quadraticCurveTo(ARENA_W * 0.5, RAIL_Y + 28, vr - 20, RAIL_Y + 24);
       ctx.stroke();
 
-      // Falling Objects
+      if (isFinalTen) {
+        ctx.save();
+        ctx.font = '900 18px "Outfit", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 5;
+        const fText = 'STARLIGHT FEVER · 2X POINTS!';
+        ctx.strokeText(fText, ARENA_W * 0.5, 34);
+        ctx.fillStyle = '#FEF08A';
+        ctx.fillText(fText, ARENA_W * 0.5, 34);
+        ctx.restore();
+      }
+
       skyObjects.forEach(drawSkyObj);
 
-      // Players
+      for (const sw of shockwaves) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, sw.life * 2.4);
+        ctx.strokeStyle = sw.color;
+        ctx.lineWidth = 4.8;
+        ctx.beginPath();
+        ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
       players.forEach(drawVessel);
 
-      // Sparkles
       for (const pt of particles) {
-        ctx.globalAlpha = Math.max(0, pt.life * 1.5);
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
         ctx.fillStyle = pt.color;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 1.2;
         ctx.beginPath();
-        ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
+        if (pt.star) {
+          for (let i = 0; i < 8; i++) {
+            const rad = i % 2 === 0 ? pt.size * 1.45 : pt.size * 0.55;
+            const ang = (i * Math.PI) / 4;
+            if (i === 0) ctx.moveTo(pt.x + Math.cos(ang) * rad, pt.y + Math.sin(ang) * rad);
+            else ctx.lineTo(pt.x + Math.cos(ang) * rad, pt.y + Math.sin(ang) * rad);
+          }
+          ctx.closePath();
+        } else {
+          ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
+        }
         ctx.fill();
+        ctx.stroke();
+        ctx.restore();
       }
-      ctx.globalAlpha = 1;
 
-      // Callouts
       for (const c of callouts) {
         ctx.save();
-        ctx.globalAlpha = Math.min(1, c.life * 1.4);
-        ctx.fillStyle = c.color;
-        ctx.font = '900 16px sans-serif';
+        ctx.globalAlpha = Math.min(1, c.life * 1.5);
+        ctx.translate(c.x, c.y);
+        ctx.scale(c.scale, c.scale);
+        ctx.font = '900 18px "Outfit", sans-serif';
         ctx.textAlign = 'center';
-        ctx.shadowColor = 'rgba(0,0,0,0.85)';
-        ctx.shadowBlur = 8;
-        ctx.fillText(c.text, c.x, c.y);
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 5;
+        ctx.strokeText(c.text, 0, 0);
+        ctx.fillStyle = c.color;
+        ctx.fillText(c.text, 0, 0);
         ctx.restore();
       }
 
       ctx.restore();
-      endFullStage(ctx);
     };
 
     const finalizeMatch = () => {
@@ -565,7 +786,7 @@ export const StarCatcherGame: React.FC<ActiveGameProps> = ({
 
       const totalStars = players.reduce((acc, p) => acc + p.starsCaught, 0);
       const totalComets = players.reduce((acc, p) => acc + p.cometsCaught, 0);
-      const peakCombo = Math.max(...players.map((p) => p.maxCombo), 0);
+      const peakCombo = Math.max(...players.map((p) => p.maxCombo), 1);
 
       soundEngine.playVictory();
       const matchResult: MatchResult = {
@@ -574,7 +795,7 @@ export const StarCatcherGame: React.FC<ActiveGameProps> = ({
         highlights: [
           `Stars Caught: ${totalStars}`,
           `Comets Snagged: ${totalComets}`,
-          `Peak Streak: ${peakCombo}x`,
+          `Peak Multiplier: x${peakCombo}`,
         ],
         winningHumanIds,
         entries,
@@ -589,7 +810,7 @@ export const StarCatcherGame: React.FC<ActiveGameProps> = ({
 
       if (!isPausedRef.current && !finished) {
         elapsed += dt;
-        if (screenShake > 0) screenShake = Math.max(0, screenShake - dt * 2.5);
+        if (screenShake > 0) screenShake = Math.max(0, screenShake - dt * 2.4);
 
         for (let i = particles.length - 1; i >= 0; i--) {
           const pt = particles[i];
@@ -599,8 +820,15 @@ export const StarCatcherGame: React.FC<ActiveGameProps> = ({
           if (pt.life <= 0) particles.splice(i, 1);
         }
 
+        for (let i = shockwaves.length - 1; i >= 0; i--) {
+          const sw = shockwaves[i];
+          sw.r += (sw.maxR - sw.r) * Math.min(1, dt * 11);
+          sw.life -= dt;
+          if (sw.life <= 0) shockwaves.splice(i, 1);
+        }
+
         for (let i = callouts.length - 1; i >= 0; i--) {
-          callouts[i].y -= 28 * dt;
+          callouts[i].y -= 30 * dt;
           callouts[i].life -= dt;
           if (callouts[i].life <= 0) callouts.splice(i, 1);
         }
@@ -621,38 +849,54 @@ export const StarCatcherGame: React.FC<ActiveGameProps> = ({
           }
         } else {
           remaining = Math.max(0, remaining - dt);
-          const isFinalTen = remaining <= 10;
-          const mult = isFinalTen ? 2 : 1;
+          const isFinalTen = remaining <= FEVER_THRESHOLD;
+          const feverMult = isFinalTen ? 2 : 1;
+
+          if (isFinalTen && !feverTriggered) {
+            feverTriggered = true;
+            setIsFeverHud(true);
+            screenShake = 0.55;
+            soundEngine.playFrenzyAlert();
+            spawnRing(ARENA_W * 0.5, ARENA_H * 0.45, '#FACC15', 340);
+            callouts.push({
+              x: ARENA_W * 0.5,
+              y: ARENA_H * 0.36,
+              text: 'METEOR SHOWER FEVER · 2X!',
+              color: '#FDE047',
+              life: 1.5,
+              scale: 1.38,
+            });
+          }
 
           spawnTimer -= dt;
           if (spawnTimer <= 0) {
-            spawnTimer = isFinalTen ? 0.32 : 0.48;
+            spawnTimer = isFinalTen ? 0.24 : 0.4;
             const roll = Math.random();
             let kind: SkyObjectKind = 'star';
-            let radius = 20;
-            let vy = 225 + Math.random() * 95;
-            let vx = (Math.random() - 0.5) * 75;
-            if (roll < 0.17) {
+            let radius = 23;
+            let vy = (isFinalTen ? 255 : 225) + Math.random() * 95;
+            let vx = (Math.random() - 0.5) * 85;
+            if (roll < 0.16) {
               kind = 'meteor';
-              radius = 22;
-              vy = 250 + Math.random() * 110;
-            } else if (roll < 0.25) {
+              radius = 24;
+              vy = (isFinalTen ? 280 : 250) + Math.random() * 110;
+            } else if (roll < 0.26) {
               kind = 'magnet';
-              radius = 18;
-              vy = 210;
-            } else if (roll < 0.41) {
+              radius = 21;
+              vy = 215;
+            } else if (roll < (isFinalTen ? 0.54 : 0.42)) {
               kind = 'comet';
-              radius = 22;
-              vy = 310 + Math.random() * 85;
+              radius = 25;
+              vy = 305 + Math.random() * 85;
               vx = (Math.random() - 0.5) * 165;
             }
 
-            if (skyObjects.length >= 26) skyObjects.shift();
+            if (skyObjects.length >= 30) skyObjects.shift();
             skyObjects.push({
               id: nextObjId++,
               kind,
-              x: 80 + Math.random() * (ARENA_W - 160),
-              y: -30,
+              x: 68 + Math.random() * (ARENA_W - 136),
+              y: -32,
               vx,
               vy,
               rot: Math.random() * Math.PI * 2,
@@ -678,33 +922,34 @@ export const StarCatcherGame: React.FC<ActiveGameProps> = ({
             let ix = 0;
 
             if (p.isAi) {
-              // Smart AI seeks best star/comet/magnet and dodges nearby meteors
               let bestTarget: FallingSkyObj | null = null;
               let bestVal = -Infinity;
               for (const obj of skyObjects) {
                 if (obj.kind === 'meteor') continue;
                 const val =
-                  (obj.kind === 'comet' ? 180 : obj.kind === 'magnet' ? 150 : 95) -
+                  (obj.kind === 'comet' ? 190 : obj.kind === 'magnet' ? 155 : 95) -
                   Math.abs(obj.x - p.x) * 0.45 -
-                  Math.abs(p.y - obj.y) * 0.25;
+                  Math.abs(p.y - obj.y) * 0.24;
                 if (val > bestVal) {
                   bestVal = val;
                   bestTarget = obj;
                 }
               }
               if (bestTarget) {
-                ix = Math.sign(bestTarget.x - p.x) * (Math.abs(bestTarget.x - p.x) > 12 ? 1 : 0);
+                ix = Math.sign(bestTarget.x - p.x) * (Math.abs(bestTarget.x - p.x) > 10 ? 1 : 0);
+                if (Math.abs(bestTarget.x - p.x) > 155 && bestTarget.y > p.y - 160 && p.dashCooldown <= 0) {
+                  triggerDash(p);
+                }
               }
-              // Avoid falling meteor directly above
               for (const m of skyObjects) {
-                if (m.kind === 'meteor' && m.y > p.y - 140 && m.y < p.y + 15 && Math.abs(m.x - p.x) < 58) {
+                if (m.kind === 'meteor' && m.y > p.y - 145 && m.y < p.y + 18 && Math.abs(m.x - p.x) < 66) {
                   ix = p.x >= m.x ? 1 : -1;
                   if (p.dashCooldown <= 0) triggerDash(p);
                 }
               }
             } else if (playerCount === 1 && canvasPointerXRef.current.active) {
               const dx = canvasPointerXRef.current.x - p.x;
-              if (Math.abs(dx) > 6) ix = Math.max(-1, Math.min(1, dx / 45));
+              if (Math.abs(dx) > 6) ix = Math.max(-1, Math.min(1, dx / 40));
             } else {
               ix += padSteerRef.current[p.id] ?? 0;
               if (p.id === 1) {
@@ -723,31 +968,29 @@ export const StarCatcherGame: React.FC<ActiveGameProps> = ({
             }
 
             if (p.stunTimer <= 0 && Math.abs(ix) > 0.08) {
-              const spd = 430 * (p.dashTimer > 0 ? 1.8 : 1);
+              const spd = 455 * (p.dashTimer > 0 ? 1.85 : 1);
               p.vx = Math.max(-1, Math.min(1, ix)) * spd;
             } else {
               p.vx *= 0.82;
             }
 
-            p.x = Math.max(58, Math.min(ARENA_W - 58, p.x + p.vx * dt));
+            p.x = Math.max(66, Math.min(ARENA_W - 66, p.x + p.vx * dt));
             p.trail.push({ x: p.x, y: p.y });
             if (p.trail.length > 7) p.trail.shift();
           });
 
-          // Update & collide falling objects
           for (let i = skyObjects.length - 1; i >= 0; i--) {
             const obj = skyObjects[i];
 
-            // Magnet attraction for non-meteors
             if (obj.kind !== 'meteor') {
               for (const p of players) {
                 if (p.magnetTimer > 0) {
                   const dx = p.x - obj.x;
                   const dy = p.y - obj.y;
                   const dist = Math.hypot(dx, dy);
-                  if (dist < 240 && dist > 1) {
-                    obj.x += (dx / dist) * 280 * dt;
-                    obj.y += (dy / dist) * 180 * dt;
+                  if (dist < 260 && dist > 1) {
+                    obj.x += (dx / dist) * 310 * dt;
+                    obj.y += (dy / dist) * 200 * dt;
                   }
                 }
               }
@@ -759,59 +1002,72 @@ export const StarCatcherGame: React.FC<ActiveGameProps> = ({
             if (obj.x < 35 || obj.x > ARENA_W - 35) obj.vx *= -1;
 
             obj.trail.push({ x: obj.x, y: obj.y });
-            if (obj.trail.length > 6) obj.trail.shift();
+            if (obj.trail.length > 7) obj.trail.shift();
 
             let caught = false;
             for (const p of players) {
               const dx = Math.abs(obj.x - p.x);
               const dy = Math.abs(obj.y - p.y);
-              if (dx < 46 + obj.radius * 0.5 && dy < 24 + obj.radius * 0.5) {
+              if (dx < 58 + obj.radius * 0.55 && dy < 30 + obj.radius * 0.55) {
                 caught = true;
                 if (obj.kind === 'meteor') {
                   p.score = Math.max(0, p.score - 16);
                   p.combo = 0;
-                  p.stunTimer = 0.6;
-                  screenShake = 0.45;
+                  p.stunTimer = 0.55;
+                  screenShake = Math.max(screenShake, 0.45);
                   soundEngine.playMeteorHit();
-                  spawnBurst(obj.x, obj.y, '#EF4444', 20);
-                  if (callouts.length >= 14) callouts.shift();
+                  spawnBurst(obj.x, obj.y, '#EF4444', 22, true);
+                  spawnRing(obj.x, obj.y, '#EF4444', 96);
+                  if (callouts.length >= 16) callouts.shift();
                   callouts.push({
                     x: obj.x,
-                    y: obj.y - 24,
+                    y: obj.y - 26,
                     text: 'METEOR! -16',
                     color: '#FCA5A5',
                     life: 0.95,
+                    scale: 1.15,
                   });
                 } else if (obj.kind === 'magnet') {
                   p.magnetTimer = 5.5;
-                  p.score += 10 * mult;
+                  p.score += 12 * feverMult;
                   soundEngine.playPowerUp();
-                  spawnBurst(obj.x, obj.y, '#E879F9', 16);
-                  if (callouts.length >= 14) callouts.shift();
+                  spawnBurst(obj.x, obj.y, '#E879F9', 20, true);
+                  spawnRing(obj.x, obj.y, '#E879F9', 96);
+                  if (callouts.length >= 16) callouts.shift();
                   callouts.push({
                     x: obj.x,
-                    y: obj.y - 24,
+                    y: obj.y - 26,
                     text: 'STAR MAGNET!',
                     color: '#F5D0FE',
                     life: 1.0,
+                    scale: 1.15,
                   });
                 } else {
                   const isComet = obj.kind === 'comet';
                   p.starsCaught += 1;
                   if (isComet) p.cometsCaught += 1;
-                  p.combo = Math.min(6, p.combo + 1);
-                  if (p.combo > p.maxCombo) p.maxCombo = p.combo;
-                  const pts = ((isComet ? 28 : 12) + (p.combo >= 2 ? (p.combo - 1) * 2 : 0)) * mult;
+                  p.combo += 1;
+                  const streakMult = Math.min(4, Math.max(1, p.combo));
+                  if (streakMult > p.maxCombo) p.maxCombo = streakMult;
+                  const base = isComet ? 24 : 10;
+                  const pts = base * streakMult * feverMult;
                   p.score += pts;
+
                   soundEngine.playStarCatch(isComet);
-                  spawnBurst(obj.x, obj.y, isComet ? '#38BDF8' : '#FACC15', isComet ? 20 : 12);
-                  if (callouts.length >= 14) callouts.shift();
+                  if (streakMult >= 2) soundEngine.playStreakChime(streakMult);
+                  if (isComet) screenShake = Math.max(screenShake, 0.25);
+
+                  spawnBurst(obj.x, obj.y, isComet ? '#38BDF8' : '#FACC15', isComet ? 24 : 16, true);
+                  spawnRing(obj.x, obj.y, isComet ? '#38BDF8' : '#FDE047', isComet ? 98 : 74);
+                  if (callouts.length >= 16) callouts.shift();
+                  const multTag = streakMult >= 2 ? ` · x${streakMult}` : '';
                   callouts.push({
                     x: obj.x,
-                    y: obj.y - 24,
-                    text: isComet ? `+${pts} COMET!` : `+${pts}`,
+                    y: obj.y - 26,
+                    text: isComet ? `+${pts} COMET${multTag}!` : `+${pts}${multTag}`,
                     color: isComet ? '#BAE6FD' : '#FEF08A',
-                    life: 0.85,
+                    life: 0.9,
+                    scale: isComet ? 1.24 : streakMult >= 3 ? 1.14 : 1.04,
                   });
                 }
                 syncHud();
@@ -854,9 +1110,10 @@ export const StarCatcherGame: React.FC<ActiveGameProps> = ({
       window.removeEventListener('pointerup', onCanvasPointerUp);
       window.removeEventListener('pointercancel', onCanvasPointerUp);
     };
-  }, [matchSeed, onMatchComplete, playerCount, selectedMode]);
+  }, [matchSeed, onMatchComplete, playerCount, selectedMode, togglePause]);
 
   const startRoundPad = (slotId: 1 | 2 | 3 | 4, e: React.PointerEvent<HTMLButtonElement>) => {
+    soundEngine.unlockNow();
     e.currentTarget.setPointerCapture(e.pointerId);
     padOriginRef.current[slotId] = { x: e.clientX, pointerId: e.pointerId };
     padSteerRef.current[slotId] = 0;
@@ -881,6 +1138,7 @@ export const StarCatcherGame: React.FC<ActiveGameProps> = ({
     if (!hud || hud.isAi) return null;
     const slot = PLAYER_SLOTS.find((s) => s.id === slotId)!;
     const pressed = Boolean(pressedPads[slotId]);
+    const mult = Math.min(4, Math.max(1, hud.combo));
 
     return (
       <button
@@ -906,6 +1164,11 @@ export const StarCatcherGame: React.FC<ActiveGameProps> = ({
         <div className="flex items-center gap-1 text-sm sm:text-base">
           <Sparkles className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
+          {mult >= 2 && (
+            <span className="rounded-full bg-amber-300 px-1.5 text-[10px] font-black text-slate-950">
+              x{mult}
+            </span>
+          )}
         </div>
         <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5">
           <Hand className="h-3 w-3" aria-hidden="true" />
@@ -930,7 +1193,7 @@ export const StarCatcherGame: React.FC<ActiveGameProps> = ({
           <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
             <span
               className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-xs font-extrabold tabular-nums shadow-xs ${
-                timeLeft <= 10
+                isFeverHud
                   ? 'border-amber-400 bg-rose-950 text-amber-300 animate-pulse'
                   : 'border-amber-400/50 bg-[#141824] text-amber-200'
               }`}
@@ -938,33 +1201,43 @@ export const StarCatcherGame: React.FC<ActiveGameProps> = ({
               <Timer className="h-3 w-3 text-amber-300" />
               {timeLeft}s
             </span>
-            {hudPlayers.map((p) => (
-              <div
-                key={p.id}
-                className="flex items-center gap-1.5 rounded-full border bg-[#141824] px-2 py-0.5 font-mono text-xs font-extrabold tabular-nums text-white shadow-xs"
-                style={{ borderColor: p.color }}
-              >
-                <span
-                  className={`player-badge-round p${p.id} flex h-5 w-5 items-center justify-center text-[10px] font-extrabold`}
-                  style={{
-                    color: p.id === 4 ? '#422006' : p.id === 3 ? '#052E16' : '#FFFFFF',
-                  }}
+            {isFeverHud && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-500/20 px-2 py-0.5 font-display text-[11px] font-extrabold text-amber-200 animate-pulse">
+                <Zap className="h-3 w-3 text-amber-300" />
+                FEVER 2X
+              </span>
+            )}
+            {hudPlayers.map((p) => {
+              const mult = Math.min(4, Math.max(1, p.combo));
+              return (
+                <div
+                  key={p.id}
+                  className="flex items-center gap-1.5 rounded-full border bg-[#141824] px-2 py-0.5 font-mono text-xs font-extrabold tabular-nums text-white shadow-xs"
+                  style={{ borderColor: p.color }}
                 >
-                  {p.isAi ? 'AI' : `P${p.id}`}
-                </span>
-                <span>{p.score}</span>
-                {p.combo >= 3 && <Flame className="h-3 w-3 text-amber-300" />}
-              </div>
-            ))}
+                  <span
+                    className={`player-badge-round p${p.id} flex h-5 w-5 items-center justify-center text-[10px] font-extrabold`}
+                    style={{
+                      color: p.id === 4 ? '#422006' : p.id === 3 ? '#052E16' : '#FFFFFF',
+                    }}
+                  >
+                    {p.isAi ? 'AI' : `P${p.id}`}
+                  </span>
+                  <span>{p.score}</span>
+                  {mult >= 2 && (
+                    <span className="inline-flex items-center gap-0.5 text-[10px] text-amber-300">
+                      <Flame className="h-3 w-3" />x{mult}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
           </div>
         }
       />
 
       <div className="relative flex flex-1 w-full h-full overflow-hidden">
-        <canvas
-          ref={canvasRef}
-          className="block h-full w-full"
-        />
+        <canvas ref={canvasRef} className="block h-full w-full" />
 
         {countdownText && (
           <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">

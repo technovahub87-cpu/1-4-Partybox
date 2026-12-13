@@ -105,7 +105,7 @@ export type GameId =
   | 'memory-match'
   | '5-fruits'
   | 'reflex-race'
-  | 'farkle'
+  | 'pinball-bumper-clash'
   | 'triple'
   | 'guess-the-person'
   | 'guess-the-animal'
@@ -137,7 +137,7 @@ export type GameId =
   | 'frogs-fight'
   | 'chess'
   | 'money-grabber'
-  | 'brainrot-stack'
+  | 'laser-mirror-duel'
   | 'explosive-festival'
   | 'piranha-rush'
   | 'frozen-beaks'
@@ -145,7 +145,12 @@ export type GameId =
   | 'light-fingers'
   | 'happy-birds'
   | 'rat-race'
-  | 'math-quiz';
+  | 'math-quiz'
+  | 'lava-surfers'
+  | 'ghost-busters-dash'
+  | 'sky-gliders'
+  | 'gem-miner-rush'
+  | 'meteor-shield';
 
 export interface PartyGame {
   id: GameId;
@@ -163,7 +168,7 @@ export interface PartyGame {
 }
 
 export const GAMES_CATALOG: PartyGame[] = [
-  // === 55 PLAYABLE GAMES ===
+  // === 60 PLAYABLE GAMES ===
   {
     id: 'spinner-war',
     title: 'Spinner War',
@@ -374,18 +379,18 @@ export const GAMES_CATALOG: PartyGame[] = [
     controlsSummary: 'Wait for GREEN light, then tap corner / Space rapidly to surge',
   },
   {
-    id: 'farkle',
-    title: 'Farkle',
-    category: 'Puzzle',
-    vibe: 'Dice Risk',
+    id: 'pinball-bumper-clash',
+    title: 'Pinball Bumper Clash',
+    category: 'Action',
+    vibe: 'Flipper Blitz',
     status: 'playable',
-    tagline: 'Push your luck rolling six 3D-beveled arcade dice',
-    description: 'Lock scoring 1s, 5s, triples & straights to bank big points before rolling a Farkle bust.',
+    tagline: 'Snap sculpted flippers & blast pinballs across neon spring bumpers',
+    description: 'Defend your corner flipper bay, smash glowing bumpers & green target rings, and survive 12s Multiball Fever!',
     minPlayers: 1,
     maxPlayers: 4,
-    accentHex: '#FACC15',
-    cardBgHex: '#241B0B',
-    controlsSummary: 'Tap dice to lock combos · Roll again or Bank Points before busting',
+    accentHex: '#A855F7',
+    cardBgHex: '#1C0E34',
+    controlsSummary: 'Tap corner / Space / Enter to snap flippers & launch shots into bumpers',
   },
   {
     id: 'triple',
@@ -556,7 +561,7 @@ export const GAMES_CATALOG: PartyGame[] = [
     description:
       'Time swinging crane drops to stack pandas, foxes, frogs, lions & elephants sky-high with golden perfect combos without toppling!',
     minPlayers: 1,
-    maxPlayers: 4,
+    maxPlayers: 2,
     accentHex: '#FBBF24',
     cardBgHex: '#241A09',
     controlsSummary: 'Tap corner or press action key to drop critter cleanly onto the stack',
@@ -693,7 +698,7 @@ export const GAMES_CATALOG: PartyGame[] = [
     description:
       'Place glowing sculpted emblems on a tactile slate-and-brass board—oldest piece shifts after 3 so every round ends in victory!',
     minPlayers: 1,
-    maxPlayers: 4,
+    maxPlayers: 2,
     accentHex: '#60A5FA',
     cardBgHex: '#0E1C36',
     controlsSummary: 'Steer cursor or tap board · Press corner / Space to place emblem',
@@ -709,7 +714,7 @@ export const GAMES_CATALOG: PartyGame[] = [
     description:
       'Unblock the twilight intersection by sliding sedans, buses & vans—rocket the Hero Sports Car out the exit gate!',
     minPlayers: 1,
-    maxPlayers: 4,
+    maxPlayers: 2,
     accentHex: '#FB7185',
     cardBgHex: '#27101A',
     controlsSummary: 'Select & slide vehicles along lanes · Click/drag or corner pad + keys',
@@ -831,7 +836,7 @@ export const GAMES_CATALOG: PartyGame[] = [
     description:
       'Command sculpted ivory & obsidian Staunton pieces with glowing legal moves, smart minimax AI, 2v2 team relays, and rapid blitz scoring.',
     minPlayers: 1,
-    maxPlayers: 4,
+    maxPlayers: 2,
     accentHex: '#CBD5E1',
     cardBgHex: '#16162A',
     controlsSummary: 'Tap board square directly OR drag corner pad + tap to pick & move piece',
@@ -852,19 +857,19 @@ export const GAMES_CATALOG: PartyGame[] = [
     controlsSummary: 'Drag pad / steer keys to run · Tap corner / Space to Vault Dash & bump!',
   },
   {
-    id: 'brainrot-stack',
-    title: 'Brainrot Stack',
+    id: 'laser-mirror-duel',
+    title: 'Laser Mirror Duel',
     category: 'Action',
-    vibe: 'Meme Tower',
+    vibe: 'Prism Ricochet',
     status: 'playable',
-    tagline: 'Drop wacky bobbling critters past laser gates without tipping',
+    tagline: 'Bounce blazing photon beams off rotating mirrors for 4x gem hits',
     description:
-      'Time your crane drops to stack goofy meme critters sky-high, nail golden laser gates for combos, and keep your swaying tower balanced.',
+      'Steer prism emitters, chain multi-mirror bank shots into ruby, sapphire & golden star crystals, and dodge overload mines!',
     minPlayers: 1,
     maxPlayers: 4,
-    accentHex: '#F472B6',
-    cardBgHex: '#2B1028',
-    controlsSummary: 'Tap corner / Space / Enter to Drop Wacky Critter cleanly onto your stack!',
+    accentHex: '#38BDF8',
+    cardBgHex: '#0B122E',
+    controlsSummary: 'Drag pad / keys to aim turret · Tap corner / Space to fire bouncing beam!',
   },
   {
     id: 'explosive-festival',
@@ -986,6 +991,81 @@ export const GAMES_CATALOG: PartyGame[] = [
     accentHex: '#34D399',
     cardBgHex: '#09241B',
     controlsSummary: 'Tap answer card directly OR steer pad + tap to Buzz In!',
+  },
+  {
+    id: 'lava-surfers',
+    title: 'Lava Surfers',
+    category: 'Action',
+    vibe: 'Magma Dash',
+    status: 'playable',
+    tagline: 'Carve molten magma rivers & hop over volcanic plumes',
+    description:
+      'Ride flame hover-boards across drifting obsidian islands, leap glowing lava geysers, snag ruby crystals & golden crowns, and rule the caldera!',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#F97316',
+    cardBgHex: '#2B0B06',
+    controlsSummary: 'Drag pad / keys to surf · Tap / Space to Magma Hop!',
+  },
+  {
+    id: 'ghost-busters-dash',
+    title: 'Ghost Busters Dash',
+    category: 'Arena',
+    vibe: 'Spectral Hunt',
+    status: 'playable',
+    tagline: 'Blast proton beams to capture mischievous courtyard ghosts',
+    description:
+      'Sprint through a moonlit haunted manor, fire crackling proton dash cones to reel in cheeky wisps & golden king specters, and dodge cursed skulls!',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#22D3EE',
+    cardBgHex: '#120E2E',
+    controlsSummary: 'Drag pad / keys to move · Tap / Space for Proton Dash!',
+  },
+  {
+    id: 'sky-gliders',
+    title: 'Sky Gliders',
+    category: 'Sports',
+    vibe: 'Soar & Swoop',
+    status: 'playable',
+    tagline: 'Swoop through alpine clouds, updrafts & glowing sky rings',
+    description:
+      'Master sleek hang-gliders across sunlit peaks—dive for momentum, ride swirling updrafts, thread golden sky rings, and turbo boost past storms!',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#38BDF8',
+    cardBgHex: '#09213B',
+    controlsSummary: 'Drag Up/Down or hold pad to soar · Tap / Space for Aero Boost!',
+  },
+  {
+    id: 'gem-miner-rush',
+    title: 'Gem Miner Rush',
+    category: 'Action',
+    vibe: 'Crystal Grapple',
+    status: 'playable',
+    tagline: 'Launch energy grapples to reel in giant cavern diamonds',
+    description:
+      'Aim mechanical grapple claws deep into an amethyst crystal cavern, haul emerald clusters & prismatic diamonds, and outscore rival miners!',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#A855F7',
+    cardBgHex: '#1B1033',
+    controlsSummary: 'Drag Left/Right to aim claw · Tap / Space to Launch Grapple!',
+  },
+  {
+    id: 'meteor-shield',
+    title: 'Meteor Shield',
+    category: 'Arena',
+    vibe: 'Orbital Defense',
+    status: 'playable',
+    tagline: 'Orbit curved energy shields & smash cosmic meteor barrages',
+    description:
+      'Guard the glowing Star Reactor Core by sweeping your curved orbital deflector shield and timing explosive Pulse Bashes on incoming comets!',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#60A5FA',
+    cardBgHex: '#0A1026',
+    controlsSummary: 'Drag Left/Right to orbit shield · Tap / Space for Pulse Smash!',
   },
 ];
 

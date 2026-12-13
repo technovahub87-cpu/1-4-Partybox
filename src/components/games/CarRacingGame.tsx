@@ -366,7 +366,7 @@ export const CarRacingGame: React.FC<ActiveGameProps> = ({
       ctx.save();
       ctx.translate(c.x, c.y);
       ctx.rotate(c.angle);
-      ctx.scale(1.92, 1.92);
+      ctx.scale(2.02, 2.02);
 
       // Soft Drop Shadow
       ctx.fillStyle = 'rgba(0,0,0,0.48)';
@@ -374,13 +374,16 @@ export const CarRacingGame: React.FC<ActiveGameProps> = ({
       ctx.ellipse(1, 3, 21, 13, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Rear Wide Slick Tires
+      // Rear Wide Slick Tires (contoured ovals)
       ctx.fillStyle = '#0F172A';
       ctx.strokeStyle = '#090514';
       ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.roundRect(-14, -14.5, 10.5, 5.2, 2.2);
-      ctx.roundRect(-14, 9.3, 10.5, 5.2, 2.2);
+      ctx.ellipse(-8.8, -12, 5.5, 2.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(-8.8, 12, 5.5, 2.8, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
@@ -396,7 +399,7 @@ export const CarRacingGame: React.FC<ActiveGameProps> = ({
         ctx.strokeStyle = '#090514';
         ctx.lineWidth = 1.3;
         ctx.beginPath();
-        ctx.roundRect(-5, -2.6, 10, 5.2, 2);
+        ctx.ellipse(0, 0, 5.2, 2.7, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
         ctx.restore();
@@ -450,11 +453,21 @@ export const CarRacingGame: React.FC<ActiveGameProps> = ({
       ctx.lineWidth = 1.1;
       ctx.stroke();
 
-      // Twin Racing Stripes
-      ctx.fillStyle = 'rgba(255,255,255,0.78)';
+      // Twin Tapered Racing Stripes
+      ctx.fillStyle = 'rgba(255,255,255,0.8)';
       ctx.beginPath();
-      ctx.roundRect(-14, -2.8, 31, 2.1, 1);
-      ctx.roundRect(-14, 0.7, 31, 2.1, 1);
+      ctx.moveTo(-14, -2.9);
+      ctx.lineTo(17, -2.5);
+      ctx.lineTo(17, -0.8);
+      ctx.lineTo(-14, -0.8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(-14, 0.8);
+      ctx.lineTo(17, 0.8);
+      ctx.lineTo(17, 2.5);
+      ctx.lineTo(-14, 2.9);
+      ctx.closePath();
       ctx.fill();
 
       // Tinted Wraparound Glass Canopy
@@ -470,12 +483,16 @@ export const CarRacingGame: React.FC<ActiveGameProps> = ({
       ctx.fill();
       ctx.stroke();
 
-      // Carbon Rear Wing
+      // Swept Carbon Aero Rear Wing
       ctx.fillStyle = '#1E293B';
       ctx.strokeStyle = '#FFFFFF';
       ctx.lineWidth = 1.3;
       ctx.beginPath();
-      ctx.roundRect(-19.5, -12, 5.5, 24, 2.5);
+      ctx.moveTo(-19.5, -12.5);
+      ctx.quadraticCurveTo(-14, -9.5, -14, 0);
+      ctx.quadraticCurveTo(-14, 9.5, -19.5, 12.5);
+      ctx.quadraticCurveTo(-21, 0, -19.5, -12.5);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
@@ -778,7 +795,13 @@ export const CarRacingGame: React.FC<ActiveGameProps> = ({
       turfGrad.addColorStop(0.65, '#112E2C');
       turfGrad.addColorStop(1, '#08121B');
       ctx.fillStyle = turfGrad;
-      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
+      ctx.beginPath();
+      ctx.moveTo(stage.visibleLeft, stage.visibleTop);
+      ctx.lineTo(stage.visibleRight, stage.visibleTop);
+      ctx.lineTo(stage.visibleRight, stage.visibleBottom);
+      ctx.lineTo(stage.visibleLeft, stage.visibleBottom);
+      ctx.closePath();
+      ctx.fill();
 
       ctx.save();
       ctx.lineJoin = 'round';
@@ -831,8 +854,14 @@ export const CarRacingGame: React.FC<ActiveGameProps> = ({
       for (let r = -7; r < 7; r++) {
         for (let col = 0; col < 2; col++) {
           ctx.fillStyle = (r + col) % 2 === 0 ? '#FFFFFF' : '#090514';
+          const cx = col * 10 - 10;
+          const cy = r * 10.5;
           ctx.beginPath();
-          ctx.roundRect(col * 10 - 10, r * 10.5, 10, 10.5, 1);
+          ctx.moveTo(cx, cy);
+          ctx.lineTo(cx + 10, cy);
+          ctx.lineTo(cx + 10, cy + 10.5);
+          ctx.lineTo(cx, cy + 10.5);
+          ctx.closePath();
           ctx.fill();
         }
       }
@@ -848,7 +877,16 @@ export const CarRacingGame: React.FC<ActiveGameProps> = ({
         ctx.strokeStyle = '#38BDF8';
         ctx.lineWidth = 2.6;
         ctx.beginPath();
-        ctx.roundRect(-26, -20, 52, 40, 10);
+        ctx.moveTo(-16, -20);
+        ctx.lineTo(16, -20);
+        ctx.quadraticCurveTo(26, -20, 26, -10);
+        ctx.lineTo(26, 10);
+        ctx.quadraticCurveTo(26, 20, 16, 20);
+        ctx.lineTo(-16, 20);
+        ctx.quadraticCurveTo(-26, 20, -26, 10);
+        ctx.lineTo(-26, -10);
+        ctx.quadraticCurveTo(-26, -20, -16, -20);
+        ctx.closePath();
         ctx.fill();
         ctx.stroke();
 

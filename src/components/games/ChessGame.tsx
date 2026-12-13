@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Crown, Hand, ShieldAlert, Timer } from 'lucide-react';
+import { Crown, Flame, Hand, ShieldAlert, Timer, Zap } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
+import { syncCanvasBitmap } from '../../utils/canvasStage';
 import { soundEngine } from '../../utils/sound';
-import { beginFullStage, clientToArena, endFullStage } from '../../utils/canvasStage';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
 import { GameTopBar } from './GameTopBar';
@@ -38,6 +38,7 @@ interface ChessPlayer {
   score: number;
   captures: number;
   checks: number;
+  streak: number;
   cursorR: number;
   cursorC: number;
 }
@@ -52,6 +53,16 @@ interface BurstFX {
   size: number;
 }
 
+interface ShockwaveFX {
+  x: number;
+  y: number;
+  radius: number;
+  maxRadius: number;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
 interface FloatText {
   x: number;
   y: number;
@@ -60,13 +71,13 @@ interface FloatText {
   life: number;
 }
 
-const ARENA_W = 1040;
-const ARENA_H = 600;
+const ARENA_W = 668;
+const ARENA_H = 680;
 const MATCH_DURATION = 75;
-const CELL = 62;
-const BOARD_PX = CELL * 8; // 496
-const BOARD_X = (ARENA_W - BOARD_PX) / 2; // 272
-const BOARD_Y = (ARENA_H - BOARD_PX) / 2 + 8; // 60
+const CELL = 74;
+const BOARD_PX = CELL * 8; // 592
+const BOARD_X = (ARENA_W - BOARD_PX) / 2; // 38
+const BOARD_Y = 58;
 
 const PIECE_VALUE: Record<PieceKind, number> = {
   p: 10,
@@ -76,6 +87,77 @@ const PIECE_VALUE: Record<PieceKind, number> = {
   q: 90,
   k: 200,
 };
+
+function computeSafeStage(cssW: number, cssH: number, uiPadCount: number) {
+  const padCorner = cssW >= 640 ? 120 : 108;
+  let padSide = 6;
+  let padTop = 4;
+  let padBot = padCorner + 4;
+
+  if (uiPadCount >= 2) {
+    const wingW = Math.max(1, cssW - padCorner * 2);
+    const wingH = Math.max(1, cssH - 8);
+    const sWing = Math.min(wingW / ARENA_W, wingH / ARENA_H);
+
+    const bandW = Math.max(1, cssW - 12);
+    const bandH = Math.max(1, cssH - padCorner * 2);
+    const sBand = Math.min(bandW / ARENA_W, bandH / ARENA_H);
+
+    if (wingW >= 240 && sWing >= sBand) {
+      padSide = padCorner;
+      padTop = 4;
+      padBot = 4;
+    } else {
+      padSide = 6;
+      padTop = padCorner;
+      padBot = padCorner;
+    }
+  }
+
+  const availW = Math.max(1, cssW - padSide * 2);
+  const availH = Math.max(1, cssH - padTop - padBot);
+  const scaleView = Math.min(availW / ARENA_W, availH / ARENA_H);
+  const offsetX = padSide + (availW - ARENA_W * scaleView) * 0.5;
+  const offsetY = padTop + (availH - ARENA_H * scaleView) * 0.5;
+  return { scaleView, offsetX, offsetY };
+}
+
+function tracePolygonPath(
+  ctx: CanvasRenderingContext2D,
+  left: number,
+  top: number,
+  right: number,
+  bottom: number
+) {
+  ctx.beginPath();
+  ctx.moveTo(left, top);
+  ctx.lineTo(right, top);
+  ctx.lineTo(right, bottom);
+  ctx.lineTo(left, bottom);
+  ctx.closePath();
+}
+
+function traceCurvedBox(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+) {
+  const cr = Math.min(r, w * 0.45, h * 0.45);
+  ctx.beginPath();
+  ctx.moveTo(x + cr, y);
+  ctx.lineTo(x + w - cr, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + cr);
+  ctx.lineTo(x + w, y + h - cr);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - cr, y + h);
+  ctx.lineTo(x + cr, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - cr);
+  ctx.lineTo(x, y + cr);
+  ctx.quadraticCurveTo(x, y, x + cr, y);
+  ctx.closePath();
+}
 
 function createInitialBoard(): Board {
   const back: PieceKind[] = ['r', 'n', 'b', 'q', 'k', 'b', 'n', 'r'];
@@ -293,7 +375,6 @@ function generatePseudoMoves(board: Board, side: Side): ChessMove[] {
             }
           }
         }
-        // Castling
         if (!p.moved && !isInCheck(board, side)) {
           const kRook = board[r][7];
           if (
@@ -359,14 +440,13 @@ function pickAiMove(board: Board, aiSide: Side): ChessMove | null {
   let bestMove = legal[0];
   let bestVal = -Infinity;
 
-  // Sort captures/promotions first to speed up evaluation
   const ordered = [...legal].sort((a, b) => (b.capture ? 1 : 0) - (a.capture ? 1 : 0));
 
   for (const m of ordered) {
     const { next, captured } = applyMove(board, m);
     const oppMoves = getLegalMoves(next, enemy);
-    if (oppMoves.length === 0) {
-      if (isInCheck(next, enemy)) return m; // Instant checkmate!
+    if (oppMoves.length === 0 && isInCheck(next, enemy)) {
+      return m;
     }
 
     let worstReply = Infinity;
@@ -409,178 +489,194 @@ function drawStauntonPiece(
   ctx.translate(cx, cy);
 
   if (isSelected) {
-    ctx.translate(0, -5);
-    ctx.scale(1.08, 1.08);
+    ctx.translate(0, -6);
+    ctx.scale(1.1, 1.1);
   }
 
-  // Ground contact shadow
-  ctx.fillStyle = 'rgba(7, 5, 14, 0.45)';
+  // Contact shadow
+  ctx.fillStyle = 'rgba(9, 5, 20, 0.5)';
   ctx.beginPath();
-  ctx.ellipse(0, radius * 0.72, radius * 0.68, radius * 0.22, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, radius * 0.72, radius * 0.7, radius * 0.22, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  const bodyGrad = ctx.createLinearGradient(-radius * 0.6, -radius * 0.8, radius * 0.6, radius * 0.8);
+  const bodyGrad = ctx.createLinearGradient(-radius * 0.65, -radius * 0.85, radius * 0.65, radius * 0.85);
   if (isWhite) {
     bodyGrad.addColorStop(0, '#FFFDF7');
-    bodyGrad.addColorStop(0.55, '#E8DFCA');
-    bodyGrad.addColorStop(1, '#B39E7C');
+    bodyGrad.addColorStop(0.55, '#EFE3CB');
+    bodyGrad.addColorStop(1, '#B39972');
   } else {
     bodyGrad.addColorStop(0, '#475569');
     bodyGrad.addColorStop(0.45, '#1E293B');
-    bodyGrad.addColorStop(1, '#070B14');
+    bodyGrad.addColorStop(1, '#0F172A');
   }
 
-  const strokeCol = isWhite ? '#3F2816' : '#FDE68A';
-  const accentCol = isWhite ? '#92400E' : '#F59E0B';
+  const inkStroke = '#090514';
+  const trimCol = isWhite ? '#B45309' : '#FBBF24';
 
   ctx.fillStyle = bodyGrad;
-  ctx.strokeStyle = strokeCol;
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = inkStroke;
+  ctx.lineWidth = 2.8;
   ctx.lineJoin = 'round';
 
-  // Sculpted Pedestal Base shared across Staunton set
+  // Sculpted Pedestal Base
   ctx.beginPath();
-  ctx.moveTo(-radius * 0.64, radius * 0.68);
-  ctx.lineTo(radius * 0.64, radius * 0.68);
-  ctx.lineTo(radius * 0.54, radius * 0.44);
-  ctx.lineTo(-radius * 0.54, radius * 0.44);
+  ctx.moveTo(-radius * 0.66, radius * 0.68);
+  ctx.lineTo(radius * 0.66, radius * 0.68);
+  ctx.lineTo(radius * 0.56, radius * 0.44);
+  ctx.lineTo(-radius * 0.56, radius * 0.44);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
 
   if (piece.kind === 'p') {
     ctx.beginPath();
-    ctx.moveTo(-radius * 0.38, radius * 0.44);
-    ctx.quadraticCurveTo(-radius * 0.2, 0, -radius * 0.14, -radius * 0.18);
-    ctx.lineTo(radius * 0.14, -radius * 0.18);
-    ctx.quadraticCurveTo(radius * 0.2, 0, radius * 0.38, radius * 0.44);
+    ctx.moveTo(-radius * 0.4, radius * 0.44);
+    ctx.quadraticCurveTo(-radius * 0.22, 0, -radius * 0.15, -radius * 0.18);
+    ctx.lineTo(radius * 0.15, -radius * 0.18);
+    ctx.quadraticCurveTo(radius * 0.22, 0, radius * 0.4, radius * 0.44);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    // Collar
+
     ctx.beginPath();
-    ctx.ellipse(0, -radius * 0.18, radius * 0.24, radius * 0.08, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, -radius * 0.18, radius * 0.26, radius * 0.09, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    // Finial orb
+
     ctx.beginPath();
-    ctx.arc(0, -radius * 0.4, radius * 0.24, 0, Math.PI * 2);
+    ctx.arc(0, -radius * 0.42, radius * 0.25, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   } else if (piece.kind === 'r') {
     ctx.beginPath();
-    ctx.moveTo(-radius * 0.42, radius * 0.44);
-    ctx.lineTo(-radius * 0.32, -radius * 0.36);
-    ctx.lineTo(-radius * 0.44, -radius * 0.36);
-    ctx.lineTo(-radius * 0.44, -radius * 0.68);
-    ctx.lineTo(-radius * 0.24, -radius * 0.68);
+    ctx.moveTo(-radius * 0.44, radius * 0.44);
+    ctx.lineTo(-radius * 0.34, -radius * 0.36);
+    ctx.lineTo(-radius * 0.46, -radius * 0.36);
+    ctx.lineTo(-radius * 0.46, -radius * 0.7);
+    ctx.lineTo(-radius * 0.24, -radius * 0.7);
     ctx.lineTo(-radius * 0.24, -radius * 0.52);
     ctx.lineTo(-radius * 0.08, -radius * 0.52);
-    ctx.lineTo(-radius * 0.08, -radius * 0.68);
-    ctx.lineTo(radius * 0.08, -radius * 0.68);
+    ctx.lineTo(-radius * 0.08, -radius * 0.7);
+    ctx.lineTo(radius * 0.08, -radius * 0.7);
     ctx.lineTo(radius * 0.08, -radius * 0.52);
     ctx.lineTo(radius * 0.24, -radius * 0.52);
-    ctx.lineTo(radius * 0.24, -radius * 0.68);
-    ctx.lineTo(radius * 0.44, -radius * 0.68);
-    ctx.lineTo(radius * 0.44, -radius * 0.36);
-    ctx.lineTo(radius * 0.32, -radius * 0.36);
-    ctx.lineTo(radius * 0.42, radius * 0.44);
+    ctx.lineTo(radius * 0.24, -radius * 0.7);
+    ctx.lineTo(radius * 0.46, -radius * 0.7);
+    ctx.lineTo(radius * 0.46, -radius * 0.36);
+    ctx.lineTo(radius * 0.34, -radius * 0.36);
+    ctx.lineTo(radius * 0.44, radius * 0.44);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
   } else if (piece.kind === 'n') {
     ctx.beginPath();
-    ctx.moveTo(-radius * 0.42, radius * 0.44);
-    ctx.quadraticCurveTo(-radius * 0.45, -radius * 0.2, -radius * 0.14, -radius * 0.68);
-    ctx.lineTo(-radius * 0.02, -radius * 0.78);
-    ctx.lineTo(radius * 0.14, -radius * 0.56);
-    ctx.lineTo(radius * 0.46, -radius * 0.26);
-    ctx.lineTo(radius * 0.34, -radius * 0.06);
+    ctx.moveTo(-radius * 0.44, radius * 0.44);
+    ctx.quadraticCurveTo(-radius * 0.47, -radius * 0.2, -radius * 0.15, -radius * 0.7);
+    ctx.lineTo(-radius * 0.02, -radius * 0.8);
+    ctx.lineTo(radius * 0.15, -radius * 0.56);
+    ctx.lineTo(radius * 0.48, -radius * 0.26);
+    ctx.lineTo(radius * 0.36, -radius * 0.06);
     ctx.quadraticCurveTo(radius * 0.1, -radius * 0.16, radius * 0.08, 0);
-    ctx.quadraticCurveTo(radius * 0.32, radius * 0.18, radius * 0.36, radius * 0.44);
+    ctx.quadraticCurveTo(radius * 0.34, radius * 0.18, radius * 0.38, radius * 0.44);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    // Eye & Bridle highlight
-    ctx.fillStyle = accentCol;
+
+    ctx.fillStyle = trimCol;
     ctx.beginPath();
-    ctx.arc(radius * 0.12, -radius * 0.38, 2.6, 0, Math.PI * 2);
+    ctx.arc(radius * 0.14, -radius * 0.38, 3, 0, Math.PI * 2);
     ctx.fill();
   } else if (piece.kind === 'b') {
     ctx.beginPath();
-    ctx.moveTo(-radius * 0.4, radius * 0.44);
-    ctx.quadraticCurveTo(-radius * 0.28, 0, -radius * 0.24, -radius * 0.16);
-    ctx.quadraticCurveTo(-radius * 0.34, -radius * 0.52, 0, -radius * 0.72);
-    ctx.quadraticCurveTo(radius * 0.34, -radius * 0.52, radius * 0.24, -radius * 0.16);
-    ctx.quadraticCurveTo(radius * 0.28, 0, radius * 0.4, radius * 0.44);
+    ctx.moveTo(-radius * 0.42, radius * 0.44);
+    ctx.quadraticCurveTo(-radius * 0.29, 0, -radius * 0.25, -radius * 0.16);
+    ctx.quadraticCurveTo(-radius * 0.36, -radius * 0.54, 0, -radius * 0.74);
+    ctx.quadraticCurveTo(radius * 0.36, -radius * 0.54, radius * 0.25, -radius * 0.16);
+    ctx.quadraticCurveTo(radius * 0.29, 0, radius * 0.42, radius * 0.44);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    // Mitre cleft
-    ctx.strokeStyle = accentCol;
-    ctx.lineWidth = 2.4;
+
+    ctx.strokeStyle = trimCol;
+    ctx.lineWidth = 2.6;
     ctx.beginPath();
-    ctx.moveTo(-radius * 0.08, -radius * 0.48);
+    ctx.moveTo(-radius * 0.08, -radius * 0.5);
     ctx.lineTo(radius * 0.14, -radius * 0.28);
     ctx.stroke();
-    // Finial orb
+
     ctx.fillStyle = bodyGrad;
-    ctx.strokeStyle = strokeCol;
-    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = inkStroke;
+    ctx.lineWidth = 2.4;
     ctx.beginPath();
-    ctx.arc(0, -radius * 0.78, radius * 0.11, 0, Math.PI * 2);
+    ctx.arc(0, -radius * 0.8, radius * 0.12, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   } else if (piece.kind === 'q') {
     ctx.beginPath();
-    ctx.moveTo(-radius * 0.46, radius * 0.44);
-    ctx.quadraticCurveTo(-radius * 0.26, 0, -radius * 0.48, -radius * 0.52);
+    ctx.moveTo(-radius * 0.48, radius * 0.44);
+    ctx.quadraticCurveTo(-radius * 0.26, 0, -radius * 0.5, -radius * 0.54);
     ctx.lineTo(-radius * 0.24, -radius * 0.24);
-    ctx.lineTo(-radius * 0.14, -radius * 0.66);
+    ctx.lineTo(-radius * 0.15, -radius * 0.68);
     ctx.lineTo(0, -radius * 0.28);
-    ctx.lineTo(radius * 0.14, -radius * 0.66);
+    ctx.lineTo(radius * 0.15, -radius * 0.68);
     ctx.lineTo(radius * 0.24, -radius * 0.24);
-    ctx.lineTo(radius * 0.48, -radius * 0.52);
-    ctx.quadraticCurveTo(radius * 0.26, 0, radius * 0.46, radius * 0.44);
+    ctx.lineTo(radius * 0.5, -radius * 0.54);
+    ctx.quadraticCurveTo(radius * 0.26, 0, radius * 0.48, radius * 0.44);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    // Crown jewel tips
-    ctx.fillStyle = accentCol;
-    [-0.48, -0.14, 0.14, 0.48].forEach((tx, idx) => {
+
+    ctx.fillStyle = trimCol;
+    ctx.strokeStyle = inkStroke;
+    ctx.lineWidth = 1.6;
+    [-0.5, -0.15, 0.15, 0.5].forEach((tx, idx) => {
       ctx.beginPath();
-      ctx.arc(radius * tx, idx === 1 || idx === 2 ? -radius * 0.68 : -radius * 0.54, 3.2, 0, Math.PI * 2);
+      ctx.arc(
+        radius * tx,
+        idx === 1 || idx === 2 ? -radius * 0.7 : -radius * 0.56,
+        3.6,
+        0,
+        Math.PI * 2
+      );
       ctx.fill();
+      ctx.stroke();
     });
   } else {
-    // King
     ctx.beginPath();
-    ctx.moveTo(-radius * 0.46, radius * 0.44);
-    ctx.quadraticCurveTo(-radius * 0.24, 0, -radius * 0.42, -radius * 0.42);
-    ctx.lineTo(-radius * 0.16, -radius * 0.54);
+    ctx.moveTo(-radius * 0.48, radius * 0.44);
+    ctx.quadraticCurveTo(-radius * 0.24, 0, -radius * 0.44, -radius * 0.44);
+    ctx.lineTo(-radius * 0.16, -radius * 0.56);
     ctx.lineTo(0, -radius * 0.42);
-    ctx.lineTo(radius * 0.16, -radius * 0.54);
-    ctx.lineTo(radius * 0.42, -radius * 0.42);
-    ctx.quadraticCurveTo(radius * 0.24, 0, radius * 0.46, radius * 0.44);
+    ctx.lineTo(radius * 0.16, -radius * 0.56);
+    ctx.lineTo(radius * 0.44, -radius * 0.44);
+    ctx.quadraticCurveTo(radius * 0.24, 0, radius * 0.48, radius * 0.44);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    // Royal Cross Finial
-    ctx.strokeStyle = isWhite ? '#92400E' : '#FDE047';
-    ctx.lineWidth = 3.2;
+
+    ctx.strokeStyle = trimCol;
+    ctx.lineWidth = 3.4;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(0, -radius * 0.48);
-    ctx.lineTo(0, -radius * 0.84);
-    ctx.moveTo(-radius * 0.17, -radius * 0.7);
-    ctx.lineTo(radius * 0.17, -radius * 0.7);
+    ctx.moveTo(0, -radius * 0.5);
+    ctx.lineTo(0, -radius * 0.86);
+    ctx.moveTo(-radius * 0.18, -radius * 0.71);
+    ctx.lineTo(radius * 0.18, -radius * 0.71);
     ctx.stroke();
   }
 
-  // Gloss specular glint
-  ctx.fillStyle = isWhite ? 'rgba(255,255,255,0.5)' : 'rgba(255,255,255,0.18)';
+  // Brass collar band for dark pieces so silhouette pops on dark walnut squares
+  ctx.strokeStyle = trimCol;
+  ctx.lineWidth = 1.8;
   ctx.beginPath();
-  ctx.ellipse(-radius * 0.16, radius * 0.54, radius * 0.26, radius * 0.05, 0, 0, Math.PI * 2);
+  ctx.moveTo(-radius * 0.46, radius * 0.54);
+  ctx.lineTo(radius * 0.46, radius * 0.54);
+  ctx.stroke();
+
+  // Specular glint
+  ctx.fillStyle = isWhite ? 'rgba(255,255,255,0.55)' : 'rgba(255,255,255,0.24)';
+  ctx.beginPath();
+  ctx.ellipse(-radius * 0.18, radius * 0.49, radius * 0.24, radius * 0.05, 0, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.restore();
@@ -599,6 +695,7 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
   const [matchSeed, setMatchSeed] = useState(0);
   const [countdownText, setCountdownText] = useState<string>('3');
   const [timeLeft, setTimeLeft] = useState<number>(MATCH_DURATION);
+  const [isFeverHud, setIsFeverHud] = useState(false);
   const [hudPlayers, setHudPlayers] = useState<ChessPlayer[]>([]);
   const [activeSlotId, setActiveSlotId] = useState<number>(1);
   const [activeSide, setActiveSide] = useState<Side>('w');
@@ -636,6 +733,7 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
     isPausedRef.current = false;
     setIsPaused(false);
     setResult(null);
+    setIsFeverHud(false);
     setCountdownText('3');
     setTimeLeft(MATCH_DURATION);
     setMatchSeed((s) => s + 1);
@@ -647,7 +745,9 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const total = playerCount === 1 ? 2 : playerCount;
+    const is2v2 = selectedMode === '2v2';
+    const total = is2v2 ? 4 : 2;
+    const uiPadCount = is2v2 ? 4 : playerCount === 1 ? 1 : 2;
     const players: ChessPlayer[] = PLAYER_SLOTS.slice(0, total).map((slot, idx) => {
       const isAi = playerCount === 1 && slot.id > 1;
       return {
@@ -658,6 +758,7 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
         score: 0,
         captures: 0,
         checks: 0,
+        streak: 0,
         cursorR: idx % 2 === 0 ? 6 : 1,
         cursorC: idx < 2 ? 4 : 3,
       };
@@ -671,8 +772,11 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
     let aiThinkTimer = 0;
     let finishDelayTimer = 0;
     let finishPending = false;
+    let frenzyStarted = false;
+    let screenShake = 0;
 
     const bursts: BurstFX[] = [];
+    const shockwaves: ShockwaveFX[] = [];
     const floats: FloatText[] = [];
 
     let countdownTimer = 1.65;
@@ -692,19 +796,32 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
 
     const spawnBurst = (x: number, y: number, color: string, count = 16) => {
       for (let i = 0; i < count; i++) {
-        if (bursts.length >= 90) bursts.shift();
+        if (bursts.length >= 100) bursts.shift();
         const ang = (Math.PI * 2 * i) / count + Math.random() * 0.35;
-        const spd = 70 + Math.random() * 190;
+        const spd = 75 + Math.random() * 205;
         bursts.push({
           x,
           y,
           vx: Math.cos(ang) * spd,
           vy: Math.sin(ang) * spd,
-          color,
+          color: i % 3 === 0 ? '#FFFFFF' : color,
           life: 0.55 + Math.random() * 0.25,
-          size: 3.5 + Math.random() * 3.5,
+          size: 3.5 + Math.random() * 3.8,
         });
       }
+    };
+
+    const spawnWave = (x: number, y: number, color: string, maxRadius = 74) => {
+      if (shockwaves.length >= 16) shockwaves.shift();
+      shockwaves.push({
+        x,
+        y,
+        radius: 10,
+        maxRadius,
+        color,
+        life: 0.42,
+        maxLife: 0.42,
+      });
     };
 
     const spawnFloat = (x: number, y: number, text: string, color: string) => {
@@ -722,26 +839,41 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
       selectedSquare = null;
       legalFromSelected = [];
 
+      const mult = remaining <= 12 ? 2 : 1;
       const tx = BOARD_X + move.tc * CELL + CELL / 2;
       const ty = BOARD_Y + move.tr * CELL + CELL / 2;
 
       if (captured) {
-        const pts = PIECE_VALUE[captured.kind];
+        actor.streak += 1;
+        const streakBonus = actor.streak >= 2 ? actor.streak * 6 : 0;
+        const pts = (PIECE_VALUE[captured.kind] + streakBonus) * mult;
         actor.score += pts;
         actor.captures += 1;
         soundEngine.playChessMove(true);
-        spawnBurst(tx, ty, actor.color, 20);
-        spawnFloat(tx, ty - 14, `+${pts}`, '#FDE047');
+        if (actor.streak >= 2) soundEngine.playStreakChime(Math.min(4, actor.streak));
+        spawnBurst(tx, ty, actor.color, 22);
+        spawnWave(tx, ty, actor.color, 82);
+        screenShake = Math.max(screenShake, 6);
+        spawnFloat(
+          tx,
+          ty - 14,
+          actor.streak >= 2 ? `+${pts} x${actor.streak}!` : `+${pts}`,
+          '#FDE047'
+        );
       } else {
-        actor.score += 2;
+        actor.streak = 0;
+        actor.score += 2 * mult;
         soundEngine.playChessMove(false);
-        spawnBurst(tx, ty, '#CBD5E1', 6);
+        spawnBurst(tx, ty, '#CBD5E1', 7);
+        spawnWave(tx, ty, 'rgba(255,255,255,0.55)', 42);
       }
 
       if (move.promo) {
-        actor.score += 35;
-        spawnBurst(tx, ty, '#FACC15', 22);
-        spawnFloat(tx, ty - 34, 'QUEEN +35!', '#FACC15');
+        actor.score += 35 * mult;
+        spawnBurst(tx, ty, '#FACC15', 24);
+        spawnWave(tx, ty, '#FACC15', 96);
+        screenShake = Math.max(screenShake, 7);
+        spawnFloat(tx, ty - 34, `QUEEN +${35 * mult}!`, '#FACC15');
       }
 
       const oppLegal = getLegalMoves(board, enemy);
@@ -750,20 +882,22 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
       if (inCheckNow) {
         actor.checks += 1;
         if (oppLegal.length === 0) {
-          // Checkmate!
-          actor.score += 200;
+          actor.score += 200 * mult;
           soundEngine.playTrophy();
-          spawnBurst(tx, ty, '#FACC15', 32);
-          spawnFloat(ARENA_W / 2, ARENA_H / 2, 'CHECKMATE! +200', '#FDE047');
+          spawnBurst(tx, ty, '#FACC15', 34);
+          spawnWave(tx, ty, '#FACC15', 140);
+          screenShake = 11;
+          spawnFloat(ARENA_W / 2, ARENA_H / 2, `CHECKMATE! +${200 * mult}`, '#FDE047');
           finishPending = true;
           finishDelayTimer = 1.4;
           return;
         } else {
-          actor.score += 15;
-          spawnFloat(tx, ty - 34, 'CHECK! +15', '#FB7185');
+          actor.score += 15 * mult;
+          spawnWave(tx, ty, '#FB7185', 86);
+          screenShake = Math.max(screenShake, 5);
+          spawnFloat(tx, ty - 34, `CHECK! +${15 * mult}`, '#FB7185');
         }
       } else if (oppLegal.length === 0) {
-        // Stalemate bonus & wrap
         soundEngine.playClick();
         spawnFloat(ARENA_W / 2, ARENA_H / 2, 'STALEMATE!', '#38BDF8');
         finishPending = true;
@@ -813,6 +947,10 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
     };
 
     const keyDown = (e: KeyboardEvent) => {
+      if (e.code === 'Escape' || e.code === 'KeyP') {
+        togglePause();
+        return;
+      }
       const k = e.key.toLowerCase();
       if (k === 'w') handleSquareDelta(1, -1, 0);
       else if (k === 's') handleSquareDelta(1, 1, 0);
@@ -823,28 +961,32 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
         padActionQueueRef.current[1] = true;
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
-        handleSquareDelta(2, -1, 0);
+        if (playerCount === 1) handleSquareDelta(1, -1, 0);
+        else handleSquareDelta(2, -1, 0);
       } else if (e.key === 'ArrowDown') {
         e.preventDefault();
-        handleSquareDelta(2, 1, 0);
+        if (playerCount === 1) handleSquareDelta(1, 1, 0);
+        else handleSquareDelta(2, 1, 0);
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
-        handleSquareDelta(2, 0, -1);
+        if (playerCount === 1) handleSquareDelta(1, 0, -1);
+        else handleSquareDelta(2, 0, -1);
       } else if (e.key === 'ArrowRight') {
         e.preventDefault();
-        handleSquareDelta(2, 0, 1);
+        if (playerCount === 1) handleSquareDelta(1, 0, 1);
+        else handleSquareDelta(2, 0, 1);
       } else if (e.key === 'Enter') {
         e.preventDefault();
-        padActionQueueRef.current[2] = true;
+        padActionQueueRef.current[playerCount === 1 ? 1 : 2] = true;
       } else if (k === 'i') handleSquareDelta(3, -1, 0);
       else if (k === 'k') handleSquareDelta(3, 1, 0);
       else if (k === 'j') handleSquareDelta(3, 0, -1);
       else if (k === 'l') handleSquareDelta(3, 0, 1);
       else if (k === 'u') padActionQueueRef.current[3] = true;
-      else if (e.code === 'Numpad8') handleSquareDelta(4, -1, 0);
-      else if (e.code === 'Numpad2') handleSquareDelta(4, 1, 0);
-      else if (e.code === 'Numpad4') handleSquareDelta(4, 0, -1);
-      else if (e.code === 'Numpad6') handleSquareDelta(4, 0, 1);
+      else if (k === 't') handleSquareDelta(4, -1, 0);
+      else if (k === 'g') handleSquareDelta(4, 1, 0);
+      else if (k === 'f') handleSquareDelta(4, 0, -1);
+      else if (k === 'h') handleSquareDelta(4, 0, 1);
       else if (e.code === 'Numpad0' || k === 'r') padActionQueueRef.current[4] = true;
     };
 
@@ -862,7 +1004,7 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
         const teamA = (players[0]?.score ?? 0) + (players[2]?.score ?? 0);
         const teamB = (players[1]?.score ?? 0) + (players[3]?.score ?? 0);
         const aWins = teamA >= teamB;
-        headline = aWins ? 'Team White (P1 + P3) Wins!' : 'Team Black (P2 + P4) Wins!';
+        headline = aWins ? 'Team Ivory (P1 + P3) Wins!' : 'Team Obsidian (P2 + P4) Wins!';
         winningHumanIds = aWins ? [1, 3] : [2, 4];
         subline = `Team Blitz Score: ${teamA} vs ${teamB}`;
       } else {
@@ -908,104 +1050,103 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
     };
 
     const renderScene = () => {
-      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, '#090710');
-      // Candlelit Royal Mahogany Chess Parlor Backdrop
-      const bg = ctx.createRadialGradient(
-        ARENA_W / 2,
-        ARENA_H / 2,
-        60,
-        ARENA_W / 2,
-        ARENA_H / 2,
-        Math.max(stage.visibleW, stage.visibleH) * 0.65
-      );
-      bg.addColorStop(0, '#271738');
-      bg.addColorStop(0.6, '#160E24');
-      bg.addColorStop(1, '#090710');
-      ctx.fillStyle = bg;
-      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
+      const { cssW, cssH, dpr } = syncCanvasBitmap(canvas);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      // Subtle side turn banner plates (Left & Right)
+      const isFinalTwelve = remaining <= 12 && countdownTimer <= 0;
+
+      // Full-bleed Royal Mahogany Chess Parlor Backdrop
+      const bg = ctx.createRadialGradient(
+        cssW * 0.5,
+        cssH * 0.5,
+        40,
+        cssW * 0.5,
+        cssH * 0.5,
+        Math.max(cssW, cssH) * 0.72
+      );
+      bg.addColorStop(0, isFinalTwelve ? '#3F142B' : '#2C1840');
+      bg.addColorStop(0.58, '#170D27');
+      bg.addColorStop(1, '#090514');
+      ctx.fillStyle = bg;
+      tracePolygonPath(ctx, 0, 0, cssW, cssH);
+      ctx.fill();
+
+      // Subtle diagonal velvet inlay pattern
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.045)';
+      ctx.lineWidth = 1.5;
+      for (let x = -cssH; x < cssW + cssH; x += 64) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x + cssH, cssH);
+        ctx.stroke();
+      }
+
+      const { scaleView, offsetX, offsetY } = computeSafeStage(cssW, cssH, uiPadCount);
+      ctx.save();
+      ctx.translate(offsetX, offsetY);
+      ctx.scale(scaleView, scaleView);
+      if (screenShake > 0.2) {
+        ctx.translate(
+          (Math.random() - 0.5) * screenShake,
+          (Math.random() - 0.5) * screenShake
+        );
+      }
+
       const activeIdx = getActivePlayerIdx();
       const activePlayer = players[activeIdx];
       const curSide = getCurrentSide();
 
-      // Draw Side Turn Status Panel Left
+      // Sleek Top Turn Plaque cleanly above board
       ctx.save();
-      ctx.fillStyle = 'rgba(20, 14, 34, 0.85)';
-      ctx.strokeStyle = activePlayer.color;
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.roundRect(22, BOARD_Y + 24, 212, 134, 16);
+      ctx.fillStyle = '#090514';
+      traceCurvedBox(ctx, ARENA_W / 2 - 245, 4, 490, 36, 18);
       ctx.fill();
+      ctx.strokeStyle = isFinalTwelve ? '#FDE047' : activePlayer.color;
+      ctx.lineWidth = 2.8;
       ctx.stroke();
-
-      ctx.fillStyle = '#CBD5E1';
-      ctx.font = '700 12px Outfit, sans-serif';
+      ctx.fillStyle = isFinalTwelve ? '#FDE047' : '#FFFBEB';
+      ctx.font = '900 15px "Outfit", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('ACTIVE TURN', 128, BOARD_Y + 52);
-
-      ctx.fillStyle = activePlayer.color;
-      ctx.font = '900 20px Outfit, sans-serif';
-      ctx.fillText(activePlayer.name, 128, BOARD_Y + 82);
-
-      ctx.fillStyle = curSide === 'w' ? '#FFFDF5' : '#334155';
-      ctx.strokeStyle = '#F59E0B';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.roundRect(54, BOARD_Y + 98, 148, 34, 10);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = curSide === 'w' ? '#1E293B' : '#FEF08A';
-      ctx.font = '900 13px Outfit, sans-serif';
-      ctx.fillText(curSide === 'w' ? 'PLAYING IVORY' : 'PLAYING OBSIDIAN', 128, BOARD_Y + 120);
+      ctx.textBaseline = 'middle';
+      ctx.fillText(
+        isFinalTwelve
+          ? `BLITZ SURGE 2X · ${activePlayer.name} (${curSide === 'w' ? 'IVORY' : 'OBSIDIAN'})`
+          : `${activePlayer.name} TURN · ${curSide === 'w' ? 'PLAYING IVORY' : 'PLAYING OBSIDIAN'}`,
+        ARENA_W / 2,
+        22
+      );
       ctx.restore();
 
-      // Right side scoring guide
-      ctx.save();
-      ctx.fillStyle = 'rgba(20, 14, 34, 0.85)';
-      ctx.strokeStyle = 'rgba(245, 158, 11, 0.45)';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.roundRect(ARENA_W - 234, BOARD_Y + 24, 212, 162, 16);
+      // Drop Shadow under Mahogany Board Cabinet
+      ctx.fillStyle = 'rgba(0,0,0,0.62)';
+      traceCurvedBox(ctx, BOARD_X - 24, BOARD_Y - 16, BOARD_PX + 54, BOARD_PX + 52, 22);
       ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#FDE047';
-      ctx.font = '900 13px Outfit, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('BLITZ POINTS', ARENA_W - 128, BOARD_Y + 50);
-      ctx.fillStyle = '#E2E8F0';
-      ctx.font = '700 12px Outfit, sans-serif';
-      const legend = [
-        'Pawn +10 · Knight/Bish +30',
-        'Rook +50 · Queen +90',
-        'Deliver Check: +15',
-        'Checkmate Bonus: +200',
-        'Tap piece & green ring!',
-      ];
-      legend.forEach((line, idx) => {
-        ctx.fillText(line, ARENA_W - 128, BOARD_Y + 78 + idx * 22);
-      });
-      ctx.restore();
 
-      // Carved Mahogany Board Frame with Brass Rim
-      ctx.save();
-      ctx.shadowColor = 'rgba(0,0,0,0.65)';
-      ctx.shadowBlur = 32;
-      ctx.fillStyle = '#3B1B0C';
-      ctx.strokeStyle = '#D97706';
-      ctx.lineWidth = 3.5;
-      ctx.beginPath();
-      ctx.roundRect(BOARD_X - 24, BOARD_Y - 24, BOARD_PX + 48, BOARD_PX + 48, 16);
+      // Carved Mahogany Board Frame with bold #090514 outline & brass inlay
+      const frameGrad = ctx.createLinearGradient(
+        BOARD_X - 28,
+        BOARD_Y - 22,
+        BOARD_X + BOARD_PX + 28,
+        BOARD_Y + BOARD_PX + 28
+      );
+      frameGrad.addColorStop(0, '#5B2912');
+      frameGrad.addColorStop(0.5, '#3E1A0B');
+      frameGrad.addColorStop(1, '#270F06');
+      ctx.fillStyle = frameGrad;
+      traceCurvedBox(ctx, BOARD_X - 28, BOARD_Y - 22, BOARD_PX + 56, BOARD_PX + 52, 20);
       ctx.fill();
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 4.5;
       ctx.stroke();
-      ctx.restore();
 
-      // Inner brass hairline
-      ctx.strokeStyle = 'rgba(253, 224, 71, 0.35)';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.roundRect(BOARD_X - 3, BOARD_Y - 3, BOARD_PX + 6, BOARD_PX + 6, 6);
+      ctx.strokeStyle = isFinalTwelve ? '#FACC15' : '#D97706';
+      ctx.lineWidth = 2.6;
+      traceCurvedBox(ctx, BOARD_X - 22, BOARD_Y - 16, BOARD_PX + 44, BOARD_PX + 40, 15);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(253, 224, 71, 0.42)';
+      ctx.lineWidth = 1.6;
+      traceCurvedBox(ctx, BOARD_X - 4, BOARD_Y - 4, BOARD_PX + 8, BOARD_PX + 8, 8);
       ctx.stroke();
 
       const whiteKing = findKing(board, 'w');
@@ -1019,15 +1160,13 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
           const sx = BOARD_X + c * CELL;
           const sy = BOARD_Y + r * CELL;
           const isLight = (r + c) % 2 === 0;
-          ctx.fillStyle = isLight ? '#F3E5CB' : '#6F4429';
-          ctx.beginPath();
-          ctx.roundRect(sx + 0.5, sy + 0.5, CELL - 1, CELL - 1, 3);
+          ctx.fillStyle = isLight ? '#F5E7CE' : '#714427';
+          traceCurvedBox(ctx, sx + 0.6, sy + 0.6, CELL - 1.2, CELL - 1.2, 4);
           ctx.fill();
 
           // Subtle bevel sheen
-          ctx.fillStyle = isLight ? 'rgba(255,255,255,0.22)' : 'rgba(0,0,0,0.16)';
-          ctx.beginPath();
-          ctx.roundRect(sx + 1, sy + 1, CELL - 2, 3, 1.5);
+          ctx.fillStyle = isLight ? 'rgba(255,255,255,0.28)' : 'rgba(0,0,0,0.18)';
+          traceCurvedBox(ctx, sx + 1.5, sy + 1.5, CELL - 3, 4, 2);
           ctx.fill();
 
           // Last move amber highlight
@@ -1035,9 +1174,8 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
             lastMove &&
             ((lastMove.fr === r && lastMove.fc === c) || (lastMove.tr === r && lastMove.tc === c))
           ) {
-            ctx.fillStyle = 'rgba(250, 204, 21, 0.28)';
-            ctx.beginPath();
-            ctx.roundRect(sx + 1, sy + 1, CELL - 2, CELL - 2, 4);
+            ctx.fillStyle = 'rgba(250, 204, 21, 0.34)';
+            traceCurvedBox(ctx, sx + 1.5, sy + 1.5, CELL - 3, CELL - 3, 5);
             ctx.fill();
           }
 
@@ -1049,40 +1187,38 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
             const checkGrad = ctx.createRadialGradient(
               sx + CELL / 2,
               sy + CELL / 2,
-              4,
+              5,
               sx + CELL / 2,
               sy + CELL / 2,
-              CELL * 0.65
+              CELL * 0.68
             );
-            checkGrad.addColorStop(0, 'rgba(244, 63, 94, 0.78)');
+            checkGrad.addColorStop(0, 'rgba(244, 63, 94, 0.85)');
             checkGrad.addColorStop(1, 'rgba(244, 63, 94, 0)');
             ctx.fillStyle = checkGrad;
-            ctx.beginPath();
-            ctx.roundRect(sx + 1, sy + 1, CELL - 2, CELL - 2, 4);
+            traceCurvedBox(ctx, sx + 1.5, sy + 1.5, CELL - 3, CELL - 3, 5);
             ctx.fill();
           }
 
           // Selected piece tile glow
           if (selectedSquare && selectedSquare.r === r && selectedSquare.c === c) {
-            ctx.fillStyle = 'rgba(56, 189, 248, 0.34)';
-            ctx.beginPath();
-            ctx.roundRect(sx + 2, sy + 2, CELL - 4, CELL - 4, 6);
+            ctx.fillStyle = 'rgba(56, 189, 248, 0.36)';
+            traceCurvedBox(ctx, sx + 2.5, sy + 2.5, CELL - 5, CELL - 5, 7);
             ctx.fill();
             ctx.strokeStyle = '#38BDF8';
-            ctx.lineWidth = 3;
+            ctx.lineWidth = 3.2;
             ctx.stroke();
           }
         }
       }
 
-      // Rank & File Engraved Coordinates
+      // Engraved Brass Coordinates
       ctx.fillStyle = '#FDE68A';
-      ctx.font = '800 11px Outfit, sans-serif';
+      ctx.font = '800 12px "Outfit", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       const files = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
       for (let i = 0; i < 8; i++) {
-        ctx.fillText(files[i], BOARD_X + i * CELL + CELL / 2, BOARD_Y + BOARD_PX + 13);
+        ctx.fillText(files[i], BOARD_X + i * CELL + CELL / 2, BOARD_Y + BOARD_PX + 15);
         ctx.fillText(String(8 - i), BOARD_X - 13, BOARD_Y + i * CELL + CELL / 2);
       }
 
@@ -1091,34 +1227,39 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
         const mx = BOARD_X + m.tc * CELL + CELL / 2;
         const my = BOARD_Y + m.tr * CELL + CELL / 2;
         if (m.capture) {
-          ctx.strokeStyle = '#EF4444';
-          ctx.lineWidth = 4;
+          ctx.strokeStyle = '#090514';
+          ctx.lineWidth = 7.5;
           ctx.beginPath();
           ctx.arc(mx, my, CELL * 0.42, 0, Math.PI * 2);
           ctx.stroke();
+          ctx.strokeStyle = '#FB7185';
+          ctx.lineWidth = 4;
+          ctx.stroke();
         } else {
-          ctx.fillStyle = 'rgba(34, 197, 94, 0.85)';
-          ctx.strokeStyle = '#DCFCE7';
-          ctx.lineWidth = 2;
+          ctx.fillStyle = '#22C55E';
+          ctx.strokeStyle = '#090514';
+          ctx.lineWidth = 2.8;
           ctx.beginPath();
-          ctx.arc(mx, my, 10, 0, Math.PI * 2);
+          ctx.arc(mx, my, 11.5, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
         }
       }
 
-      // Active player cursor frame (for Corner Pad / Keyboard control)
+      // Active player cursor frame
       if (!activePlayer.isAi) {
         const curX = BOARD_X + activePlayer.cursorC * CELL;
         const curY = BOARD_Y + activePlayer.cursorR * CELL;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 6.5;
+        traceCurvedBox(ctx, curX + 3.5, curY + 3.5, CELL - 7, CELL - 7, 9);
+        ctx.stroke();
         ctx.strokeStyle = activePlayer.color;
         ctx.lineWidth = 3.5;
-        ctx.beginPath();
-        ctx.roundRect(curX + 3, curY + 3, CELL - 6, CELL - 6, 8);
         ctx.stroke();
       }
 
-      // Draw all Staunton Pieces
+      // Large Bold Staunton Pieces
       for (let r = 0; r < 8; r++) {
         for (let c = 0; c < 8; c++) {
           const piece = board[r][c];
@@ -1126,11 +1267,22 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
           const px = BOARD_X + c * CELL + CELL / 2;
           const py = BOARD_Y + r * CELL + CELL / 2;
           const sel = Boolean(selectedSquare && selectedSquare.r === r && selectedSquare.c === c);
-          drawStauntonPiece(ctx, piece, px, py, CELL * 0.44, sel);
+          drawStauntonPiece(ctx, piece, px, py, CELL * 0.45, sel);
         }
       }
 
-      // Particles & Floating Texts
+      // Shockwaves, Particles & Callouts
+      for (const sw of shockwaves) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, sw.life / sw.maxLife) * 0.85;
+        ctx.strokeStyle = sw.color;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
       for (const b of bursts) {
         ctx.save();
         ctx.globalAlpha = Math.max(0, Math.min(1, b.life * 1.4));
@@ -1138,22 +1290,26 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
         ctx.beginPath();
         ctx.arc(b.x, b.y, b.size, 0, Math.PI * 2);
         ctx.fill();
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
         ctx.restore();
       }
 
       for (const fl of floats) {
         ctx.save();
         ctx.globalAlpha = Math.max(0, Math.min(1, fl.life * 1.3));
-        ctx.font = '900 20px Outfit, sans-serif';
+        ctx.font = '900 22px "Outfit", sans-serif';
         ctx.textAlign = 'center';
         ctx.strokeStyle = '#090514';
-        ctx.lineWidth = 4;
+        ctx.lineWidth = 5;
         ctx.strokeText(fl.text, fl.x, fl.y);
         ctx.fillStyle = fl.color;
         ctx.fillText(fl.text, fl.x, fl.y);
         ctx.restore();
       }
-      endFullStage(ctx);
+
+      ctx.restore();
     };
 
     let lastTime = performance.now();
@@ -1185,12 +1341,17 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
             }
           } else {
             remaining = Math.max(0, remaining - dt);
+            if (remaining <= 12 && !frenzyStarted) {
+              frenzyStarted = true;
+              setIsFeverHud(true);
+              soundEngine.playFrenzyAlert();
+              screenShake = Math.max(screenShake, 7);
+            }
             if (remaining <= 0) {
               finalizeMatch();
             }
           }
 
-          // Process canvas direct tap/click
           if (canvasClickRef.current && !finishPending) {
             const clickSq = canvasClickRef.current;
             canvasClickRef.current = null;
@@ -1202,7 +1363,6 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
             }
           }
 
-          // Process corner pad cursor steps & actions
           const actorIdx = getActivePlayerIdx();
           const actor = players[actorIdx];
           if (!actor.isAi && !finishPending) {
@@ -1233,7 +1393,14 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
           }
         }
 
-        // Update FX
+        for (let i = shockwaves.length - 1; i >= 0; i--) {
+          const sw = shockwaves[i];
+          sw.life -= dt;
+          const t = 1 - Math.max(0, sw.life / sw.maxLife);
+          sw.radius = 10 + (sw.maxRadius - 10) * t;
+          if (sw.life <= 0) shockwaves.splice(i, 1);
+        }
+
         for (let i = bursts.length - 1; i >= 0; i--) {
           const b = bursts[i];
           b.x += b.vx * dt;
@@ -1250,6 +1417,8 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
           fl.life -= dt;
           if (fl.life <= 0) floats.splice(i, 1);
         }
+
+        screenShake = Math.max(0, screenShake - dt * 26);
 
         hudSync += dt;
         if (hudSync >= 0.1) {
@@ -1270,12 +1439,17 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
       if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
       window.removeEventListener('keydown', keyDown);
     };
-  }, [matchSeed, onMatchComplete, playerCount, selectedMode]);
+  }, [matchSeed, onMatchComplete, playerCount, selectedMode, togglePause]);
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    soundEngine.unlockNow();
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const { x: ax, y: ay } = clientToArena(canvas, e.clientX, e.clientY, ARENA_W, ARENA_H);
+    const rect = canvas.getBoundingClientRect();
+    const uiPadCount = selectedMode === '2v2' ? 4 : playerCount === 1 ? 1 : 2;
+    const { scaleView, offsetX, offsetY } = computeSafeStage(rect.width, rect.height, uiPadCount);
+    const ax = (e.clientX - rect.left - offsetX) / scaleView;
+    const ay = (e.clientY - rect.top - offsetY) / scaleView;
 
     const c = Math.floor((ax - BOARD_X) / CELL);
     const r = Math.floor((ay - BOARD_Y) / CELL);
@@ -1285,6 +1459,7 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
   };
 
   const startRoundPad = (slotId: 1 | 2 | 3 | 4, e: React.PointerEvent<HTMLButtonElement>) => {
+    soundEngine.unlockNow();
     e.currentTarget.setPointerCapture(e.pointerId);
     padOriginRef.current[slotId] = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
     setPressedPads((prev) => ({ ...prev, [slotId]: true }));
@@ -1295,7 +1470,7 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
     if (!origin || origin.pointerId !== e.pointerId) return;
     const dx = e.clientX - origin.x;
     const dy = e.clientY - origin.y;
-    const threshold = 24;
+    const threshold = 22;
     if (Math.abs(dx) >= threshold || Math.abs(dy) >= threshold) {
       const dr = Math.abs(dy) > Math.abs(dx) ? (dy > 0 ? 1 : -1) : 0;
       const dc = Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 1 : -1) : 0;
@@ -1346,7 +1521,7 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
           touchAction: 'none',
         }}
         className={`${posClass} corner-pad-round p${slotId} z-20 flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95 ${
-          isTurn ? 'scale-105' : 'opacity-80'
+          isTurn ? 'scale-105' : 'opacity-75'
         }`}
       >
         <div className="flex items-center gap-1 text-sm sm:text-base">
@@ -1365,7 +1540,7 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
     <div className="relative z-10 flex h-[100dvh] w-full flex-col overflow-hidden bg-transparent">
       <GameTopBar
         title="Chess"
-        subtitle="Tap board square directly OR drag corner pad + tap to pick & move your sculpted piece!"
+        subtitle="Tap board square directly OR swipe & tap corner pad to command your Staunton army!"
         soundEnabled={soundEnabled}
         isPaused={isPaused}
         onToggleSound={onToggleSound}
@@ -1376,13 +1551,17 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
           <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
             <span
               className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-xs font-extrabold tabular-nums shadow-xs ${
-                timeLeft <= 12
+                isFeverHud
                   ? 'border-amber-400 bg-rose-950 text-amber-300 animate-pulse'
                   : 'border-slate-400/50 bg-[#141824] text-slate-100'
               }`}
             >
-              <Timer className="h-3 w-3 text-amber-300" />
-              {timeLeft}s
+              {isFeverHud ? (
+                <Zap className="h-3 w-3 text-amber-300" />
+              ) : (
+                <Timer className="h-3 w-3 text-amber-300" />
+              )}
+              {isFeverHud ? `SURGE 2X · ${timeLeft}s` : `${timeLeft}s`}
             </span>
             <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/40 bg-[#141824] px-2.5 py-0.5 font-display text-[11px] font-extrabold text-amber-200">
               <ShieldAlert className="h-3 w-3 text-amber-300" />
@@ -1405,6 +1584,7 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
                   {p.isAi ? 'AI' : `P${p.id}`}
                 </span>
                 <span>{p.score}</span>
+                {p.streak >= 2 && <Flame className="h-3 w-3 text-amber-300" />}
               </div>
             ))}
           </div>
@@ -1426,19 +1606,19 @@ export const ChessGame: React.FC<ActiveGameProps> = ({
           </div>
         )}
 
-        {playerCount === 1 ? (
-          renderRoundCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
-        ) : playerCount === 2 ? (
-          <>
-            {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
-            {renderRoundCorner(2, 'absolute top-2.5 right-2.5')}
-          </>
-        ) : (
+        {selectedMode === '2v2' ? (
           <>
             {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
             {renderRoundCorner(2, 'absolute bottom-2.5 right-2.5')}
             {renderRoundCorner(3, 'absolute top-2.5 left-2.5')}
             {renderRoundCorner(4, 'absolute top-2.5 right-2.5')}
+          </>
+        ) : playerCount === 1 ? (
+          renderRoundCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : (
+          <>
+            {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
+            {renderRoundCorner(2, 'absolute top-2.5 right-2.5')}
           </>
         )}
       </div>

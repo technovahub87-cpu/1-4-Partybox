@@ -1,130 +1,191 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Flag, Flame, Hand } from 'lucide-react';
+import { Flag, Flame, Hand, Wind, Zap } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
+import { syncCanvasBitmap } from '../../utils/canvasStage';
 import { soundEngine } from '../../utils/sound';
-import { beginFullStage, clientToArena, endFullStage } from '../../utils/canvasStage';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
 import { GameTopBar } from './GameTopBar';
 import { useGameModeContext } from './modeContext';
 import { ActiveGameProps, MatchResult } from './types';
 
+type SurfaceKind = 'tee' | 'fairway' | 'rough' | 'sand' | 'water' | 'green';
+
+interface FairwayBand {
+  x1: number;
+  x2: number;
+  kind: SurfaceKind;
+}
+
+interface SideHoleDef {
+  title: string;
+  par: number;
+  teeX: number;
+  cupX: number;
+  wind: number;
+  waterY: number;
+  bands: FairwayBand[];
+  heightFn: (x: number) => number;
+}
+
 interface GolferState {
   id: 1 | 2 | 3 | 4;
   name: string;
   isAi: boolean;
   color: string;
-  glow: string;
-  metallicGradient: string;
-  metallicRim: string;
   x: number;
   y: number;
   vx: number;
   vy: number;
   lastSafeX: number;
   lastSafeY: number;
-  strokesHole: number;
-  totalStrokes: number;
-  holed: boolean;
+  shotsUsedHole: number;
+  totalShots: number;
+  holesSunk: number;
+  score: number;
+  streak: number;
+  bestStreak: number;
+  turnDone: boolean;
+  sunkHole: boolean;
+  trail: Array<{ x: number; y: number }>;
 }
 
-interface SandHazard {
-  x: number;
-  y: number;
-  rx: number;
-  ry: number;
-  rot: number;
-}
+const ARENA_W = 1020;
+const ARENA_H = 580;
+const MAX_SHOTS_PER_HOLE = 3;
+const BALL_R = 16;
+const CUP_HALF_W = 24;
+const GRAVITY = 680;
 
-interface WaterHazard {
-  x: number;
-  y: number;
-  rx: number;
-  ry: number;
-}
-
-interface StoneWall {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
-interface HoleDef {
-  title: string;
-  par: number;
-  teeX: number;
-  teeY: number;
-  cupX: number;
-  cupY: number;
-  greenR: number;
-  windX: number;
-  sand: SandHazard[];
-  water: WaterHazard[];
-  walls: StoneWall[];
-}
-
-const ARENA_W = 1040;
-const ARENA_H = 600;
-const CUP_RADIUS = 21;
-const BALL_RADIUS = 13;
-
-const HOLES: HoleDef[] = [
+const HOLES: SideHoleDef[] = [
   {
-    title: 'Hole 1 · Emerald Fairway',
-    par: 3,
-    teeX: 150,
-    teeY: 460,
-    cupX: 870,
-    cupY: 165,
-    greenR: 92,
-    windX: 0,
-    sand: [
-      { x: 470, y: 270, rx: 72, ry: 44, rot: -0.3 },
-      { x: 800, y: 295, rx: 64, ry: 38, rot: 0.25 },
+    title: 'Hole 1 · Sunrise Valley Fairway',
+    par: 2,
+    teeX: 90,
+    cupX: 920,
+    wind: 18,
+    waterY: 560,
+    bands: [
+      { x1: 0, x2: 145, kind: 'tee' },
+      { x1: 145, x2: 390, kind: 'fairway' },
+      { x1: 390, x2: 505, kind: 'sand' },
+      { x1: 505, x2: 785, kind: 'fairway' },
+      { x1: 785, x2: 1020, kind: 'green' },
     ],
-    water: [{ x: 640, y: 455, rx: 95, ry: 60 }],
-    walls: [{ x: 520, y: 120, w: 32, h: 110 }],
+    heightFn: (x) => {
+      const base = 434;
+      const teeShelf = x < 165 ? -26 * Math.cos(((x - 45) / 120) * Math.PI * 0.5) : 0;
+      const hill = Math.sin((x - 190) * 0.0078) * 38;
+      const bunkerDip = Math.exp(-Math.pow((x - 448) / 58, 2)) * 38;
+      const greenPlateau = x > 760 ? -28 * Math.min(1, (x - 760) / 100) : 0;
+      return base + teeShelf - hill + bunkerDip + greenPlateau;
+    },
   },
   {
     title: 'Hole 2 · Lagoon Crossing',
-    par: 3,
-    teeX: 135,
-    teeY: 300,
-    cupX: 890,
-    cupY: 300,
-    greenR: 86,
-    windX: 12,
-    sand: [{ x: 750, y: 160, rx: 66, ry: 38, rot: 0.2 }],
-    water: [
-      { x: 485, y: 155, rx: 92, ry: 72 },
-      { x: 485, y: 445, rx: 92, ry: 72 },
+    par: 2,
+    teeX: 88,
+    cupX: 924,
+    wind: -22,
+    waterY: 468,
+    bands: [
+      { x1: 0, x2: 145, kind: 'tee' },
+      { x1: 145, x2: 365, kind: 'fairway' },
+      { x1: 365, x2: 575, kind: 'water' },
+      { x1: 575, x2: 725, kind: 'fairway' },
+      { x1: 725, x2: 800, kind: 'sand' },
+      { x1: 800, x2: 1020, kind: 'green' },
     ],
-    walls: [
-      { x: 340, y: 215, w: 26, h: 60 },
-      { x: 340, y: 325, w: 26, h: 60 },
-    ],
+    heightFn: (x) => {
+      const teeHeight = x < 280 ? 388 + Math.sin(x * 0.013) * 16 : 396;
+      const waterRavine = Math.exp(-Math.pow((x - 470) / 88, 2)) * 112;
+      const sandPocket = Math.exp(-Math.pow((x - 762) / 42, 2)) * 25;
+      const greenStep = x > 800 ? -20 * Math.min(1, (x - 800) / 88) : 0;
+      return teeHeight + waterRavine + sandPocket + greenStep;
+    },
   },
   {
-    title: 'Hole 3 · Royal Island Green',
-    par: 4,
-    teeX: 145,
-    teeY: 160,
-    cupX: 865,
-    cupY: 430,
-    greenR: 84,
-    windX: -14,
-    sand: [
-      { x: 410, y: 310, rx: 75, ry: 46, rot: 0.45 },
-      { x: 720, y: 465, rx: 58, ry: 38, rot: -0.2 },
+    title: 'Hole 3 · Crown Ridge Finale (2X)',
+    par: 3,
+    teeX: 86,
+    cupX: 926,
+    wind: -34,
+    waterY: 482,
+    bands: [
+      { x1: 0, x2: 140, kind: 'tee' },
+      { x1: 140, x2: 285, kind: 'fairway' },
+      { x1: 285, x2: 390, kind: 'sand' },
+      { x1: 390, x2: 565, kind: 'fairway' },
+      { x1: 565, x2: 715, kind: 'water' },
+      { x1: 715, x2: 830, kind: 'fairway' },
+      { x1: 830, x2: 1020, kind: 'green' },
     ],
-    water: [{ x: 650, y: 175, rx: 115, ry: 68 }],
-    walls: [
-      { x: 520, y: 255, w: 120, h: 26 },
-      { x: 280, y: 390, w: 26, h: 115 },
-    ],
+    heightFn: (x) => {
+      const climb = 432 - (x / ARENA_W) * 52;
+      const ridge = Math.exp(-Math.pow((x - 480) / 90, 2)) * -48;
+      const bunker = Math.exp(-Math.pow((x - 338) / 48, 2)) * 28;
+      const canyon = Math.exp(-Math.pow((x - 640) / 68, 2)) * 116;
+      return climb + ridge + bunker + canyon;
+    },
   },
 ];
+
+function getSurfaceAt(hole: SideHoleDef, x: number): SurfaceKind {
+  for (const b of hole.bands) {
+    if (x >= b.x1 && x <= b.x2) return b.kind;
+  }
+  return 'rough';
+}
+
+function getTerrainSlope(hole: SideHoleDef, x: number): number {
+  const dx = 3;
+  return (hole.heightFn(x + dx) - hole.heightFn(x - dx)) / (dx * 2);
+}
+
+function computeSafeStage(cssW: number, cssH: number, playerCount: number) {
+  let padSide = 6;
+  let padTop = 6;
+  let padBot = cssW >= 640 ? 108 : 98;
+  if (playerCount >= 2) {
+    const wingW = Math.max(1, cssW - 216);
+    const wingH = Math.max(1, cssH - 12);
+    const sWing = Math.min(wingW / ARENA_W, wingH / ARENA_H);
+    const bandTop = cssW >= 640 ? 106 : 96;
+    const bandW = Math.max(1, cssW - 14);
+    const bandH = Math.max(1, cssH - bandTop * 2);
+    const sBand = Math.min(bandW / ARENA_W, bandH / ARENA_H);
+    if (wingW >= 340 && sWing >= sBand) {
+      padSide = cssW >= 640 ? 106 : 98;
+      padTop = 6;
+      padBot = 6;
+    } else {
+      padSide = 6;
+      padTop = bandTop;
+      padBot = bandTop;
+    }
+  }
+  const availW = Math.max(1, cssW - padSide * 2);
+  const availH = Math.max(1, cssH - padTop - padBot);
+  const scaleView = Math.min(availW / ARENA_W, availH / ARENA_H);
+  const offsetX = padSide + (availW - ARENA_W * scaleView) * 0.5;
+  const offsetY = padTop + (availH - ARENA_H * scaleView) * 0.5;
+  return { scaleView, offsetX, offsetY };
+}
+
+function tracePolygonPath(
+  ctx: CanvasRenderingContext2D,
+  left: number,
+  top: number,
+  right: number,
+  bottom: number
+) {
+  ctx.beginPath();
+  ctx.moveTo(left, top);
+  ctx.lineTo(right, top);
+  ctx.lineTo(right, bottom);
+  ctx.lineTo(left, bottom);
+  ctx.closePath();
+}
 
 export const GolfGame: React.FC<ActiveGameProps> = ({
   playerCount,
@@ -141,7 +202,8 @@ export const GolfGame: React.FC<ActiveGameProps> = ({
   const [holeIndex, setHoleIndex] = useState(0);
   const [hudGolfers, setHudGolfers] = useState<GolferState[]>([]);
   const [activeGolferId, setActiveGolferId] = useState<1 | 2 | 3 | 4>(1);
-  const [statusPrompt, setStatusPrompt] = useState('Aim & hold to putt toward the flag!');
+  const [activeShotNum, setActiveShotNum] = useState(1);
+  const [statusPrompt, setStatusPrompt] = useState('3 shots per hole! Aim loft & tap or hold-release to drive!');
   const [result, setResult] = useState<MatchResult | null>(null);
   const [isPaused, setIsPaused] = useState(false);
   const [pressedPads, setPressedPads] = useState<Record<number, boolean>>({});
@@ -153,7 +215,9 @@ export const GolfGame: React.FC<ActiveGameProps> = ({
   const keysHeldRef = useRef<Set<string>>(new Set());
   const padHoldRef = useRef<Record<number, boolean>>({});
   const padSteerRef = useRef<Record<number, number>>({});
-  const padOriginXRef = useRef<Record<number, { x: number; pointerId: number } | null>>({});
+  const padOriginRef = useRef<Record<number, { x: number; y: number; pointerId: number; maxDrag: number } | null>>({});
+  const padDownTimeRef = useRef<Record<number, number>>({});
+  const padTapShotRef = useRef<Record<number, boolean>>({});
   const canvasDragRef = useRef<{ active: boolean; x: number; y: number }>({
     active: false,
     x: 0,
@@ -193,6 +257,7 @@ export const GolfGame: React.FC<ActiveGameProps> = ({
     if (!ctx) return;
 
     const total = playerCount === 1 ? 2 : playerCount;
+    const teeY0 = HOLES[0].heightFn(HOLES[0].teeX) - BALL_R;
     const golfers: GolferState[] = PLAYER_SLOTS.slice(0, total).map((slot) => {
       const isAi = playerCount === 1 && slot.id > 1;
       return {
@@ -200,31 +265,52 @@ export const GolfGame: React.FC<ActiveGameProps> = ({
         name: isAi ? `AI ${slot.colorName}` : `${slot.label} ${slot.colorName}`,
         isAi,
         color: slot.hex,
-        glow: slot.glowRgba,
-        metallicGradient: slot.metallicGradient,
-        metallicRim: slot.metallicRim,
         x: HOLES[0].teeX,
-        y: HOLES[0].teeY,
+        y: teeY0,
         vx: 0,
         vy: 0,
         lastSafeX: HOLES[0].teeX,
-        lastSafeY: HOLES[0].teeY,
-        strokesHole: 0,
-        totalStrokes: 0,
-        holed: false,
+        lastSafeY: teeY0,
+        shotsUsedHole: 0,
+        totalShots: 0,
+        holesSunk: 0,
+        score: 0,
+        streak: 0,
+        bestStreak: 1,
+        turnDone: false,
+        sunkHole: false,
+        trail: [],
       };
     });
 
+    const clouds = Array.from({ length: 7 }, (_, i) => ({
+      x: 75 + i * 168,
+      y: 62 + (i % 3) * 32,
+      scale: 0.85 + (i % 3) * 0.25,
+      spd: 7 + (i % 2) * 5,
+    }));
+
+    const breezeLeaves = Array.from({ length: 14 }, (_, i) => ({
+      x: (i * 88) % ARENA_W,
+      y: 88 + ((i * 57) % 250),
+      phase: i * 0.9,
+    }));
+
     let curHoleIdx = 0;
     let curTurnIdx = 0;
-    let phase: 'AIMING' | 'ROLLING' | 'CELEBRATE' = 'AIMING';
-    let aimAngle = Math.atan2(HOLES[0].cupY - HOLES[0].teeY, HOLES[0].cupX - HOLES[0].teeX);
-    let power = 0;
+    let phase: 'AIMING' | 'FLIGHT' | 'CELEBRATE' = 'AIMING';
+    let aimAngle = -0.68;
+    let aimVel = 0;
+    let power = 0.2;
     let isCharging = false;
+    let powerDir = 1;
+    let swingAnim = 0;
+    let screenShake = 0;
     let phaseTimer = 0;
     let bannerText = '';
-    let bannerColor = '#FACC15';
-    let countdownTimer = 2.1;
+    let bannerTimer = 0;
+    let bannerColor = '#FDE047';
+    let countdownTimer = 2.0;
     let lastCountdown = 3;
     let elapsed = 0;
     let finished = false;
@@ -239,320 +325,689 @@ export const GolfGame: React.FC<ActiveGameProps> = ({
       vy: number;
       color: string;
       life: number;
+      maxLife: number;
       size: number;
     }> = [];
-    const trail: Array<{ x: number; y: number; color: string }> = [];
+    const shockwaves: Array<{ x: number; y: number; r: number; maxR: number; color: string; life: number }> = [];
+    const callouts: Array<{ x: number; y: number; text: string; color: string; life: number }> = [];
 
     const syncHud = () => {
-      setHudGolfers(golfers.map((g) => ({ ...g })));
+      setHudGolfers(golfers.map((g) => ({ ...g, trail: [] })));
       const active = golfers[curTurnIdx];
       if (active) {
         setActiveGolferId(active.id);
+        setActiveShotNum(Math.min(MAX_SHOTS_PER_HOLE, active.shotsUsedHole + 1));
         setStatusPrompt(
           active.isAi
-            ? 'AI sizing up the putt...'
-            : `${active.name}: Drag pad/canvas or hold to putt!`
+            ? `AI Shot ${Math.min(MAX_SHOTS_PER_HOLE, active.shotsUsedHole + 1)}/${MAX_SHOTS_PER_HOLE} · Reading wind & terrain...`
+            : `${active.name} · Shot ${Math.min(MAX_SHOTS_PER_HOLE, active.shotsUsedHole + 1)}/${MAX_SHOTS_PER_HOLE}: Drag ball or tap/hold pad to drive!`
         );
       }
+    };
+
+    const spawnBurst = (x: number, y: number, color: string, count = 20) => {
+      for (let i = 0; i < count; i++) {
+        if (particles.length >= 110) particles.shift();
+        const a = Math.random() * Math.PI * 2;
+        const s = 65 + Math.random() * 235;
+        const life = 0.42 + Math.random() * 0.35;
+        particles.push({
+          x,
+          y,
+          vx: Math.cos(a) * s,
+          vy: Math.sin(a) * s - 45,
+          color: i % 4 === 0 ? '#FFFFFF' : color,
+          life,
+          maxLife: life,
+          size: 3.5 + Math.random() * 4.5,
+        });
+      }
+    };
+
+    const spawnRing = (x: number, y: number, color: string, maxR = 92) => {
+      if (shockwaves.length >= 18) shockwaves.shift();
+      shockwaves.push({ x, y, r: 10, maxR, color, life: 0.36 });
+    };
+
+    const resetPlayerToTee = (g: GolferState, h: SideHoleDef) => {
+      const groundY = h.heightFn(h.teeX) - BALL_R;
+      g.x = h.teeX;
+      g.y = groundY;
+      g.vx = 0;
+      g.vy = 0;
+      g.lastSafeX = h.teeX;
+      g.lastSafeY = groundY;
+      g.shotsUsedHole = 0;
+      g.turnDone = false;
+      g.sunkHole = false;
+      g.trail = [];
     };
 
     const loadHole = (idx: number) => {
       curHoleIdx = idx;
       setHoleIndex(idx);
       const h = HOLES[idx];
-      for (let i = 0; i < golfers.length; i++) {
-        golfers[i].x = h.teeX;
-        golfers[i].y = h.teeY + (i - (golfers.length - 1) / 2) * 14;
-        golfers[i].vx = 0;
-        golfers[i].vy = 0;
-        golfers[i].lastSafeX = golfers[i].x;
-        golfers[i].lastSafeY = golfers[i].y;
-        golfers[i].strokesHole = 0;
-        golfers[i].holed = false;
+      for (const g of golfers) {
+        resetPlayerToTee(g, h);
       }
       curTurnIdx = 0;
       phase = 'AIMING';
-      power = 0;
+      power = 0.2;
+      powerDir = 1;
       isCharging = false;
+      swingAnim = 0;
+      aimAngle = -0.68;
+      aimVel = 0;
       bannerText = h.title;
+      bannerTimer = 2.0;
       bannerColor = '#FDE047';
-      aimAngle = Math.atan2(h.cupY - golfers[0].y, h.cupX - golfers[0].x);
-      trail.length = 0;
+      if (idx === HOLES.length - 1) {
+        soundEngine.playFrenzyAlert();
+      }
       syncHud();
     };
 
     loadHole(0);
     soundEngine.playCountdownTick(false);
 
-    const spawnBurst = (x: number, y: number, color: string, count = 20) => {
-      if (particles.length > 80) particles.splice(0, particles.length - 80);
-      for (let i = 0; i < count; i++) {
-        const a = Math.random() * Math.PI * 2;
-        const s = 60 + Math.random() * 220;
-        particles.push({
-          x,
-          y,
-          vx: Math.cos(a) * s,
-          vy: Math.sin(a) * s,
-          color,
-          life: 0.45 + Math.random() * 0.35,
-          size: 3 + Math.random() * 4,
-        });
-      }
-    };
-
     const readControls = (id: 1 | 2 | 3 | 4) => {
       const k = keysHeldRef.current;
       let steer = padSteerRef.current[id] ?? 0;
       let hold = Boolean(padHoldRef.current[id]);
       if (id === 1) {
-        if (k.has('a')) steer = -1;
-        if (k.has('d')) steer = 1;
-        if (k.has(' ')) hold = true;
+        if (k.has('a') || k.has('w') || (playerCount === 1 && (k.has('arrowleft') || k.has('arrowup')))) steer = -1;
+        if (k.has('d') || k.has('s') || (playerCount === 1 && (k.has('arrowright') || k.has('arrowdown')))) steer = 1;
+        if (k.has(' ') || (playerCount === 1 && k.has('enter'))) hold = true;
       } else if (id === 2) {
-        if (k.has('arrowleft')) steer = -1;
-        if (k.has('arrowright')) steer = 1;
+        if (k.has('arrowleft') || k.has('arrowup')) steer = -1;
+        if (k.has('arrowright') || k.has('arrowdown')) steer = 1;
         if (k.has('enter')) hold = true;
       } else if (id === 3) {
-        if (k.has('j')) steer = -1;
-        if (k.has('l')) steer = 1;
+        if (k.has('j') || k.has('i')) steer = -1;
+        if (k.has('l') || k.has('k')) steer = 1;
         if (k.has('u')) hold = true;
       } else if (id === 4) {
-        if (k.has('f')) steer = -1;
-        if (k.has('h')) steer = 1;
+        if (k.has('f') || k.has('t')) steer = -1;
+        if (k.has('h') || k.has('g')) steer = 1;
         if (k.has('r')) hold = true;
       }
       return { steer, hold };
     };
 
     const shootBall = (g: GolferState, shotPower: number, shotAngle: number) => {
-      const speed = 190 + shotPower * 760;
+      const h = HOLES[curHoleIdx];
+      const clampedAngle = Math.max(-1.42, Math.min(-0.14, shotAngle));
+      const speed = 285 + shotPower * 610;
       g.lastSafeX = g.x;
       g.lastSafeY = g.y;
-      g.vx = Math.cos(shotAngle) * speed;
-      g.vy = Math.sin(shotAngle) * speed;
-      g.strokesHole += 1;
-      g.totalStrokes += 1;
-      phase = 'ROLLING';
+      g.vx = Math.cos(clampedAngle) * speed;
+      g.vy = Math.sin(clampedAngle) * speed;
+      if (g.x > h.cupX + 8) {
+        g.vx = -Math.abs(g.vx);
+      }
+      g.shotsUsedHole += 1;
+      g.totalShots += 1;
+      g.trail = [];
+      phase = 'FLIGHT';
       phaseTimer = 0;
       isCharging = false;
-      power = 0;
+      swingAnim = 0.42;
+      power = 0.2;
+      powerDir = 1;
       bannerText = '';
       soundEngine.playGolfSwing();
+      spawnBurst(g.x, g.y, '#ECFDF5', 14);
       syncHud();
     };
 
-    const advanceTurn = () => {
-      const h = HOLES[curHoleIdx];
-      if (golfers.every((g) => g.holed)) {
-        if (curHoleIdx + 1 < HOLES.length) {
-          loadHole(curHoleIdx + 1);
+    const finalizeMatch = () => {
+      finished = true;
+      const topScore = Math.max(...golfers.map((g) => g.score));
+      const winners = golfers.filter((g) => g.score === topScore);
+      let headline =
+        winners.length === 1
+          ? `${winners[0].name} Wins the Fairway Trophy (${topScore} PTS)!`
+          : `Fairway Championship Tie at ${topScore} PTS!`;
+      let winningHumanIds = winners.filter((w) => !w.isAi).map((w) => w.id);
+      let isTeamWinner = (g: GolferState) => g.score === topScore;
+
+      if (selectedMode === '2v2') {
+        const teamA = golfers
+          .filter((g) => g.id === 1 || g.id === 3)
+          .reduce((s, g) => s + g.score, 0);
+        const teamB = golfers
+          .filter((g) => g.id === 2 || g.id === 4)
+          .reduce((s, g) => s + g.score, 0);
+        if (teamA > teamB) {
+          headline = `Team A (P1+P3) Wins ${teamA} to ${teamB} PTS!`;
+          winningHumanIds = [1, 3];
+          isTeamWinner = (g) => g.id === 1 || g.id === 3;
+        } else if (teamB > teamA) {
+          headline = `Team B (P2+P4) Wins ${teamB} to ${teamA} PTS!`;
+          winningHumanIds = [2, 4];
+          isTeamWinner = (g) => g.id === 2 || g.id === 4;
         } else {
-          finished = true;
-          const minStrokes = Math.min(...golfers.map((g) => g.totalStrokes));
-          const winners = golfers.filter((g) => g.totalStrokes === minStrokes);
-          let headline =
-            winners.length === 1
-              ? `${winners[0].name} Wins Golf (${minStrokes} Strokes)!`
-              : `Golf Tie at ${minStrokes} Strokes!`;
-          let winningHumanIds = winners.filter((w) => !w.isAi).map((w) => w.id);
-          let isTeamWinner = (g: GolferState) => g.totalStrokes === minStrokes;
-
-          if (selectedMode === '2v2') {
-            const teamA = golfers
-              .filter((g) => g.id === 1 || g.id === 3)
-              .reduce((s, g) => s + g.totalStrokes, 0);
-            const teamB = golfers
-              .filter((g) => g.id === 2 || g.id === 4)
-              .reduce((s, g) => s + g.totalStrokes, 0);
-            if (teamA < teamB) {
-              headline = `Team A (P1+P3) Wins ${teamA} to ${teamB} Strokes!`;
-              winningHumanIds = [1, 3];
-              isTeamWinner = (g) => g.id === 1 || g.id === 3;
-            } else if (teamB < teamA) {
-              headline = `Team B (P2+P4) Wins ${teamB} to ${teamA} Strokes!`;
-              winningHumanIds = [2, 4];
-              isTeamWinner = (g) => g.id === 2 || g.id === 4;
-            } else {
-              headline = `2v2 Golf Draw (${teamA} Strokes)!`;
-              winningHumanIds = [1, 2, 3, 4];
-              isTeamWinner = () => true;
-            }
-          }
-
-          const matchResult: MatchResult = {
-            headline,
-            subline: `${HOLES.length}-Hole Championship Course complete (fewer strokes wins).`,
-            winningHumanIds,
-            entries: golfers.map((g) => ({
-              slotId: g.id,
-              name: g.name,
-              isAi: g.isAi,
-              colorHex: g.color,
-              scoreLabel: `${g.totalStrokes} STROKES`,
-              numericScore: Math.max(1, 50 - g.totalStrokes),
-              isWinner: isTeamWinner(g),
-            })),
-          };
-          soundEngine.playVictory();
-          setResult(matchResult);
-          onMatchComplete(matchResult);
+          headline = `2v2 Fairway Draw (${teamA} PTS)!`;
+          winningHumanIds = [1, 2, 3, 4];
+          isTeamWinner = () => true;
         }
+      }
+
+      const matchResult: MatchResult = {
+        headline,
+        subline: `${HOLES.length}-Hole Side-View Championship · 3 chances per hole to sink & outscore rivals.`,
+        highlights: golfers.map((g) => `${g.name}: ${g.score} pts (${g.holesSunk}/${HOLES.length} sunk)`),
+        winningHumanIds,
+        entries: golfers
+          .slice()
+          .sort((a, b) => b.score - a.score)
+          .map((g) => ({
+            slotId: g.id,
+            name: g.name,
+            isAi: g.isAi,
+            colorHex: g.color,
+            scoreLabel: `${g.score} PTS · ${g.holesSunk} CUP`,
+            numericScore: g.score,
+            isWinner: isTeamWinner(g),
+          })),
+      };
+      soundEngine.playVictory();
+      setResult(matchResult);
+      onMatchComplete(matchResult);
+    };
+
+    const advanceTurnOrHole = () => {
+      const h = HOLES[curHoleIdx];
+      const current = golfers[curTurnIdx];
+
+      if (current && !current.turnDone) {
+        phase = 'AIMING';
+        phaseTimer = 0;
+        const dist = h.cupX - current.x;
+        aimAngle = Math.abs(dist) < 185 ? -0.38 : -0.68;
+        syncHud();
         return;
       }
 
-      // Next golfer who has not holed out
-      let nextIdx = (curTurnIdx + 1) % golfers.length;
-      for (let step = 0; step < golfers.length; step++) {
-        if (!golfers[nextIdx].holed) break;
-        nextIdx = (nextIdx + 1) % golfers.length;
+      const nextIdx = golfers.findIndex((g) => !g.turnDone);
+      if (nextIdx !== -1) {
+        curTurnIdx = nextIdx;
+        phase = 'AIMING';
+        phaseTimer = 0;
+        aimAngle = -0.68;
+        syncHud();
+        return;
       }
-      curTurnIdx = nextIdx;
-      phase = 'AIMING';
-      phaseTimer = 0;
-      const active = golfers[curTurnIdx];
-      aimAngle = Math.atan2(h.cupY - active.y, h.cupX - active.x);
-      syncHud();
+
+      if (curHoleIdx + 1 < HOLES.length) {
+        loadHole(curHoleIdx + 1);
+      } else {
+        finalizeMatch();
+      }
     };
 
-    const drawCourse = (h: HoleDef, stage: ReturnType<typeof beginFullStage>) => {
-      // Deep Pine Forest Border
-      const bg = ctx.createLinearGradient(stage.visibleLeft, stage.visibleTop, stage.visibleRight, stage.visibleBottom);
-      bg.addColorStop(0, '#0B2415');
-      bg.addColorStop(1, '#07190E');
-      ctx.fillStyle = bg;
-      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
+    const toArenaPoint = (clientX: number, clientY: number) => {
+      const rect = canvas.getBoundingClientRect();
+      const cssW = Math.max(1, rect.width);
+      const cssH = Math.max(1, rect.height);
+      const safe = computeSafeStage(cssW, cssH, playerCount);
+      return {
+        x: (clientX - rect.left - safe.offsetX) / safe.scaleView,
+        y: (clientY - rect.top - safe.offsetY) / safe.scaleView,
+      };
+    };
 
-      // Mowed Fairway Deck
-      const fw = ctx.createLinearGradient(0, 50, 0, ARENA_H - 50);
-      fw.addColorStop(0, '#166534');
-      fw.addColorStop(0.5, '#15803D');
-      fw.addColorStop(1, '#14532D');
-      ctx.fillStyle = fw;
-      ctx.strokeStyle = '#86EFAC';
-      ctx.lineWidth = 3;
+    const drawSideLandscape = (h: SideHoleDef, cssW: number, cssH: number) => {
+      const isFinale = curHoleIdx === HOLES.length - 1;
+
+      const sky = ctx.createLinearGradient(0, 0, 0, cssH);
+      if (isFinale) {
+        sky.addColorStop(0, '#2E1065');
+        sky.addColorStop(0.45, '#9A3412');
+        sky.addColorStop(1, '#F59E0B');
+      } else if (curHoleIdx === 1) {
+        sky.addColorStop(0, '#0284C7');
+        sky.addColorStop(0.55, '#7DD3FC');
+        sky.addColorStop(1, '#E0F2FE');
+      } else {
+        sky.addColorStop(0, '#0EA5E9');
+        sky.addColorStop(0.55, '#BAE6FD');
+        sky.addColorStop(1, '#FEF3C7');
+      }
+      ctx.fillStyle = sky;
+      tracePolygonPath(ctx, 0, 0, cssW, cssH);
+      ctx.fill();
+
+      const safe = computeSafeStage(cssW, cssH, playerCount);
+
+      // Far Mountain Ridges spanning entire viewport
+      ctx.fillStyle = isFinale ? 'rgba(88, 28, 135, 0.38)' : 'rgba(15, 118, 110, 0.24)';
       ctx.beginPath();
-      ctx.roundRect(42, 42, ARENA_W - 84, ARENA_H - 84, 34);
+      ctx.moveTo(0, cssH * 0.6);
+      ctx.quadraticCurveTo(cssW * 0.18, cssH * 0.34, cssW * 0.42, cssH * 0.54);
+      ctx.quadraticCurveTo(cssW * 0.7, cssH * 0.3, cssW, cssH * 0.52);
+      ctx.lineTo(cssW, cssH);
+      ctx.lineTo(0, cssH);
+      ctx.closePath();
+      ctx.fill();
+
+      // Seamless full-bleed horizon grass & deep earth floor outside stage margins
+      const leftEdgeY = safe.offsetY + h.heightFn(0) * safe.scaleView;
+      const rightEdgeY = safe.offsetY + h.heightFn(ARENA_W) * safe.scaleView;
+
+      const sideEarth = ctx.createLinearGradient(0, safe.offsetY + 340 * safe.scaleView, 0, cssH);
+      sideEarth.addColorStop(0, '#16A34A');
+      sideEarth.addColorStop(0.14, '#78350F');
+      sideEarth.addColorStop(0.55, '#451A03');
+      sideEarth.addColorStop(1, '#1E0B04');
+      ctx.fillStyle = sideEarth;
+      ctx.beginPath();
+      ctx.moveTo(0, leftEdgeY);
+      ctx.lineTo(safe.offsetX + 4, leftEdgeY);
+      ctx.lineTo(safe.offsetX + ARENA_W * safe.scaleView - 4, rightEdgeY);
+      ctx.lineTo(cssW, rightEdgeY);
+      ctx.lineTo(cssW, cssH);
+      ctx.lineTo(0, cssH);
+      ctx.closePath();
+      ctx.fill();
+
+      return safe;
+    };
+
+    const drawGolferCharacter = (g: GolferState, facingRight: boolean, swingPhase: number, chargingNow: boolean, curPwr: number) => {
+      const gx = g.x + (facingRight ? -26 : 26);
+      const gy = g.y + BALL_R;
+      ctx.save();
+      ctx.translate(gx, gy);
+      ctx.scale((facingRight ? 1 : -1) * 1.52, 1.52);
+
+      // Feet / spikes
+      ctx.fillStyle = '#0F172A';
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.ellipse(-5, -3, 7, 4, 0, 0, Math.PI * 2);
+      ctx.ellipse(8, -3, 7, 4, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      // Fairway Alternating Mowed Stripes
-      ctx.save();
+      // Sculpted trousers legs
+      ctx.fillStyle = '#F8FAFC';
       ctx.beginPath();
-      ctx.roundRect(42, 42, ARENA_W - 84, ARENA_H - 84, 34);
-      ctx.clip();
-      ctx.fillStyle = 'rgba(255,255,255,0.045)';
-      for (let x = 42; x < ARENA_W; x += 68) {
-        ctx.fillRect(x, 42, 34, ARENA_H - 84);
-      }
-      ctx.restore();
+      ctx.moveTo(-8, -24);
+      ctx.lineTo(0, -24);
+      ctx.lineTo(-2, -4);
+      ctx.lineTo(-9, -4);
+      ctx.closePath();
+      ctx.moveTo(1, -24);
+      ctx.lineTo(9, -24);
+      ctx.lineTo(11, -4);
+      ctx.lineTo(3, -4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
 
-      // Putting Green Collar
-      const greenGrad = ctx.createRadialGradient(h.cupX, h.cupY, 10, h.cupX, h.cupY, h.greenR);
-      greenGrad.addColorStop(0, '#4ADE80');
-      greenGrad.addColorStop(0.75, '#22C55E');
-      greenGrad.addColorStop(1, '#16A34A');
-      ctx.fillStyle = greenGrad;
-      ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+      // Torso Polo Jersey in Player Color
+      const jersey = ctx.createLinearGradient(-10, -48, 10, -22);
+      jersey.addColorStop(0, '#FFFFFF');
+      jersey.addColorStop(0.28, g.color);
+      jersey.addColorStop(1, '#0F172A');
+      ctx.fillStyle = jersey;
+      ctx.beginPath();
+      ctx.moveTo(-11, -46);
+      ctx.quadraticCurveTo(0, -50, 11, -46);
+      ctx.lineTo(9, -22);
+      ctx.quadraticCurveTo(0, -20, -9, -22);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Golfer Head + Visor Cap
+      const headGrad = ctx.createRadialGradient(-2, -59, 2, 1, -56, 10);
+      headGrad.addColorStop(0, '#FFEDD5');
+      headGrad.addColorStop(0.6, '#FDBA74');
+      headGrad.addColorStop(1, '#C2410C');
+      ctx.fillStyle = headGrad;
+      ctx.beginPath();
+      ctx.arc(1, -56, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = g.color;
+      ctx.beginPath();
+      ctx.arc(0, -59, 9.5, Math.PI, Math.PI * 2);
+      ctx.lineTo(15, -59);
+      ctx.quadraticCurveTo(15, -55, 7, -56);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Swinging Club + Arms
+      const clubRot =
+        swingPhase > 0
+          ? -swingPhase * 2.8
+          : chargingNow
+            ? -0.35 - curPwr * 1.15
+            : -0.22;
+      ctx.save();
+      ctx.translate(4, -40);
+      ctx.rotate(clubRot);
+
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 6.5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(10, 16, 18, 36);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#E2E8F0';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      ctx.fillStyle = '#94A3B8';
+      ctx.strokeStyle = '#090514';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(h.cupX, h.cupY, h.greenR, 0, Math.PI * 2);
+      ctx.ellipse(21, 37, 8, 4.5, -0.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.restore();
+    };
+
+    const drawArenaWorld = (h: SideHoleDef) => {
+      const isFinale = curHoleIdx === HOLES.length - 1;
+
+      // Glowing Sun Disc
+      const sunX = isFinale ? 780 : 210;
+      const sunY = 104;
+      const sunGrad = ctx.createRadialGradient(sunX, sunY, 10, sunX, sunY, 102);
+      sunGrad.addColorStop(0, '#FEF9C3');
+      sunGrad.addColorStop(0.35, isFinale ? '#FB923C' : '#FDE047');
+      sunGrad.addColorStop(1, 'rgba(253, 224, 71, 0)');
+      ctx.fillStyle = sunGrad;
+      ctx.beginPath();
+      ctx.arc(sunX, sunY, 102, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Distant Clubhouse Pavilion near Tee
+      const clubY = h.heightFn(42);
+      ctx.save();
+      ctx.translate(42, clubY);
+      ctx.fillStyle = '#FFF7ED';
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(-32, 4);
+      ctx.lineTo(-32, -28);
+      ctx.lineTo(32, -28);
+      ctx.lineTo(32, 4);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
-      // Sand Bunkers with Soft Inner Lip
-      for (const s of h.sand) {
+      ctx.fillStyle = '#B91C1C';
+      ctx.beginPath();
+      ctx.moveTo(-40, -26);
+      ctx.quadraticCurveTo(0, -50, 40, -26);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      // Drifting Fluffy Clouds
+      for (const cl of clouds) {
+        const cx = ((cl.x + elapsed * cl.spd) % (ARENA_W + 180)) - 90;
         ctx.save();
-        ctx.translate(s.x, s.y);
-        ctx.rotate(s.rot);
-        ctx.fillStyle = '#B45309';
+        ctx.translate(cx, cl.y);
+        ctx.scale(cl.scale, cl.scale);
+        ctx.fillStyle = isFinale ? 'rgba(254, 215, 170, 0.52)' : 'rgba(255, 255, 255, 0.8)';
         ctx.beginPath();
-        ctx.ellipse(0, 0, s.rx + 4, s.ry + 4, 0, 0, Math.PI * 2);
-        ctx.fill();
-        const sg = ctx.createRadialGradient(-8, -8, 4, 0, 0, s.rx);
-        sg.addColorStop(0, '#FEF3C7');
-        sg.addColorStop(0.65, '#FDE68A');
-        sg.addColorStop(1, '#D97706');
-        ctx.fillStyle = sg;
-        ctx.beginPath();
-        ctx.ellipse(0, 0, s.rx, s.ry, 0, 0, Math.PI * 2);
+        ctx.arc(-22, 6, 18, 0, Math.PI * 2);
+        ctx.arc(0, -4, 25, 0, Math.PI * 2);
+        ctx.arc(24, 6, 17, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
       }
 
-      // Shimmering Water Hazards
-      for (const w of h.water) {
-        const wg = ctx.createRadialGradient(w.x - 16, w.y - 14, 8, w.x, w.y, w.rx);
-        wg.addColorStop(0, '#38BDF8');
-        wg.addColorStop(0.6, '#0284C7');
+      // Wind Leaves / Breeze Lines
+      if (Math.abs(h.wind) > 2) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.38)';
+        ctx.lineWidth = 2.2;
+        ctx.lineCap = 'round';
+        for (const bl of breezeLeaves) {
+          const lx = ((bl.x + elapsed * h.wind * 2.5) % ARENA_W + ARENA_W) % ARENA_W;
+          const ly = bl.y + Math.sin(elapsed * 3 + bl.phase) * 8;
+          ctx.beginPath();
+          ctx.moveTo(lx, ly);
+          ctx.lineTo(lx + (h.wind > 0 ? 24 : -24), ly + Math.sin(bl.phase) * 3);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // Midground Pine Trees along horizon
+      const treeXs = [190, 325, 600, 740, 982];
+      for (let i = 0; i < treeXs.length; i++) {
+        const tx = treeXs[i];
+        if (getSurfaceAt(h, tx) === 'water') continue;
+        const ty = h.heightFn(tx);
+        ctx.save();
+        ctx.translate(tx, ty);
+        ctx.fillStyle = '#78350F';
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(-6, 4);
+        ctx.lineTo(6, 4);
+        ctx.lineTo(3.5, -38);
+        ctx.lineTo(-3.5, -38);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        const tg = ctx.createRadialGradient(-6, -52, 4, 0, -48, 32);
+        tg.addColorStop(0, '#86EFAC');
+        tg.addColorStop(0.55, '#16A34A');
+        tg.addColorStop(1, '#14532D');
+        ctx.fillStyle = tg;
+        ctx.beginPath();
+        ctx.arc(0, -52, 24, 0, Math.PI * 2);
+        ctx.arc(-16, -39, 16, 0, Math.PI * 2);
+        ctx.arc(16, -39, 16, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Water Lagoon Fill inside Dip
+      for (const b of h.bands) {
+        if (b.kind !== 'water') continue;
+        const wg = ctx.createLinearGradient(0, h.waterY - 6, 0, ARENA_H);
+        wg.addColorStop(0, '#7DD3FC');
+        wg.addColorStop(0.35, '#0284C7');
         wg.addColorStop(1, '#0C4A6E');
         ctx.fillStyle = wg;
-        ctx.strokeStyle = '#BAE6FD';
-        ctx.lineWidth = 2.5;
         ctx.beginPath();
-        ctx.ellipse(w.x, w.y, w.rx, w.ry, 0, 0, Math.PI * 2);
+        ctx.moveTo(b.x1 - 28, h.waterY);
+        for (let wx = b.x1 - 28; wx <= b.x2 + 28; wx += 14) {
+          ctx.lineTo(wx, h.waterY + Math.sin(elapsed * 4.5 + wx * 0.08) * 3.8);
+        }
+        ctx.lineTo(b.x2 + 28, ARENA_H + 40);
+        ctx.lineTo(b.x1 - 28, ARENA_H + 40);
+        ctx.closePath();
         ctx.fill();
-        ctx.stroke();
-
-        // Ripple arc
-        ctx.strokeStyle = 'rgba(255,255,255,0.3)';
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        ctx.arc(
-          w.x + Math.sin(elapsed * 2) * 8,
-          w.y,
-          w.rx * 0.45,
-          0.2,
-          Math.PI - 0.2
-        );
-        ctx.stroke();
       }
 
-      // Beveled Timber / Stone Walls
-      for (const wall of h.walls) {
-        const wGrad = ctx.createLinearGradient(wall.x, wall.y, wall.x + wall.w, wall.y + wall.h);
-        wGrad.addColorStop(0, '#CBD5E1');
-        wGrad.addColorStop(0.5, '#64748B');
-        wGrad.addColorStop(1, '#334155');
-        ctx.fillStyle = wGrad;
-        ctx.strokeStyle = '#0F172A';
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.roundRect(wall.x, wall.y, wall.w, wall.h, 8);
-        ctx.fill();
-        ctx.stroke();
+      // Rich Layered Subsurface Earth Cross-Section
+      const earthGrad = ctx.createLinearGradient(0, 350, 0, ARENA_H + 40);
+      earthGrad.addColorStop(0, '#78350F');
+      earthGrad.addColorStop(0.45, '#451A03');
+      earthGrad.addColorStop(1, '#1E0B04');
+      ctx.fillStyle = earthGrad;
+      ctx.beginPath();
+      ctx.moveTo(-10, h.heightFn(0));
+      for (let x = 0; x <= ARENA_W; x += 8) {
+        ctx.lineTo(x, h.heightFn(x));
       }
-
-      // Tee Mat
-      ctx.fillStyle = 'rgba(255,255,255,0.2)';
-      ctx.beginPath();
-      ctx.roundRect(h.teeX - 18, h.teeY - 34, 36, 68, 8);
-      ctx.fill();
-
-      // Cup & Animated Pennant Flagstick
-      ctx.fillStyle = '#090D16';
-      ctx.strokeStyle = '#E2E8F0';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(h.cupX, h.cupY, CUP_RADIUS, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      const flagWave = Math.sin(elapsed * 5 + h.windX) * 4;
-      ctx.strokeStyle = '#F8FAFC';
-      ctx.lineWidth = 3.5;
-      ctx.beginPath();
-      ctx.moveTo(h.cupX, h.cupY);
-      ctx.lineTo(h.cupX, h.cupY - 64);
-      ctx.stroke();
-
-      ctx.fillStyle = '#EF4444';
-      ctx.beginPath();
-      ctx.moveTo(h.cupX, h.cupY - 64);
-      ctx.quadraticCurveTo(h.cupX + 20, h.cupY - 56 + flagWave, h.cupX + 34, h.cupY - 50);
-      ctx.lineTo(h.cupX, h.cupY - 38);
+      ctx.lineTo(ARENA_W + 10, ARENA_H + 40);
+      ctx.lineTo(-10, ARENA_H + 40);
       ctx.closePath();
       ctx.fill();
+
+      // Textured Surface Ribbons per Band
+      for (const b of h.bands) {
+        if (b.kind === 'water') continue;
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(b.x1, h.heightFn(b.x1));
+        for (let x = b.x1; x <= b.x2; x += 6) {
+          ctx.lineTo(x, h.heightFn(x));
+        }
+        for (let x = b.x2; x >= b.x1; x -= 6) {
+          ctx.lineTo(x, h.heightFn(x) + (b.kind === 'sand' ? 26 : 20));
+        }
+        ctx.closePath();
+
+        if (b.kind === 'sand') {
+          const sg = ctx.createLinearGradient(0, 360, 0, 480);
+          sg.addColorStop(0, '#FEF08A');
+          sg.addColorStop(1, '#D97706');
+          ctx.fillStyle = sg;
+        } else if (b.kind === 'green') {
+          ctx.fillStyle = '#4ADE80';
+        } else if (b.kind === 'tee') {
+          ctx.fillStyle = '#22C55E';
+        } else {
+          ctx.fillStyle = '#16A34A';
+        }
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Bold #090514 Terrain Crest Outline
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 4.8;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-10, h.heightFn(0));
+      for (let x = 0; x <= ARENA_W; x += 6) {
+        ctx.lineTo(x, h.heightFn(x));
+      }
+      ctx.lineTo(ARENA_W + 10, h.heightFn(ARENA_W));
+      ctx.stroke();
+
+      // Tee Markers
+      const ty = h.heightFn(h.teeX);
+      ctx.fillStyle = '#F8FAFC';
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(h.teeX - 18, ty - 2, 6, 0, Math.PI * 2);
+      ctx.arc(h.teeX + 18, ty - 2, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Sunken Cup Pit & Fluttering Flagstick
+      const cupY = h.heightFn(h.cupX);
+      ctx.fillStyle = '#090514';
+      ctx.strokeStyle = isFinale ? '#FDE047' : '#F8FAFC';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(h.cupX - CUP_HALF_W, cupY);
+      ctx.lineTo(h.cupX - CUP_HALF_W + 3, cupY + 28);
+      ctx.quadraticCurveTo(h.cupX, cupY + 34, h.cupX + CUP_HALF_W - 3, cupY + 28);
+      ctx.lineTo(h.cupX + CUP_HALF_W, cupY);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      const poleX = h.cupX + 7;
+      const wave = Math.sin(elapsed * 5.2 + h.wind * 0.25) * 6;
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.moveTo(poleX, cupY + 24);
+      ctx.lineTo(poleX, cupY - 104);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#F8FAFC';
+      ctx.lineWidth = 3.4;
+      ctx.beginPath();
+      ctx.moveTo(poleX, cupY + 24);
+      ctx.lineTo(poleX, cupY - 104);
+      ctx.stroke();
+
+      ctx.fillStyle = isFinale ? '#FACC15' : '#EF4444';
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(poleX, cupY - 104);
+      ctx.quadraticCurveTo(poleX + 28, cupY - 92 + wave, poleX + 52, cupY - 82);
+      ctx.lineTo(poleX, cupY - 62);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Top Center Wind & 3-Shot Progression Capsule
+      const active = golfers[curTurnIdx];
+      const shotsDone = active ? active.shotsUsedHole : 0;
+      const windTxt = `WIND ${h.wind > 0 ? `+${h.wind}` : h.wind}`;
+
+      ctx.save();
+      ctx.translate(ARENA_W * 0.5, 42);
+      ctx.fillStyle = 'rgba(9, 5, 20, 0.88)';
+      ctx.strokeStyle = isFinale ? '#FDE047' : '#86EFAC';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 236, 26, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#F8FAFC';
+      ctx.font = '900 15px Outfit, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(
+        `${active ? (active.isAi ? 'AI' : `P${active.id}`) : 'P1'} TURN · ${windTxt} MPH`,
+        -56,
+        0.5
+      );
+
+      // 3-Shot pips
+      for (let s = 0; s < MAX_SHOTS_PER_HOLE; s++) {
+        const px = 64 + s * 22;
+        const used = s < shotsDone;
+        const isCurrent = s === shotsDone;
+        ctx.fillStyle = used ? '#475569' : isCurrent ? '#FDE047' : '#22C55E';
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(px, 0, isCurrent ? 7 : 5.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Wind arrow
+      ctx.save();
+      ctx.translate(154, 0);
+      if (h.wind < 0) ctx.rotate(Math.PI);
+      ctx.fillStyle = '#38BDF8';
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(12, 0);
+      ctx.lineTo(-5, -6);
+      ctx.lineTo(-2, 0);
+      ctx.lineTo(-5, 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      ctx.restore();
     };
 
     const tick = (now: number) => {
@@ -565,8 +1020,17 @@ export const GolfGame: React.FC<ActiveGameProps> = ({
       }
 
       elapsed += dt;
+      swingAnim = Math.max(0, swingAnim - dt);
+      screenShake = Math.max(0, screenShake - dt * 2.4);
+      if (bannerTimer > 0 && phase === 'AIMING') {
+        bannerTimer = Math.max(0, bannerTimer - dt);
+        if (bannerTimer <= 0) bannerText = '';
+      }
+
       const h = HOLES[curHoleIdx];
       const active = golfers[curTurnIdx];
+      const isFinale = curHoleIdx === HOLES.length - 1;
+      const holeMult = isFinale ? 2 : 1;
 
       if (countdownTimer > 0) {
         countdownTimer -= dt;
@@ -587,15 +1051,19 @@ export const GolfGame: React.FC<ActiveGameProps> = ({
 
         if (phase === 'AIMING') {
           if (active.isAi) {
-            const ideal = Math.atan2(h.cupY - active.y, h.cupX - active.x);
-            aimAngle = ideal + Math.sin(elapsed * 3) * 0.08;
-            if (phaseTimer > 0.65) {
+            const distToCup = Math.abs(h.cupX - active.x);
+            const targetLoft = distToCup < 185 ? -0.44 : -0.74;
+            aimAngle += (targetLoft - aimAngle) * Math.min(1, dt * 6);
+            if (phaseTimer > 0.58) {
               isCharging = true;
-              const dist = Math.hypot(h.cupX - active.x, h.cupY - active.y);
-              const desiredPower = Math.min(0.92, Math.max(0.24, dist / 760));
-              power = Math.min(desiredPower, power + dt * 1.15);
+              const windOffset = -h.wind * 0.0022;
+              const desiredPower = Math.min(
+                0.96,
+                Math.max(0.24, distToCup / 850 + windOffset + (Math.random() - 0.5) * 0.05)
+              );
+              power = Math.min(desiredPower, power + dt * 1.25);
               if (power >= desiredPower - 0.01) {
-                shootBall(active, power, ideal + (Math.random() - 0.5) * 0.09);
+                shootBall(active, power, targetLoft + (Math.random() - 0.5) * 0.04);
               }
             }
           } else if (canvasDragRef.current.active) {
@@ -603,138 +1071,165 @@ export const GolfGame: React.FC<ActiveGameProps> = ({
             const dy = active.y - canvasDragRef.current.y;
             const d = Math.hypot(dx, dy);
             if (d > 10) {
-              aimAngle = Math.atan2(dy, dx);
-              power = Math.min(1, d / 160);
+              const targetAng = Math.max(-1.42, Math.min(-0.14, Math.atan2(dy, Math.abs(dx))));
+              aimAngle += (targetAng - aimAngle) * Math.min(1, dt * 12);
+              const targetPwr = Math.min(1, d / 170);
+              power += (targetPwr - power) * Math.min(1, dt * 14);
               isCharging = true;
             }
           } else {
             const ctrl = readControls(active.id);
-            if (Math.abs(ctrl.steer) > 0.1) {
-              aimAngle += ctrl.steer * dt * 2.15;
+            const targetVel = Math.abs(ctrl.steer) > 0.08 ? ctrl.steer * 0.94 : 0;
+            aimVel += (targetVel - aimVel) * Math.min(1, dt * 14);
+            if (Math.abs(aimVel) > 0.005) {
+              aimAngle = Math.max(-1.42, Math.min(-0.14, aimAngle + aimVel * dt));
             }
-            if (ctrl.hold) {
+            if (padTapShotRef.current[active.id]) {
+              padTapShotRef.current[active.id] = false;
+              shootBall(active, Math.max(0.58, power), aimAngle);
+            } else if (ctrl.hold) {
               isCharging = true;
-              power = Math.min(1, power + dt * 1.2);
+              power += powerDir * dt * 0.92;
+              if (power >= 1) {
+                power = 1;
+                powerDir = -1;
+              } else if (power <= 0.18) {
+                power = 0.18;
+                powerDir = 1;
+              }
             } else if (isCharging) {
-              shootBall(active, Math.max(0.18, power), aimAngle);
+              shootBall(active, Math.max(0.2, power), aimAngle);
             }
           }
-        } else if (phase === 'ROLLING') {
-          const speed = Math.hypot(active.vx, active.vy);
-          const inSand = h.sand.some((s) => {
-            const dx = active.x - s.x;
-            const dy = active.y - s.y;
-            const cos = Math.cos(-s.rot);
-            const sin = Math.sin(-s.rot);
-            const rx = dx * cos - dy * sin;
-            const ry = dx * sin + dy * cos;
-            return (rx * rx) / (s.rx * s.rx) + (ry * ry) / (s.ry * s.ry) <= 1;
-          });
-
-          const drag = inSand ? 0.08 : 0.42;
-          active.vx += h.windX * dt * (speed > 120 ? 1 : 0);
-          active.vx *= Math.pow(drag, dt);
-          active.vy *= Math.pow(drag, dt);
+        } else if (phase === 'FLIGHT') {
+          active.vx += h.wind * dt * 1.15;
+          active.vy += GRAVITY * dt;
           active.x += active.vx * dt;
           active.y += active.vy * dt;
 
-          if (speed > 28) {
-            trail.push({ x: active.x, y: active.y, color: active.color });
-            if (trail.length > 20) trail.shift();
+          const spd = Math.hypot(active.vx, active.vy);
+          if (spd > 24) {
+            active.trail.push({ x: active.x, y: active.y });
+            if (active.trail.length > 22) active.trail.shift();
           }
 
-          // Course border bounce
-          if (active.x < 54) {
-            active.x = 54;
-            active.vx = Math.abs(active.vx) * 0.78;
-            soundEngine.playPuckHit(0.7);
-          } else if (active.x > ARENA_W - 54) {
-            active.x = ARENA_W - 54;
-            active.vx = -Math.abs(active.vx) * 0.78;
-            soundEngine.playPuckHit(0.7);
-          }
-          if (active.y < 54) {
-            active.y = 54;
-            active.vy = Math.abs(active.vy) * 0.78;
-            soundEngine.playPuckHit(0.7);
-          } else if (active.y > ARENA_H - 54) {
-            active.y = ARENA_H - 54;
-            active.vy = -Math.abs(active.vy) * 0.78;
-            soundEngine.playPuckHit(0.7);
+          if (active.x < BALL_R + 12) {
+            active.x = BALL_R + 12;
+            active.vx = Math.abs(active.vx) * 0.65;
+          } else if (active.x > ARENA_W - BALL_R - 12) {
+            active.x = ARENA_W - BALL_R - 12;
+            active.vx = -Math.abs(active.vx) * 0.65;
           }
 
-          // Stone wall collisions
-          for (const w of h.walls) {
-            const cx = Math.max(w.x, Math.min(active.x, w.x + w.w));
-            const cy = Math.max(w.y, Math.min(active.y, w.y + w.h));
-            const dx = active.x - cx;
-            const dy = active.y - cy;
-            const d = Math.hypot(dx, dy);
-            if (d < BALL_RADIUS && d > 0.001) {
-              const nx = dx / d;
-              const ny = dy / d;
-              active.x = cx + nx * (BALL_RADIUS + 1);
-              active.y = cy + ny * (BALL_RADIUS + 1);
-              const dot = active.vx * nx + active.vy * ny;
-              if (dot < 0) {
-                active.vx -= 1.8 * dot * nx;
-                active.vy -= 1.8 * dot * ny;
-                soundEngine.playPuckHit(0.85);
-              }
-            }
-          }
+          const surf = getSurfaceAt(h, active.x);
+          const groundY = h.heightFn(active.x);
 
-          // Water splash reset
-          const inWater = h.water.some((w) => {
-            const dx = active.x - w.x;
-            const dy = active.y - w.y;
-            return (dx * dx) / (w.rx * w.rx) + (dy * dy) / (w.ry * w.ry) <= 1;
-          });
-          if (inWater) {
-            spawnBurst(active.x, active.y, '#38BDF8', 24);
+          if (surf === 'water' && active.y + BALL_R >= h.waterY) {
+            spawnBurst(active.x, h.waterY, '#38BDF8', 26);
+            spawnRing(active.x, h.waterY, '#38BDF8', 96);
+            screenShake = Math.max(screenShake, 0.28);
             soundEngine.playSplash();
+            active.streak = 0;
             active.x = active.lastSafeX;
             active.y = active.lastSafeY;
             active.vx = 0;
             active.vy = 0;
-            bannerText = 'WATER HAZARD!';
+            if (active.shotsUsedHole >= MAX_SHOTS_PER_HOLE) {
+              active.turnDone = true;
+              const prox = Math.max(15, Math.round((1 - Math.abs(h.cupX - active.x) / 860) * 60)) * holeMult;
+              active.score += prox;
+              bannerText = `WATER! 3/3 SHOTS · +${prox}`;
+            } else {
+              bannerText = `SPLASH! SHOT ${active.shotsUsedHole}/${MAX_SHOTS_PER_HOLE}`;
+            }
             bannerColor = '#38BDF8';
             phase = 'CELEBRATE';
-            phaseTimer = 0.7;
+            phaseTimer = 0.2;
             syncHud();
-          }
-
-          // Cup capture check
-          const cupDist = Math.hypot(active.x - h.cupX, active.y - h.cupY);
-          const curSpeed = Math.hypot(active.vx, active.vy);
-          if (cupDist < CUP_RADIUS + 2 && curSpeed < 340) {
-            active.holed = true;
+          } else if (
+            Math.abs(active.x - h.cupX) < CUP_HALF_W &&
+            active.y + BALL_R >= groundY - 2 &&
+            Math.hypot(active.vx, active.vy) < 430
+          ) {
+            active.sunkHole = true;
+            active.turnDone = true;
             active.vx = 0;
             active.vy = 0;
             active.x = h.cupX;
-            active.y = h.cupY;
-            spawnBurst(h.cupX, h.cupY, active.color, 32);
+            active.y = groundY + 12;
+            active.holesSunk += 1;
+            active.streak += 1;
+            active.bestStreak = Math.max(active.bestStreak, active.streak);
+
+            const streakMult = Math.min(4, Math.max(1, active.streak));
+            const basePts = active.shotsUsedHole === 1 ? 260 : active.shotsUsedHole === 2 ? 170 : 115;
+            const gained = basePts * streakMult * holeMult;
+            active.score += gained;
+
+            spawnBurst(h.cupX, groundY, active.color, 34);
+            spawnRing(h.cupX, groundY, '#FDE047', 118);
+            screenShake = Math.max(screenShake, 0.34);
             soundEngine.playGolfCup();
-            bannerText =
-              active.strokesHole === 1
+            if (streakMult >= 2) soundEngine.playStreakChime(streakMult);
+
+            const shotTag =
+              active.shotsUsedHole === 1
                 ? 'HOLE IN ONE!!'
-                : active.strokesHole <= h.par - 1
-                  ? 'BIRDIE!'
-                  : active.strokesHole === h.par
-                    ? 'PAR!'
-                    : 'HOLED OUT!';
+                : active.shotsUsedHole === 2
+                  ? 'EAGLE SINK!'
+                  : 'CLUTCH PAR!';
+            bannerText = `${shotTag} +${gained}${streakMult >= 2 ? ` x${streakMult}` : ''}`;
             bannerColor = '#4ADE80';
+            if (callouts.length >= 12) callouts.shift();
+            callouts.push({
+              x: h.cupX,
+              y: groundY - 46,
+              text: `+${gained} PTS`,
+              color: '#FDE047',
+              life: 1.2,
+            });
             phase = 'CELEBRATE';
             phaseTimer = 0;
             syncHud();
-          } else if (curSpeed < 16 && phase === 'ROLLING') {
-            active.vx = 0;
-            active.vy = 0;
-            advanceTurn();
+          } else if (active.y + BALL_R >= groundY) {
+            active.y = groundY - BALL_R;
+            const slope = getTerrainSlope(h, active.x);
+            const bounce = surf === 'sand' ? 0.14 : 0.42;
+
+            if (active.vy > 85) {
+              active.vy = -active.vy * bounce;
+              active.vx = active.vx * (surf === 'sand' ? 0.38 : 0.78) - slope * 65;
+              soundEngine.playPuckHit(Math.min(1, Math.abs(active.vy) / 280));
+              spawnBurst(active.x, groundY, surf === 'sand' ? '#FDE68A' : '#86EFAC', 7);
+            } else {
+              active.vy = 0;
+              active.vx += slope * 210 * dt;
+              const groundDrag = surf === 'sand' ? 0.03 : surf === 'green' ? 0.35 : 0.25;
+              active.vx *= Math.pow(groundDrag, dt);
+            }
+
+            if (Math.abs(active.vx) < 16 && Math.abs(active.vy) < 22 && phaseTimer > 0.25) {
+              active.vx = 0;
+              active.vy = 0;
+              if (active.shotsUsedHole >= MAX_SHOTS_PER_HOLE) {
+                active.turnDone = true;
+                active.streak = 0;
+                const distRatio = Math.max(0, 1 - Math.abs(h.cupX - active.x) / 860);
+                const proxPts = Math.round(25 + distRatio * 65) * holeMult;
+                active.score += proxPts;
+                bannerText = `${active.isAi ? 'AI' : `P${active.id}`} 3/3 SHOTS · +${proxPts} PROXIMITY`;
+                bannerColor = '#FDE047';
+                phase = 'CELEBRATE';
+                phaseTimer = 0.2;
+                syncHud();
+              } else {
+                advanceTurnOrHole();
+              }
+            }
           }
         } else if (phase === 'CELEBRATE' && phaseTimer > 1.25) {
           bannerText = '';
-          advanceTurn();
+          advanceTurnOrHole();
         }
       }
 
@@ -742,129 +1237,208 @@ export const GolfGame: React.FC<ActiveGameProps> = ({
         const pt = particles[i];
         pt.x += pt.vx * dt;
         pt.y += pt.vy * dt;
+        pt.vy += 260 * dt;
         pt.life -= dt;
         if (pt.life <= 0) particles.splice(i, 1);
       }
+      for (let i = shockwaves.length - 1; i >= 0; i--) {
+        const sw = shockwaves[i];
+        sw.life -= dt;
+        sw.r += (sw.maxR - sw.r) * Math.min(1, dt * 11);
+        if (sw.life <= 0) shockwaves.splice(i, 1);
+      }
+      for (let i = callouts.length - 1; i >= 0; i--) {
+        const c = callouts[i];
+        c.y -= 28 * dt;
+        c.life -= dt;
+        if (c.life <= 0) callouts.splice(i, 1);
+      }
 
-      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, '#07190E');
-      drawCourse(h, stage);
+      const { cssW, cssH, dpr } = syncCanvasBitmap(canvas);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      // Ball roll trail
-      for (let i = 0; i < trail.length; i++) {
+      const safe = drawSideLandscape(h, cssW, cssH);
+      const shakeX = screenShake > 0 ? (Math.random() - 0.5) * screenShake * 18 : 0;
+      const shakeY = screenShake > 0 ? (Math.random() - 0.5) * screenShake * 18 : 0;
+
+      ctx.save();
+      ctx.translate(safe.offsetX + shakeX, safe.offsetY + shakeY);
+      ctx.scale(safe.scaleView, safe.scaleView);
+
+      drawArenaWorld(h);
+
+      for (const sw of shockwaves) {
         ctx.save();
-        ctx.globalAlpha = ((i + 1) / trail.length) * 0.35;
-        ctx.fillStyle = trail[i].color;
+        ctx.globalAlpha = Math.max(0, sw.life * 2.5);
+        ctx.strokeStyle = sw.color;
+        ctx.lineWidth = 4;
         ctx.beginPath();
-        ctx.arc(trail[i].x, trail[i].y, 4, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
+        ctx.stroke();
         ctx.restore();
       }
 
-      // Aim guide & power meter
-      if (countdownTimer <= 0 && phase === 'AIMING' && active && !active.isAi) {
-        const guideLen = 70 + power * 140;
-        ctx.save();
-        ctx.strokeStyle = isCharging ? '#FACC15' : active.color;
-        ctx.lineWidth = 3.5;
-        ctx.setLineDash([7, 6]);
-        ctx.beginPath();
-        ctx.moveTo(active.x, active.y);
-        ctx.lineTo(
-          active.x + Math.cos(aimAngle) * guideLen,
-          active.y + Math.sin(aimAngle) * guideLen
-        );
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        if (isCharging) {
-          ctx.fillStyle = 'rgba(9,13,22,0.88)';
-          ctx.strokeStyle = 'rgba(255,255,255,0.5)';
-          ctx.lineWidth = 1.4;
+      if (active) {
+        for (let i = 0; i < active.trail.length; i++) {
+          ctx.save();
+          ctx.globalAlpha = ((i + 1) / active.trail.length) * 0.48;
+          ctx.fillStyle = active.color;
           ctx.beginPath();
-          ctx.roundRect(active.x - 36, active.y - 34, 72, 11, 5.5);
+          ctx.arc(active.trail[i].x, active.trail[i].y, 3 + (i / active.trail.length) * 5.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      // Trajectory Guide & Crescent Power Arc
+      if (countdownTimer <= 0 && phase === 'AIMING' && active && !active.isAi) {
+        const previewPower = Math.max(0.32, power);
+        const spd = 285 + previewPower * 610;
+        const dirSign = active.x > h.cupX + 8 ? -1 : 1;
+        const vx0 = Math.cos(aimAngle) * spd * dirSign;
+        const vy0 = Math.sin(aimAngle) * spd;
+
+        ctx.save();
+        for (let step = 1; step <= 11; step++) {
+          const t = step * 0.085;
+          const px = active.x + vx0 * t + 0.5 * h.wind * 1.15 * t * t;
+          const py = active.y + vy0 * t + 0.5 * GRAVITY * t * t;
+          if (py > ARENA_H) break;
+          ctx.fillStyle = isCharging ? '#FACC15' : active.color;
+          ctx.strokeStyle = '#090514';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(px, py, Math.max(3.2, 6.6 - step * 0.3), 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
+        }
 
-          const pGrad = ctx.createLinearGradient(active.x - 35, 0, active.x + 35, 0);
-          pGrad.addColorStop(0, '#4ADE80');
-          pGrad.addColorStop(0.65, '#FACC15');
-          pGrad.addColorStop(1, '#EF4444');
-          ctx.fillStyle = pGrad;
-          if (power > 0.02) {
-            ctx.beginPath();
-            ctx.roundRect(active.x - 34, active.y - 32, Math.max(4, power * 68), 7, 3.5);
-            ctx.fill();
-          }
+        if (isCharging) {
+          ctx.strokeStyle = 'rgba(9, 5, 20, 0.85)';
+          ctx.lineWidth = 10;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.arc(active.x, active.y, BALL_R + 17, -Math.PI * 0.82, -Math.PI * 0.18);
+          ctx.stroke();
+
+          ctx.strokeStyle = power > 0.78 ? '#EF4444' : power > 0.45 ? '#FACC15' : '#4ADE80';
+          ctx.lineWidth = 6;
+          ctx.beginPath();
+          ctx.arc(
+            active.x,
+            active.y,
+            BALL_R + 17,
+            -Math.PI * 0.82,
+            -Math.PI * 0.82 + Math.PI * 0.64 * Math.max(0.06, power)
+          );
+          ctx.stroke();
         }
         ctx.restore();
       }
 
-      // Draw all unholed golf balls
-      for (const g of golfers) {
-        if (g.holed) continue;
-        ctx.fillStyle = 'rgba(0,0,0,0.34)';
+      // Draw Active Golfer Character + Shaded Dimpled Golf Ball
+      if (active && !active.sunkHole) {
+        const groundBelow = h.heightFn(active.x);
+        const altitude = Math.max(0, groundBelow - (active.y + BALL_R));
+        const shadowScale = Math.max(0.35, 1 - altitude / 240);
+
+        if (phase === 'AIMING' || swingAnim > 0) {
+          drawGolferCharacter(active, active.x <= h.cupX + 8, swingAnim, isCharging, power);
+        }
+
+        ctx.fillStyle = `rgba(0,0,0,${0.42 * shadowScale})`;
         ctx.beginPath();
-        ctx.ellipse(g.x + 3, g.y + 4, BALL_RADIUS, BALL_RADIUS * 0.6, 0, 0, Math.PI * 2);
+        ctx.ellipse(active.x, groundBelow + 2, BALL_R * 1.1 * shadowScale, 4.5 * shadowScale, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        const bGrad = ctx.createRadialGradient(
-          g.x - 3,
-          g.y - 3,
-          1,
-          g.x,
-          g.y,
-          BALL_RADIUS
-        );
+        ctx.strokeStyle = active.color;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(active.x, active.y, BALL_R + 5 + Math.sin(elapsed * 6) * 2, 0, Math.PI * 2);
+        ctx.stroke();
+
+        const bGrad = ctx.createRadialGradient(active.x - 4, active.y - 4, 2, active.x, active.y, BALL_R);
         bGrad.addColorStop(0, '#FFFFFF');
-        bGrad.addColorStop(0.7, '#E2E8F0');
+        bGrad.addColorStop(0.65, '#E2E8F0');
         bGrad.addColorStop(1, '#94A3B8');
         ctx.fillStyle = bGrad;
-        ctx.strokeStyle = g.id === active?.id ? g.color : '#0F172A';
-        ctx.lineWidth = g.id === active?.id ? 3 : 1.8;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 3;
         ctx.beginPath();
-        ctx.arc(g.x, g.y, BALL_RADIUS, 0, Math.PI * 2);
+        ctx.arc(active.x, active.y, BALL_R, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
+
+        ctx.fillStyle = active.color;
+        ctx.beginPath();
+        ctx.arc(active.x, active.y, 4.8, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#090514';
+        ctx.beginPath();
+        ctx.ellipse(active.x, active.y - 25, 19, 9.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = active.color;
+        ctx.font = '900 10px Outfit, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(active.isAi ? 'AI' : `P${active.id}`, active.x, active.y - 24.5);
       }
 
       for (const pt of particles) {
         ctx.save();
-        ctx.globalAlpha = Math.max(0, pt.life * 1.5);
+        ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
         ctx.fillStyle = pt.color;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 1.4;
         ctx.beginPath();
         ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
         ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      for (const c of callouts) {
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, c.life * 1.4);
+        ctx.font = '900 21px Outfit, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 5;
+        ctx.strokeText(c.text, c.x, c.y);
+        ctx.fillStyle = c.color;
+        ctx.fillText(c.text, c.x, c.y);
         ctx.restore();
       }
 
       if (bannerText) {
         ctx.save();
-        ctx.font = '900 34px "Outfit", sans-serif';
+        ctx.font = '900 28px "Outfit", sans-serif';
         ctx.textAlign = 'center';
-        ctx.strokeStyle = '#07100A';
+        ctx.strokeStyle = '#090514';
         ctx.lineWidth = 7;
-        ctx.strokeText(bannerText, ARENA_W / 2, 86);
+        ctx.strokeText(bannerText, ARENA_W / 2, 96);
         ctx.fillStyle = bannerColor;
-        ctx.fillText(bannerText, ARENA_W / 2, 86);
+        ctx.fillText(bannerText, ARENA_W / 2, 96);
         ctx.restore();
       }
 
-      endFullStage(ctx);
+      ctx.restore();
       rafId = requestAnimationFrame(tick);
     };
 
     const handleCanvasDown = (e: PointerEvent) => {
+      soundEngine.unlockNow();
       const active = golfers[curTurnIdx];
-      if (!active || active.isAi || phase !== 'AIMING') return;
-      const { x, y } = clientToArena(canvas, e.clientX, e.clientY, ARENA_W, ARENA_H);
-      if (Math.hypot(x - active.x, y - active.y) < 120) {
-        soundEngine.unlockNow();
-        canvasDragRef.current = { active: true, x, y };
+      if (!active || active.isAi || phase !== 'AIMING' || countdownTimer > 0) return;
+      const pt = toArenaPoint(e.clientX, e.clientY);
+      if (Math.hypot(pt.x - active.x, pt.y - active.y) < 220) {
+        canvasDragRef.current = { active: true, x: pt.x, y: pt.y };
       }
     };
     const handleCanvasMove = (e: PointerEvent) => {
       if (!canvasDragRef.current.active) return;
-      const pt = clientToArena(canvas, e.clientX, e.clientY, ARENA_W, ARENA_H);
+      const pt = toArenaPoint(e.clientX, e.clientY);
       canvasDragRef.current.x = pt.x;
       canvasDragRef.current.y = pt.y;
     };
@@ -872,7 +1446,7 @@ export const GolfGame: React.FC<ActiveGameProps> = ({
       if (!canvasDragRef.current.active) return;
       canvasDragRef.current.active = false;
       const active = golfers[curTurnIdx];
-      if (active && phase === 'AIMING' && power >= 0.1) {
+      if (active && phase === 'AIMING' && power >= 0.08) {
         shootBall(active, Math.max(0.18, power), aimAngle);
       }
     };
@@ -880,6 +1454,7 @@ export const GolfGame: React.FC<ActiveGameProps> = ({
     canvas.addEventListener('pointerdown', handleCanvasDown);
     window.addEventListener('pointermove', handleCanvasMove);
     window.addEventListener('pointerup', handleCanvasUp);
+    window.addEventListener('pointercancel', handleCanvasUp);
 
     rafId = requestAnimationFrame(tick);
     return () => {
@@ -888,10 +1463,12 @@ export const GolfGame: React.FC<ActiveGameProps> = ({
       canvas.removeEventListener('pointerdown', handleCanvasDown);
       window.removeEventListener('pointermove', handleCanvasMove);
       window.removeEventListener('pointerup', handleCanvasUp);
+      window.removeEventListener('pointercancel', handleCanvasUp);
     };
   }, [matchSeed, onMatchComplete, playerCount, selectedMode]);
 
   useEffect(() => {
+    const keyPressTime: Record<string, number> = {};
     const onKeyDown = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase();
       if ((k === 'escape' || k === 'p') && !e.repeat) {
@@ -899,10 +1476,20 @@ export const GolfGame: React.FC<ActiveGameProps> = ({
         return;
       }
       if (k === ' ' || k.startsWith('arrow')) e.preventDefault();
+      if (!e.repeat && (k === ' ' || k === 'enter' || k === 'u' || k === 'r')) {
+        keyPressTime[k] = performance.now();
+      }
       keysHeldRef.current.add(k);
     };
     const onKeyUp = (e: KeyboardEvent) => {
-      keysHeldRef.current.delete(e.key.toLowerCase());
+      const k = e.key.toLowerCase();
+      keysHeldRef.current.delete(k);
+      const t0 = keyPressTime[k];
+      if (t0 && performance.now() - t0 < 155) {
+        const slot = k === ' ' ? 1 : k === 'enter' ? 2 : k === 'u' ? 3 : k === 'r' ? 4 : 0;
+        if (slot) padTapShotRef.current[slot] = true;
+      }
+      delete keyPressTime[k];
     };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
@@ -917,22 +1504,32 @@ export const GolfGame: React.FC<ActiveGameProps> = ({
     soundEngine.unlockNow();
     e.currentTarget.setPointerCapture(e.pointerId);
     padHoldRef.current[slotId] = true;
-    padOriginXRef.current[slotId] = { x: e.clientX, pointerId: e.pointerId };
+    padDownTimeRef.current[slotId] = performance.now();
+    padOriginRef.current[slotId] = { x: e.clientX, y: e.clientY, pointerId: e.pointerId, maxDrag: 0 };
     padSteerRef.current[slotId] = 0;
     setPressedPads((prev) => ({ ...prev, [slotId]: true }));
   };
 
   const moveRoundPad = (slotId: 1 | 2 | 3 | 4, e: React.PointerEvent<HTMLButtonElement>) => {
-    const origin = padOriginXRef.current[slotId];
+    const origin = padOriginRef.current[slotId];
     if (!origin || origin.pointerId !== e.pointerId) return;
     const dx = e.clientX - origin.x;
-    padSteerRef.current[slotId] = Math.abs(dx) > 8 ? Math.max(-1, Math.min(1, dx / 40)) : 0;
+    const dy = e.clientY - origin.y;
+    const delta = Math.abs(dx) > Math.abs(dy) ? dx : dy;
+    origin.maxDrag = Math.max(origin.maxDrag, Math.abs(delta));
+    padSteerRef.current[slotId] = Math.abs(delta) > 14 ? Math.max(-1, Math.min(1, delta / 58)) : 0;
   };
 
-  const endRoundPad = (slotId: 1 | 2 | 3 | 4) => {
+  const endRoundPad = (slotId: 1 | 2 | 3 | 4, fireTap: boolean) => {
+    const origin = padOriginRef.current[slotId];
+    const wasHeld = Boolean(padHoldRef.current[slotId]);
+    const heldMs = performance.now() - (padDownTimeRef.current[slotId] ?? 0);
+    if (fireTap && wasHeld && heldMs < 165 && (!origin || origin.maxDrag < 22)) {
+      padTapShotRef.current[slotId] = true;
+    }
     padHoldRef.current[slotId] = false;
     padSteerRef.current[slotId] = 0;
-    padOriginXRef.current[slotId] = null;
+    padOriginRef.current[slotId] = null;
     setPressedPads((prev) => ({ ...prev, [slotId]: false }));
   };
 
@@ -942,6 +1539,7 @@ export const GolfGame: React.FC<ActiveGameProps> = ({
     const slot = PLAYER_SLOTS.find((s) => s.id === slotId)!;
     const isMyTurn = activeGolferId === slotId;
     const pressed = Boolean(pressedPads[slotId]);
+    const mult = Math.min(4, Math.max(1, hud.streak));
 
     return (
       <button
@@ -949,9 +1547,9 @@ export const GolfGame: React.FC<ActiveGameProps> = ({
         type="button"
         onPointerDown={(e) => startRoundPad(slotId, e)}
         onPointerMove={(e) => moveRoundPad(slotId, e)}
-        onPointerUp={() => endRoundPad(slotId)}
-        onPointerCancel={() => endRoundPad(slotId)}
-        aria-label={`${slot.label} aim and putt`}
+        onPointerUp={() => endRoundPad(slotId, true)}
+        onPointerCancel={() => endRoundPad(slotId, false)}
+        aria-label={`${slot.label} aim loft and drive`}
         style={{
           ...(isMyTurn || pressed
             ? {
@@ -959,7 +1557,7 @@ export const GolfGame: React.FC<ActiveGameProps> = ({
                 boxShadow: `0 0 34px ${slot.hex}, inset 0 2px 6px rgba(255,255,255,0.65)`,
               }
             : {}),
-          opacity: isMyTurn ? 1 : 0.45,
+          opacity: isMyTurn ? 1 : 0.48,
           color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
           touchAction: 'none',
         }}
@@ -968,10 +1566,15 @@ export const GolfGame: React.FC<ActiveGameProps> = ({
         <div className="flex items-center gap-1 text-sm sm:text-base">
           <Flag className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
+          {mult >= 2 && (
+            <span className="rounded-full bg-amber-300 px-1.5 text-[10px] font-black text-slate-950">
+              x{mult}
+            </span>
+          )}
         </div>
         <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5">
           <Hand className="h-3 w-3" aria-hidden="true" />
-          {isMyTurn ? `Putt · ${hud.totalStrokes} str` : `${hud.totalStrokes} str`}
+          {pressed ? 'Release!' : isMyTurn ? `Shot ${activeShotNum}/3` : `${hud.score} pts`}
         </span>
       </button>
     );
@@ -991,37 +1594,48 @@ export const GolfGame: React.FC<ActiveGameProps> = ({
         centerHud={
           <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
             <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/45 bg-[#141824] px-2.5 py-0.5 font-mono text-xs font-extrabold tabular-nums text-emerald-200 shadow-xs">
-              <Flame className="h-3 w-3 text-amber-300" />
-              Hole {holeIndex + 1}/{HOLES.length}
+              <Wind className="h-3 w-3 text-sky-300" />
+              Hole {holeIndex + 1}/{HOLES.length} · Shot {activeShotNum}/3
             </span>
-            {hudGolfers.map((g) => (
-              <div
-                key={g.id}
-                className={`flex items-center gap-1.5 rounded-full border bg-[#141824] px-2 py-0.5 font-mono text-xs font-extrabold tabular-nums text-white shadow-xs ${
-                  activeGolferId === g.id ? 'ring-2 ring-amber-400' : ''
-                }`}
-                style={{ borderColor: g.color }}
-              >
-                <span
-                  className={`player-badge-round p${g.id} flex h-5 w-5 items-center justify-center text-[10px] font-extrabold`}
-                  style={{
-                    color: g.id === 4 ? '#422006' : g.id === 3 ? '#052E16' : '#FFFFFF',
-                  }}
+            {holeIndex === HOLES.length - 1 && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-500/20 px-2 py-0.5 font-display text-[11px] font-extrabold text-amber-200 animate-pulse">
+                <Zap className="h-3 w-3 text-amber-300" />
+                FINALE 2X
+              </span>
+            )}
+            {hudGolfers.map((g) => {
+              const mult = Math.min(4, Math.max(1, g.streak));
+              return (
+                <div
+                  key={g.id}
+                  className={`flex items-center gap-1.5 rounded-full border bg-[#141824] px-2 py-0.5 font-mono text-xs font-extrabold tabular-nums text-white shadow-xs ${
+                    activeGolferId === g.id ? 'ring-2 ring-amber-400' : ''
+                  }`}
+                  style={{ borderColor: g.color }}
                 >
-                  {g.isAi ? 'AI' : `P${g.id}`}
-                </span>
-                <span>{g.totalStrokes}</span>
-              </div>
-            ))}
+                  <span
+                    className={`player-badge-round p${g.id} flex h-5 w-5 items-center justify-center text-[10px] font-extrabold`}
+                    style={{
+                      color: g.id === 4 ? '#422006' : g.id === 3 ? '#052E16' : '#FFFFFF',
+                    }}
+                  >
+                    {g.isAi ? 'AI' : `P${g.id}`}
+                  </span>
+                  <span>{g.score}</span>
+                  {mult >= 2 && (
+                    <span className="inline-flex items-center gap-0.5 text-[10px] text-amber-300">
+                      <Flame className="h-3 w-3" />x{mult}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
           </div>
         }
       />
 
       <div className="relative flex flex-1 w-full h-full overflow-hidden">
-        <canvas
-          ref={canvasRef}
-          className="block h-full w-full"
-        />
+        <canvas ref={canvasRef} className="block h-full w-full" />
 
         {countdownText && (
           <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">

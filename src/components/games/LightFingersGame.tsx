@@ -497,7 +497,7 @@ export const LightFingersGame: React.FC<ActiveGameProps> = ({
       p.baseX = poisedX;
       p.baseY = poisedY;
 
-      // Long Shaded Cartoon Arm extending all the way from the player's side/corner
+      // Sculpted Tapered Forearm Sleeve extending smoothly from corner
       const armStartX = origin.x - Math.cos(p.angleToCenter) * 40;
       const armStartY = origin.y - Math.sin(p.angleToCenter) * 40;
       const totalArmLen = Math.hypot(hx - armStartX, hy - armStartY);
@@ -506,38 +506,49 @@ export const LightFingersGame: React.FC<ActiveGameProps> = ({
       ctx.translate(armStartX, armStartY);
       ctx.rotate(p.angleToCenter);
 
-      // Arm drop shadow
+      // Organic curved sleeve shadow
       ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
       ctx.beginPath();
-      ctx.roundRect(0, -20, totalArmLen + 8, 48, 22);
+      ctx.moveTo(0, -30);
+      ctx.quadraticCurveTo(totalArmLen * 0.55, -24, totalArmLen, -13);
+      ctx.quadraticCurveTo(totalArmLen + 10, 4, totalArmLen, 21);
+      ctx.quadraticCurveTo(totalArmLen * 0.55, 32, 0, 36);
+      ctx.closePath();
       ctx.fill();
 
-      // Thick-outlined cylindrical sleeve + forearm
-      const sleeveGrad = ctx.createLinearGradient(0, -24, 0, 24);
+      // Thick-outlined tapered sleeve with elbow crease taper
+      const sleeveGrad = ctx.createLinearGradient(0, -28, 0, 28);
       sleeveGrad.addColorStop(0, '#FFFFFF');
-      sleeveGrad.addColorStop(0.18, p.color);
+      sleeveGrad.addColorStop(0.2, p.color);
       sleeveGrad.addColorStop(0.75, p.darkColor);
       sleeveGrad.addColorStop(1, '#090D16');
       ctx.fillStyle = sleeveGrad;
       ctx.strokeStyle = '#090D16';
       ctx.lineWidth = 4.5;
       ctx.beginPath();
-      ctx.roundRect(0, -24, totalArmLen + 6, 48, 22);
+      ctx.moveTo(0, -32);
+      ctx.quadraticCurveTo(totalArmLen * 0.55, -26, totalArmLen - 4, -17);
+      ctx.quadraticCurveTo(totalArmLen + 10, 0, totalArmLen - 4, 17);
+      ctx.quadraticCurveTo(totalArmLen * 0.55, 26, 0, 32);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
-      // Specular sleeve stripe highlight
-      ctx.fillStyle = 'rgba(255,255,255,0.28)';
+      // Tapered glossy sleeve highlight curve
+      ctx.strokeStyle = 'rgba(255,255,255,0.34)';
+      ctx.lineWidth = 6;
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.roundRect(14, -15, Math.max(20, totalArmLen - 28), 9, 5);
-      ctx.fill();
+      ctx.moveTo(18, -16);
+      ctx.quadraticCurveTo(totalArmLen * 0.55, -12, Math.max(24, totalArmLen - 16), -8);
+      ctx.stroke();
       ctx.restore();
 
       // Huge Bold Thick-Outlined Thief Glove (+X points toward center diamond)
       ctx.save();
       ctx.translate(hx, hy);
       ctx.rotate(p.angleToCenter);
-      ctx.scale(1.86, 1.86);
+      ctx.scale(2.05, 2.05);
 
       if (p.stunTimer > 0 && Math.floor(performance.now() * 0.024) % 2 === 0) {
         ctx.globalAlpha = 0.72;
@@ -549,7 +560,7 @@ export const LightFingersGame: React.FC<ActiveGameProps> = ({
       ctx.ellipse(4, 6, 26, 20, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Chunky Colored Wristband Cuff
+      // Flared Sculpted Wristband Cuff
       const cuffGrad = ctx.createLinearGradient(-24, -18, -8, 18);
       cuffGrad.addColorStop(0, '#FFFFFF');
       cuffGrad.addColorStop(0.32, p.color);
@@ -558,7 +569,12 @@ export const LightFingersGame: React.FC<ActiveGameProps> = ({
       ctx.strokeStyle = '#090D16';
       ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.roundRect(-24, -16, 17, 32, 7);
+      ctx.moveTo(-24, -17);
+      ctx.quadraticCurveTo(-15, -19, -8, -14);
+      ctx.quadraticCurveTo(-5, 0, -8, 14);
+      ctx.quadraticCurveTo(-15, 19, -24, 17);
+      ctx.quadraticCurveTo(-27, 0, -24, -17);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
@@ -571,37 +587,56 @@ export const LightFingersGame: React.FC<ActiveGameProps> = ({
       ctx.strokeStyle = '#090D16';
       ctx.lineWidth = 2.5;
 
-      // Palm
+      // Sculpted Palm
       ctx.beginPath();
-      ctx.roundRect(-10, -15, 24, 30, 11);
+      ctx.moveTo(-10, -13);
+      ctx.quadraticCurveTo(2, -17, 13, -13);
+      ctx.quadraticCurveTo(17, 0, 13, 13);
+      ctx.quadraticCurveTo(2, 17, -10, 13);
+      ctx.quadraticCurveTo(-13, 0, -10, -13);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
       // 4 Curved Grabbing Fingers + Opposable Thumb
       const fingerSpread = p.lungingOut ? 1.18 : 0.96;
       [-10.5, -3.5, 3.5, 10.5].forEach((fy, idx) => {
-        const len = idx === 1 || idx === 2 ? 19 : 15;
+        const len = idx === 1 || idx === 2 ? 19.5 : 15.5;
+        const y0 = fy * fingerSpread;
         ctx.beginPath();
-        ctx.roundRect(10, fy * fingerSpread - 3, len, 6, 3);
+        ctx.moveTo(9, y0 - 3.1);
+        ctx.quadraticCurveTo(9 + len * 0.65, y0 - 3.6, 9 + len, y0 - 1.2);
+        ctx.quadraticCurveTo(9 + len + 2.5, y0, 9 + len, y0 + 1.2);
+        ctx.quadraticCurveTo(9 + len * 0.65, y0 + 3.6, 9, y0 + 3.1);
+        ctx.closePath();
         ctx.fill();
         ctx.stroke();
       });
-      // Chunky Thumb
+
+      // Chunky Opposable Thumb
       ctx.save();
       ctx.translate(4, 15);
       ctx.rotate(0.55);
       ctx.beginPath();
-      ctx.roundRect(0, -3.4, 15, 6.8, 3.4);
+      ctx.moveTo(-1, -3.5);
+      ctx.quadraticCurveTo(8, -4.4, 15, -2.2);
+      ctx.quadraticCurveTo(17.5, 0, 15, 2.2);
+      ctx.quadraticCurveTo(8, 4.4, -1, 3.5);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
       ctx.restore();
 
-      // Player Color Knuckle Crest Badge
+      // Player Color Diamond Knuckle Crest Badge
       ctx.fillStyle = p.color;
       ctx.strokeStyle = '#090D16';
       ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.roundRect(-3, -10.5, 8, 21, 4);
+      ctx.moveTo(1, -10);
+      ctx.lineTo(6.5, 0);
+      ctx.lineTo(1, 10);
+      ctx.lineTo(-4.5, 0);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
@@ -615,7 +650,7 @@ export const LightFingersGame: React.FC<ActiveGameProps> = ({
       ctx.strokeStyle = '#090514';
       ctx.lineWidth = 4;
       const lbl = p.stunTimer > 0 ? 'RECOIL!' : `${p.isAi ? 'AI' : `P${p.id}`}: ${p.score}`;
-      const ly = poisedY + (poisedY > CY ? 58 : -48);
+      const ly = poisedY + (poisedY > CY ? 62 : -52);
       ctx.strokeText(lbl, poisedX, ly);
       ctx.fillText(lbl, poisedX, ly);
       ctx.restore();
@@ -642,7 +677,13 @@ export const LightFingersGame: React.FC<ActiveGameProps> = ({
       bg.addColorStop(0.5, '#22104B');
       bg.addColorStop(1, '#090518');
       ctx.fillStyle = bg;
-      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
+      ctx.beginPath();
+      ctx.moveTo(stage.visibleLeft, stage.visibleTop);
+      ctx.lineTo(stage.visibleRight, stage.visibleTop);
+      ctx.lineTo(stage.visibleRight, stage.visibleBottom);
+      ctx.lineTo(stage.visibleLeft, stage.visibleBottom);
+      ctx.closePath();
+      ctx.fill();
 
       // Museum Diamond Parquet Floor Grid across entire viewport
       ctx.strokeStyle = 'rgba(250, 204, 21, 0.08)';
@@ -683,8 +724,22 @@ export const LightFingersGame: React.FC<ActiveGameProps> = ({
       // Gold Vault Perimeter Frame inset around visible screen
       ctx.strokeStyle = domeState === 'OPEN' ? 'rgba(74, 222, 128, 0.35)' : 'rgba(250, 204, 21, 0.28)';
       ctx.lineWidth = 5;
+      const fx = stage.visibleLeft + 10;
+      const fy = stage.visibleTop + 10;
+      const fw = stage.visibleW - 20;
+      const fh = stage.visibleH - 20;
+      const fr = 24;
       ctx.beginPath();
-      ctx.roundRect(stage.visibleLeft + 10, stage.visibleTop + 10, stage.visibleW - 20, stage.visibleH - 20, 24);
+      ctx.moveTo(fx + fr, fy);
+      ctx.lineTo(fx + fw - fr, fy);
+      ctx.quadraticCurveTo(fx + fw, fy, fx + fw, fy + fr);
+      ctx.lineTo(fx + fw, fy + fh - fr);
+      ctx.quadraticCurveTo(fx + fw, fy + fh, fx + fw - fr, fy + fh);
+      ctx.lineTo(fx + fr, fy + fh);
+      ctx.quadraticCurveTo(fx, fy + fh, fx, fy + fh - fr);
+      ctx.lineTo(fx, fy + fr);
+      ctx.quadraticCurveTo(fx, fy, fx + fr, fy);
+      ctx.closePath();
       ctx.stroke();
 
       // Overhead Spotlight Halo onto Center Pedestal

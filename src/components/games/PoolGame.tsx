@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { CircleDot, Flame, Hand, Timer } from 'lucide-react';
+import { CircleDot, Flame, Hand, Timer, Zap } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
+import { syncCanvasBitmap } from '../../utils/canvasStage';
 import { soundEngine } from '../../utils/sound';
-import { beginFullStage, clientToArena, endFullStage, StageFrame } from '../../utils/canvasStage';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
 import { GameTopBar } from './GameTopBar';
@@ -10,7 +10,7 @@ import { useGameModeContext } from './modeContext';
 import { ActiveGameProps, MatchResult } from './types';
 
 interface PoolBall {
-  num: number; // 0 = cue, 1..9 = target balls
+  num: number;
   x: number;
   y: number;
   vx: number;
@@ -19,6 +19,7 @@ interface PoolBall {
   color: string;
   stripe: boolean;
   pocketed: boolean;
+  trail: Array<{ x: number; y: number }>;
 }
 
 interface PoolPlayer {
@@ -33,30 +34,33 @@ interface PoolPlayer {
   scratches: number;
 }
 
-interface PocketFlash {
+interface Shockwave {
   x: number;
   y: number;
+  radius: number;
+  maxRadius: number;
   color: string;
   life: number;
+  maxLife: number;
 }
 
-const ARENA_W = 1040;
-const ARENA_H = 600;
+const ARENA_W = 880;
+const ARENA_H = 560;
 const MATCH_DURATION = 55;
 
-const TABLE_L = 120;
-const TABLE_R = 920;
-const TABLE_T = 84;
-const TABLE_B = 516;
-const BALL_R = 16;
+const TABLE_L = 56;
+const TABLE_R = 824;
+const TABLE_T = 46;
+const TABLE_B = 514;
+const BALL_R = 19;
 
 const POCKETS: Array<{ x: number; y: number }> = [
-  { x: TABLE_L + 6, y: TABLE_T + 6 },
-  { x: (TABLE_L + TABLE_R) / 2, y: TABLE_T - 2 },
-  { x: TABLE_R - 6, y: TABLE_T + 6 },
-  { x: TABLE_L + 6, y: TABLE_B - 6 },
-  { x: (TABLE_L + TABLE_R) / 2, y: TABLE_B + 2 },
-  { x: TABLE_R - 6, y: TABLE_B - 6 },
+  { x: TABLE_L + 7, y: TABLE_T + 7 },
+  { x: (TABLE_L + TABLE_R) / 2, y: TABLE_T - 3 },
+  { x: TABLE_R - 7, y: TABLE_T + 7 },
+  { x: TABLE_L + 7, y: TABLE_B - 7 },
+  { x: (TABLE_L + TABLE_R) / 2, y: TABLE_B + 3 },
+  { x: TABLE_R - 7, y: TABLE_B - 7 },
 ];
 
 const BALL_STYLES: Array<{ num: number; color: string; stripe: boolean }> = [
@@ -71,6 +75,73 @@ const BALL_STYLES: Array<{ num: number; color: string; stripe: boolean }> = [
   { num: 9, color: '#EAB308', stripe: true },
 ];
 
+function computeSafeStage(cssW: number, cssH: number, playerCount: number) {
+  let padSide = 10;
+  let padTop = 8;
+  let padBot = cssW >= 640 ? 124 : 114;
+  if (playerCount >= 2) {
+    const wingW = Math.max(1, cssW - 244);
+    const wingH = Math.max(1, cssH - 16);
+    const sWing = Math.min(wingW / ARENA_W, wingH / ARENA_H);
+    const bandTop = cssW >= 640 ? 122 : 114;
+    const bandW = Math.max(1, cssW - 20);
+    const bandH = Math.max(1, cssH - bandTop * 2);
+    const sBand = Math.min(bandW / ARENA_W, bandH / ARENA_H);
+    if (wingW >= 320 && sWing >= sBand) {
+      padSide = cssW >= 640 ? 124 : 114;
+      padTop = 8;
+      padBot = 8;
+    } else {
+      padSide = 10;
+      padTop = bandTop;
+      padBot = bandTop;
+    }
+  }
+  const availW = Math.max(1, cssW - padSide * 2);
+  const availH = Math.max(1, cssH - padTop - padBot);
+  const scaleView = Math.min(availW / ARENA_W, availH / ARENA_H);
+  const offsetX = padSide + (availW - ARENA_W * scaleView) * 0.5;
+  const offsetY = padTop + (availH - ARENA_H * scaleView) * 0.5;
+  return { scaleView, offsetX, offsetY };
+}
+
+function tracePolygonPath(
+  ctx: CanvasRenderingContext2D,
+  left: number,
+  top: number,
+  right: number,
+  bottom: number
+) {
+  ctx.beginPath();
+  ctx.moveTo(left, top);
+  ctx.lineTo(right, top);
+  ctx.lineTo(right, bottom);
+  ctx.lineTo(left, bottom);
+  ctx.closePath();
+}
+
+function traceCurvedBox(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+) {
+  const cr = Math.min(r, w * 0.4, h * 0.4);
+  ctx.beginPath();
+  ctx.moveTo(x + cr, y);
+  ctx.lineTo(x + w - cr, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + cr);
+  ctx.lineTo(x + w, y + h - cr);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - cr, y + h);
+  ctx.lineTo(x + cr, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - cr);
+  ctx.lineTo(x, y + cr);
+  ctx.quadraticCurveTo(x, y, x + cr, y);
+  ctx.closePath();
+}
+
 function createRack(): PoolBall[] {
   const balls: PoolBall[] = [
     {
@@ -83,26 +154,25 @@ function createRack(): PoolBall[] {
       color: '#FFFDF7',
       stripe: false,
       pocketed: false,
+      trail: [],
     },
   ];
 
-  // Diamond 9-ball style rack centered on foot spot
   const apexX = TABLE_R - 235;
   const apexY = (TABLE_T + TABLE_B) / 2;
   const stepX = BALL_R * 1.78;
-  const stepY = BALL_R * 1.04;
+  const stepY = BALL_R * 1.05;
   const offsets: Array<[number, number]> = [
     [0, 0],
     [1, -1],
     [1, 1],
     [2, -2],
-    [2, 0], // 8-ball center!
+    [2, 0],
     [2, 2],
     [3, -1],
     [3, 1],
     [4, 0],
   ];
-  // Put 8-ball in center slot (index 4)
   const order = [0, 1, 2, 3, 7, 4, 5, 6, 8];
 
   offsets.forEach(([col, row], i) => {
@@ -117,6 +187,7 @@ function createRack(): PoolBall[] {
       color: st.color,
       stripe: st.stripe,
       pocketed: false,
+      trail: [],
     });
   });
 
@@ -136,6 +207,7 @@ export const PoolGame: React.FC<ActiveGameProps> = ({
   const [matchSeed, setMatchSeed] = useState(0);
   const [countdownText, setCountdownText] = useState<string>('3');
   const [timeLeft, setTimeLeft] = useState<number>(MATCH_DURATION);
+  const [isFeverHud, setIsFeverHud] = useState(false);
   const [hudPlayers, setHudPlayers] = useState<PoolPlayer[]>([]);
   const [activeSlotId, setActiveSlotId] = useState<number>(1);
   const [result, setResult] = useState<MatchResult | null>(null);
@@ -149,8 +221,14 @@ export const PoolGame: React.FC<ActiveGameProps> = ({
   const keysHeldRef = useRef<Set<string>>(new Set());
   const padHoldRef = useRef<Record<number, boolean>>({});
   const padSteerRef = useRef<Record<number, number>>({});
-  const padOriginRef = useRef<Record<number, { x: number; pointerId: number } | null>>({});
-  const canvasAimRef = useRef<{ angle: number; shoot: boolean } | null>(null);
+  const padOriginRef = useRef<Record<number, { x: number; pointerId: number; maxDrag: number } | null>>({});
+  const padDownTimeRef = useRef<Record<number, number>>({});
+  const padTapShotRef = useRef<Record<number, boolean>>({});
+  const canvasAimRef = useRef<{ angle: number } | null>(null);
+  const cuePosRef = useRef<{ x: number; y: number }>({
+    x: TABLE_L + 195,
+    y: (TABLE_T + TABLE_B) / 2,
+  });
 
   const togglePause = useCallback(() => {
     if (resultRef.current) return;
@@ -173,6 +251,7 @@ export const PoolGame: React.FC<ActiveGameProps> = ({
     isPausedRef.current = false;
     setIsPaused(false);
     setResult(null);
+    setIsFeverHud(false);
     setCountdownText('3');
     setTimeLeft(MATCH_DURATION);
     setMatchSeed((s) => s + 1);
@@ -205,22 +284,31 @@ export const PoolGame: React.FC<ActiveGameProps> = ({
     let phase: 'AIM' | 'ROLLING' = 'AIM';
     let aimAngle = 0;
     let charging = false;
-    let power = 0.25;
+    let power = 0.28;
     let powerDir = 1;
     let pocketedThisShot = 0;
     let scratchedThisShot = false;
     let aiWaitTimer = 0.65;
     let aiTargetAngle = 0;
     let aiDesiredPower = 0.72;
+    let screenShake = 0;
+    let frenzyStarted = false;
 
-    const flashes: PocketFlash[] = [];
-    const particles: Array<{ x: number; y: number; vx: number; vy: number; color: string; life: number; size: number }> = [];
+    const shockwaves: Shockwave[] = [];
+    const particles: Array<{
+      x: number;
+      y: number;
+      vx: number;
+      vy: number;
+      color: string;
+      life: number;
+      size: number;
+    }> = [];
     const callouts: Array<{ x: number; y: number; text: string; color: string; life: number }> = [];
 
     let countdownTimer = 2.0;
     let lastCountdown = 3;
     let remaining = MATCH_DURATION;
-    let elapsed = 0;
     let hudSyncTimer = 0;
     let finished = false;
     let rafId = 0;
@@ -234,40 +322,52 @@ export const PoolGame: React.FC<ActiveGameProps> = ({
     syncHud();
     soundEngine.playCountdownTick(false);
 
-    const spawnBurst = (x: number, y: number, color: string, count = 14) => {
-      if (particles.length > 80) particles.splice(0, particles.length - 80);
+    const spawnBurst = (x: number, y: number, color: string, count = 16) => {
+      if (particles.length > 100) particles.splice(0, particles.length - 100);
       for (let i = 0; i < count; i++) {
         const a = Math.random() * Math.PI * 2;
-        const s = 50 + Math.random() * 190;
+        const s = 60 + Math.random() * 210;
         particles.push({
           x,
           y,
           vx: Math.cos(a) * s,
           vy: Math.sin(a) * s,
           color: i % 3 === 0 ? '#FDE047' : color,
-          life: 0.35 + Math.random() * 0.3,
-          size: 2.5 + Math.random() * 3.5,
+          life: 0.38 + Math.random() * 0.3,
+          size: 3 + Math.random() * 4,
         });
       }
+    };
+
+    const spawnWave = (x: number, y: number, color: string, maxRadius = 68) => {
+      if (shockwaves.length >= 20) shockwaves.shift();
+      shockwaves.push({
+        x,
+        y,
+        radius: 10,
+        maxRadius,
+        color,
+        life: 0.42,
+        maxLife: 0.42,
+      });
     };
 
     const pickBestAiShot = (): { angle: number; pwr: number } => {
       const cue = balls[0];
       const targets = balls.filter((b) => b.num > 0 && !b.pocketed);
-      if (targets.length === 0) return { angle: 0, pwr: 0.7 };
+      if (targets.length === 0) return { angle: 0, pwr: 0.72 };
 
       let bestScore = -Infinity;
       let bestAngle = 0;
-      let bestPwr = 0.75;
+      let bestPwr = 0.76;
 
       for (const t of targets) {
         for (const p of POCKETS) {
           const toPocketX = p.x - t.x;
           const toPocketY = p.y - t.y;
           const distP = Math.hypot(toPocketX, toPocketY);
-          const nx = toPocketX / distP;
-          const ny = toPocketY / distP;
-          // Ghost ball impact spot behind target ball
+          const nx = toPocketX / Math.max(1, distP);
+          const ny = toPocketY / Math.max(1, distP);
           const ghostX = t.x - nx * (BALL_R * 2);
           const ghostY = t.y - ny * (BALL_R * 2);
           const toGhostX = ghostX - cue.x;
@@ -276,15 +376,14 @@ export const PoolGame: React.FC<ActiveGameProps> = ({
           const cux = toGhostX / Math.max(1, distC);
           const cuy = toGhostY / Math.max(1, distC);
 
-          // Alignment dot product (higher = straighter cut shot!)
           const align = cux * nx + cuy * ny;
-          if (align < 0.28) continue;
+          if (align < 0.25) continue;
 
-          const score = align * 120 - distP * 0.12 - distC * 0.08 + (t.num === 8 ? 20 : 0);
+          const score = align * 130 - distP * 0.11 - distC * 0.08 + (t.num === 8 || t.num === 9 ? 25 : 0);
           if (score > bestScore) {
             bestScore = score;
-            bestAngle = Math.atan2(toGhostY, toGhostX) + (Math.random() - 0.5) * 0.045;
-            bestPwr = Math.min(0.92, Math.max(0.5, 0.45 + (distC + distP) / 1100));
+            bestAngle = Math.atan2(toGhostY, toGhostX) + (Math.random() - 0.5) * 0.04;
+            bestPwr = Math.min(0.94, Math.max(0.52, 0.48 + (distC + distP) / 1080));
           }
         }
       }
@@ -299,136 +398,172 @@ export const PoolGame: React.FC<ActiveGameProps> = ({
     const shootCue = (pwr: number, angle: number) => {
       const cue = balls[0];
       if (cue.pocketed) return;
-      const spd = 340 + pwr * 860;
+      const spd = 380 + pwr * 920;
       cue.vx = Math.cos(angle) * spd;
       cue.vy = Math.sin(angle) * spd;
       phase = 'ROLLING';
       pocketedThisShot = 0;
       scratchedThisShot = false;
       charging = false;
-      power = 0.25;
+      power = 0.28;
+      screenShake = Math.max(screenShake, 4 + pwr * 5);
       soundEngine.playPoolShot();
     };
 
-    const drawPoolTable = (goldenRack: boolean, stage: StageFrame) => {
-      // Dark billiard lounge floor backdrop
-      const room = ctx.createRadialGradient(
-        ARENA_W / 2,
-        ARENA_H / 2,
-        120,
-        ARENA_W / 2,
-        ARENA_H / 2,
-        Math.max(stage.visibleW, stage.visibleH) * 0.65
+    const drawPoolTable = (goldenRack: boolean) => {
+      // Ambient deep shadow under cabinet
+      ctx.fillStyle = 'rgba(0,0,0,0.58)';
+      traceCurvedBox(
+        ctx,
+        TABLE_L - 44,
+        TABLE_T - 30,
+        TABLE_R - TABLE_L + 88,
+        TABLE_B - TABLE_T + 74,
+        34
       );
-      room.addColorStop(0, '#0E291D');
-      room.addColorStop(0.65, '#071710');
-      room.addColorStop(1, '#020806');
-      ctx.fillStyle = room;
-      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
-
-      // Mahogany & Brass outer cabinet
-      ctx.fillStyle = 'rgba(0,0,0,0.6)';
-      ctx.beginPath();
-      ctx.roundRect(TABLE_L - 40, TABLE_T - 34, TABLE_R - TABLE_L + 80, TABLE_B - TABLE_T + 80, 32);
       ctx.fill();
 
+      // Mahogany outer cabinet with bold #090514 outline
       const wood = ctx.createLinearGradient(TABLE_L - 36, TABLE_T - 36, TABLE_R + 36, TABLE_B + 36);
-      wood.addColorStop(0, '#92400E');
+      wood.addColorStop(0, '#9A4815');
       wood.addColorStop(0.5, '#6B2F0C');
       wood.addColorStop(1, '#3B1805');
       ctx.fillStyle = wood;
-      ctx.strokeStyle = goldenRack ? '#FDE047' : '#D97706';
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.roundRect(TABLE_L - 34, TABLE_T - 34, TABLE_R - TABLE_L + 68, TABLE_B - TABLE_T + 68, 28);
+      traceCurvedBox(
+        ctx,
+        TABLE_L - 36,
+        TABLE_T - 34,
+        TABLE_R - TABLE_L + 72,
+        TABLE_B - TABLE_T + 68,
+        28
+      );
       ctx.fill();
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 4;
       ctx.stroke();
 
-      // Brass corner rail brackets & inlaid diamond sights
+      // Inner brass rail trim
+      ctx.strokeStyle = goldenRack ? '#FDE047' : '#F59E0B';
+      ctx.lineWidth = 2.4;
+      traceCurvedBox(
+        ctx,
+        TABLE_L - 28,
+        TABLE_T - 26,
+        TABLE_R - TABLE_L + 56,
+        TABLE_B - TABLE_T + 52,
+        22
+      );
+      ctx.stroke();
+
+      // Brass inlaid diamond sights on top/bottom & left/right rails
       ctx.fillStyle = '#FCD34D';
-      for (const frac of [0.25, 0.75]) {
-        for (const sub of [0.25, 0.5, 0.75]) {
-          const sx = TABLE_L + (TABLE_R - TABLE_L) * (frac === 0.25 ? sub * 0.5 : 0.5 + sub * 0.5);
-          for (const sy of [TABLE_T - 17, TABLE_B + 17]) {
-            ctx.beginPath();
-            ctx.moveTo(sx, sy - 4);
-            ctx.lineTo(sx + 4, sy);
-            ctx.lineTo(sx, sy + 4);
-            ctx.lineTo(sx - 4, sy);
-            ctx.closePath();
-            ctx.fill();
-          }
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 1.4;
+      for (const frac of [0.16, 0.33, 0.67, 0.84]) {
+        const sx = TABLE_L + (TABLE_R - TABLE_L) * frac;
+        for (const sy of [TABLE_T - 17, TABLE_B + 17]) {
+          ctx.beginPath();
+          ctx.moveTo(sx, sy - 4.5);
+          ctx.lineTo(sx + 5, sy);
+          ctx.lineTo(sx, sy + 4.5);
+          ctx.lineTo(sx - 5, sy);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+      for (const frac of [0.25, 0.5, 0.75]) {
+        const sy = TABLE_T + (TABLE_B - TABLE_T) * frac;
+        for (const sx of [TABLE_L - 18, TABLE_R + 18]) {
+          ctx.beginPath();
+          ctx.moveTo(sx, sy - 5);
+          ctx.lineTo(sx + 4.5, sy);
+          ctx.lineTo(sx, sy + 5);
+          ctx.lineTo(sx - 4.5, sy);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
         }
       }
 
       // Tournament Emerald Baize Felt with overhead lamp spotlight
       const felt = ctx.createRadialGradient(ARENA_W / 2, ARENA_H / 2, 40, ARENA_W / 2, ARENA_H / 2, 460);
       felt.addColorStop(0, goldenRack ? '#15803D' : '#16A34A');
-      felt.addColorStop(0.6, '#0F6A35');
+      felt.addColorStop(0.62, '#0E6834');
       felt.addColorStop(1, '#064E29');
       ctx.fillStyle = felt;
-      ctx.strokeStyle = '#04391D';
-      ctx.lineWidth = 5;
-      ctx.beginPath();
-      ctx.roundRect(TABLE_L, TABLE_T, TABLE_R - TABLE_L, TABLE_B - TABLE_T, 14);
+      traceCurvedBox(ctx, TABLE_L, TABLE_T, TABLE_R - TABLE_L, TABLE_B - TABLE_T, 16);
       ctx.fill();
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 4;
       ctx.stroke();
 
-      // Head string & foot spot
-      ctx.strokeStyle = 'rgba(255,255,255,0.2)';
+      // Head string line & foot spot medallion
+      ctx.strokeStyle = 'rgba(255,255,255,0.22)';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(TABLE_L + 195, TABLE_T + 10);
-      ctx.lineTo(TABLE_L + 195, TABLE_B - 10);
+      ctx.moveTo(TABLE_L + 195, TABLE_T + 12);
+      ctx.lineTo(TABLE_L + 195, TABLE_B - 12);
       ctx.stroke();
 
-      ctx.fillStyle = 'rgba(255,255,255,0.35)';
+      ctx.fillStyle = 'rgba(255,255,255,0.4)';
       ctx.beginPath();
-      ctx.arc(TABLE_R - 235, (TABLE_T + TABLE_B) / 2, 4, 0, Math.PI * 2);
+      ctx.arc(TABLE_R - 235, (TABLE_T + TABLE_B) / 2, 5, 0, Math.PI * 2);
       ctx.fill();
 
       // 6 Deep Leather Pockets with Golden Brass Rim Plates
       for (const pk of POCKETS) {
         ctx.fillStyle = '#B45309';
         ctx.beginPath();
-        ctx.arc(pk.x, pk.y, 24, 0, Math.PI * 2);
+        ctx.arc(pk.x, pk.y, 27, 0, Math.PI * 2);
         ctx.fill();
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 2.6;
+        ctx.stroke();
 
         ctx.fillStyle = '#05080F';
+        ctx.beginPath();
+        ctx.arc(pk.x, pk.y, 22, 0, Math.PI * 2);
+        ctx.fill();
         ctx.strokeStyle = '#FCD34D';
         ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(pk.x, pk.y, 20, 0, Math.PI * 2);
-        ctx.fill();
         ctx.stroke();
-      }
-
-      for (const fl of flashes) {
-        ctx.save();
-        ctx.globalAlpha = fl.life * 2;
-        ctx.strokeStyle = fl.color;
-        ctx.lineWidth = 4;
-        ctx.beginPath();
-        ctx.arc(fl.x, fl.y, 24 + (0.45 - fl.life) * 45, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
       }
     };
 
     const drawPoolBall = (b: PoolBall) => {
       if (b.pocketed) return;
+
+      // Motion trail
+      if (b.trail.length > 1) {
+        for (let i = 0; i < b.trail.length; i++) {
+          const pt = b.trail[i];
+          const frac = (i + 1) / b.trail.length;
+          ctx.save();
+          ctx.globalAlpha = frac * 0.24;
+          ctx.fillStyle = b.num === 0 ? '#FFFFFF' : b.color;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, b.r * 0.72 * frac, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
       ctx.save();
       ctx.translate(b.x, b.y);
 
       // Felt drop shadow
-      ctx.fillStyle = 'rgba(2, 24, 14, 0.48)';
+      ctx.fillStyle = 'rgba(2, 24, 14, 0.5)';
       ctx.beginPath();
-      ctx.ellipse(3, 5, b.r * 1.02, b.r * 0.85, 0, 0, Math.PI * 2);
+      ctx.ellipse(3.5, 5.5, b.r * 1.04, b.r * 0.86, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // 3D Sphere Gradient Shading
       if (b.stripe) {
-        ctx.fillStyle = '#FFFDF7';
+        const g = ctx.createRadialGradient(-b.r * 0.35, -b.r * 0.35, 2, 0, 0, b.r);
+        g.addColorStop(0, '#FFFFFF');
+        g.addColorStop(0.7, '#F1EFE6');
+        g.addColorStop(1, '#CBD5E1');
+        ctx.fillStyle = g;
         ctx.beginPath();
         ctx.arc(0, 0, b.r, 0, Math.PI * 2);
         ctx.fill();
@@ -438,13 +573,12 @@ export const PoolGame: React.FC<ActiveGameProps> = ({
         ctx.arc(0, 0, b.r, 0, Math.PI * 2);
         ctx.clip();
         ctx.fillStyle = b.color;
-        ctx.beginPath();
-        ctx.roundRect(-b.r, -b.r * 0.48, b.r * 2, b.r * 0.96, 4);
+        traceCurvedBox(ctx, -b.r - 2, -b.r * 0.5, b.r * 2 + 4, b.r, 4);
         ctx.fill();
         ctx.restore();
       } else {
         const g = ctx.createRadialGradient(-b.r * 0.35, -b.r * 0.35, 2, 0, 0, b.r);
-        g.addColorStop(0, b.num === 0 ? '#FFFFFF' : '#FFFFFF');
+        g.addColorStop(0, '#FFFFFF');
         g.addColorStop(0.28, b.color);
         g.addColorStop(1, '#090D16');
         ctx.fillStyle = g;
@@ -453,35 +587,38 @@ export const PoolGame: React.FC<ActiveGameProps> = ({
         ctx.fill();
       }
 
-      ctx.strokeStyle = 'rgba(15,23,42,0.55)';
-      ctx.lineWidth = 1.4;
+      // Bold ink outline
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
       ctx.arc(0, 0, b.r, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Crisp Number Medallion
+      // Number medallion
       if (b.num > 0) {
         ctx.fillStyle = '#FFFFFF';
         ctx.beginPath();
-        ctx.arc(0, 0, 7, 0, Math.PI * 2);
+        ctx.arc(0, 0, 8.5, 0, Math.PI * 2);
         ctx.fill();
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
         ctx.fillStyle = '#0F172A';
-        ctx.font = '900 9.5px "Outfit", sans-serif';
+        ctx.font = '900 11px "Outfit", sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(String(b.num), 0, 0.5);
       } else {
-        // Cue ball spin dot
         ctx.fillStyle = '#EF4444';
         ctx.beginPath();
-        ctx.arc(4, -3, 2, 0, Math.PI * 2);
+        ctx.arc(4.5, -3.5, 2.5, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Glossy reflection dot
-      ctx.fillStyle = 'rgba(255,255,255,0.68)';
+      // Glossy specular dot
+      ctx.fillStyle = 'rgba(255,255,255,0.72)';
       ctx.beginPath();
-      ctx.ellipse(-4.5, -5, 3.6, 2.2, -0.5, 0, Math.PI * 2);
+      ctx.ellipse(-5.5, -6, 4.2, 2.5, -0.5, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.restore();
@@ -491,10 +628,9 @@ export const PoolGame: React.FC<ActiveGameProps> = ({
       const cue = balls[0];
       if (phase !== 'AIM' || cue.pocketed) return;
 
-      // Dotted trajectory preview ray
       const dx = Math.cos(aimAngle);
       const dy = Math.sin(aimAngle);
-      let rayDist = 480;
+      let rayDist = 520;
       let hitBall: PoolBall | null = null;
 
       for (const b of balls) {
@@ -513,10 +649,19 @@ export const PoolGame: React.FC<ActiveGameProps> = ({
         }
       }
 
-      // Clamp to cushion rails
       if (!hitBall) {
-        const tx = dx > 0.001 ? (TABLE_R - BALL_R - cue.x) / dx : dx < -0.001 ? (TABLE_L + BALL_R - cue.x) / dx : 9999;
-        const ty = dy > 0.001 ? (TABLE_B - BALL_R - cue.y) / dy : dy < -0.001 ? (TABLE_T + BALL_R - cue.y) / dy : 9999;
+        const tx =
+          dx > 0.001
+            ? (TABLE_R - BALL_R - cue.x) / dx
+            : dx < -0.001
+              ? (TABLE_L + BALL_R - cue.x) / dx
+              : 9999;
+        const ty =
+          dy > 0.001
+            ? (TABLE_B - BALL_R - cue.y) / dy
+            : dy < -0.001
+              ? (TABLE_T + BALL_R - cue.y) / dy
+              : 9999;
         rayDist = Math.min(rayDist, Math.max(0, tx), Math.max(0, ty));
       }
 
@@ -525,18 +670,18 @@ export const PoolGame: React.FC<ActiveGameProps> = ({
 
       ctx.save();
       ctx.strokeStyle = activePlayer.color;
-      ctx.lineWidth = 2.4;
-      ctx.setLineDash([7, 7]);
+      ctx.lineWidth = 3;
+      ctx.setLineDash([8, 7]);
       ctx.beginPath();
       ctx.moveTo(cue.x, cue.y);
       ctx.lineTo(endX, endY);
       ctx.stroke();
 
-      // Ghost ball circle
+      // Ghost impact ring
       ctx.setLineDash([]);
-      ctx.globalAlpha = 0.72;
+      ctx.globalAlpha = 0.8;
       ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
       ctx.arc(endX, endY, BALL_R, 0, Math.PI * 2);
       ctx.stroke();
@@ -544,62 +689,73 @@ export const PoolGame: React.FC<ActiveGameProps> = ({
       if (hitBall) {
         const postA = Math.atan2(hitBall.y - endY, hitBall.x - endX);
         ctx.strokeStyle = '#FDE047';
+        ctx.lineWidth = 3;
         ctx.beginPath();
         ctx.moveTo(hitBall.x, hitBall.y);
-        ctx.lineTo(hitBall.x + Math.cos(postA) * 58, hitBall.y + Math.sin(postA) * 58);
+        ctx.lineTo(hitBall.x + Math.cos(postA) * 76, hitBall.y + Math.sin(postA) * 76);
         ctx.stroke();
       }
       ctx.restore();
 
-      // Tapered Maple & Ebony Inlaid Pool Cue Stick
-      const pullback = charging ? 16 + power * 62 : 16;
+      // Crescent radial power arc around cue ball when charging
+      if (charging) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(9, 5, 20, 0.72)';
+        ctx.lineWidth = 10;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(cue.x, cue.y, BALL_R + 14, aimAngle - 0.85, aimAngle + 0.85);
+        ctx.stroke();
+
+        ctx.strokeStyle = power > 0.78 ? '#EF4444' : power > 0.48 ? '#FACC15' : '#22C55E';
+        ctx.lineWidth = 5.5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(cue.x, cue.y, BALL_R + 14, aimAngle - 0.85, aimAngle - 0.85 + 1.7 * power);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Tapered Maple & Ebony Cue Stick with bold outline
+      const pullback = charging ? 20 + power * 68 : 20;
       ctx.save();
       ctx.translate(cue.x, cue.y);
       ctx.rotate(aimAngle + Math.PI);
 
-      // Cue shadow
       ctx.strokeStyle = 'rgba(0,0,0,0.45)';
-      ctx.lineWidth = 7;
+      ctx.lineWidth = 9;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(pullback + 4, 5);
-      ctx.lineTo(pullback + 224, 5);
+      ctx.moveTo(pullback + 4, 6);
+      ctx.lineTo(pullback + 238, 6);
       ctx.stroke();
 
-      // Tapered shaft + ebony butt inlay
-      const cueGrad = ctx.createLinearGradient(pullback, 0, pullback + 220, 0);
+      const cueGrad = ctx.createLinearGradient(pullback, 0, pullback + 236, 0);
       cueGrad.addColorStop(0, '#FFFBEB');
-      cueGrad.addColorStop(0.55, '#FDE68A');
-      cueGrad.addColorStop(0.6, activePlayer.color);
+      cueGrad.addColorStop(0.54, '#FDE68A');
+      cueGrad.addColorStop(0.58, activePlayer.color);
       cueGrad.addColorStop(0.7, '#1E1B18');
       cueGrad.addColorStop(1, '#451A03');
 
       ctx.fillStyle = cueGrad;
       ctx.beginPath();
-      ctx.moveTo(pullback, -2.5);
-      ctx.lineTo(pullback + 220, -6);
-      ctx.lineTo(pullback + 220, 6);
-      ctx.lineTo(pullback, 2.5);
+      ctx.moveTo(pullback, -3);
+      ctx.lineTo(pullback + 236, -7);
+      ctx.quadraticCurveTo(pullback + 242, 0, pullback + 236, 7);
+      ctx.lineTo(pullback, 3);
       ctx.closePath();
       ctx.fill();
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
 
-      // Blue chalked leather tip
+      // Chalked rounded leather tip
       ctx.fillStyle = '#38BDF8';
       ctx.beginPath();
-      ctx.roundRect(pullback - 3.5, -2.6, 4.5, 5.2, 1.5);
+      ctx.arc(pullback - 1, 0, 3.4, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
 
-      // Power meter bar floating gently beside butt when charging
-      if (charging) {
-        ctx.fillStyle = '#0F172A';
-        ctx.beginPath();
-        ctx.roundRect(pullback + 45, 14, 110, 10, 5);
-        ctx.fill();
-        ctx.fillStyle = power > 0.78 ? '#EF4444' : power > 0.45 ? '#FACC15' : '#22C55E';
-        ctx.beginPath();
-        ctx.roundRect(pullback + 47, 16, 106 * power, 6, 3);
-        ctx.fill();
-      }
       ctx.restore();
     };
 
@@ -643,7 +799,7 @@ export const PoolGame: React.FC<ActiveGameProps> = ({
         subline: '55-Second Tournament Baize Billiards Clash complete.',
         highlights: [
           `Balls Pocketed: ${totalPocketed}`,
-          `Peak Streak: ${peakStreak}`,
+          `Peak Streak: x${Math.max(1, peakStreak)}`,
           `Scratches: ${totalScratches}`,
         ],
         winningHumanIds,
@@ -652,7 +808,7 @@ export const PoolGame: React.FC<ActiveGameProps> = ({
           name: p.name,
           isAi: p.isAi,
           colorHex: p.color,
-          scoreLabel: `${p.score} PTS · ${p.pocketedCount}🎱`,
+          scoreLabel: `${p.score} PTS · ${p.pocketedCount} balls`,
           numericScore: p.score,
           isWinner: isTeamWinner(p),
         })),
@@ -666,307 +822,391 @@ export const PoolGame: React.FC<ActiveGameProps> = ({
       const dt = Math.min(0.032, (now - lastTime) / 1000);
       lastTime = now;
 
-      if (isPausedRef.current) {
-        rafId = requestAnimationFrame(tick);
-        return;
-      }
+      if (!isPausedRef.current) {
+        if (countdownTimer > 0) {
+          countdownTimer -= dt;
+          const ceil = Math.ceil(countdownTimer);
+          if (ceil !== lastCountdown && ceil > 0) {
+            lastCountdown = ceil;
+            setCountdownText(String(ceil));
+            soundEngine.playCountdownTick(false);
+          }
+          if (countdownTimer <= 0) {
+            setCountdownText('BREAK!');
+            soundEngine.playCountdownTick(true);
+            if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
+            countdownClearTimer = window.setTimeout(() => setCountdownText(''), 520);
+          }
+        } else if (!finished) {
+          remaining = Math.max(0, remaining - dt);
+          const goldenRack = remaining <= 10;
+          if (goldenRack && !frenzyStarted) {
+            frenzyStarted = true;
+            setIsFeverHud(true);
+            soundEngine.playFrenzyAlert();
+            screenShake = Math.max(screenShake, 7);
+            callouts.push({
+              x: ARENA_W / 2,
+              y: ARENA_H / 2 - 40,
+              text: 'GOLDEN RACK 2X!',
+              color: '#FDE047',
+              life: 1.2,
+            });
+          }
 
-      elapsed += dt;
+          const activeP = players[turnIdx];
+          const keys = keysHeldRef.current;
 
-      if (countdownTimer > 0) {
-        countdownTimer -= dt;
-        const ceil = Math.ceil(countdownTimer);
-        if (ceil !== lastCountdown && ceil > 0) {
-          lastCountdown = ceil;
-          setCountdownText(String(ceil));
-          soundEngine.playCountdownTick(false);
-        }
-        if (countdownTimer <= 0) {
-          setCountdownText('BREAK!');
-          soundEngine.playCountdownTick(true);
-          if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
-          countdownClearTimer = window.setTimeout(() => setCountdownText(''), 520);
-        }
-      } else if (!finished) {
-        remaining = Math.max(0, remaining - dt);
-        const goldenRack = remaining <= 10;
-        const activeP = players[turnIdx];
-        const keys = keysHeldRef.current;
+          if (phase === 'AIM') {
+            cuePosRef.current = { x: balls[0].x, y: balls[0].y };
+            if (activeP.isAi) {
+              if (aiWaitTimer === 0.65) {
+                const best = pickBestAiShot();
+                aiTargetAngle = best.angle;
+                aiDesiredPower = best.pwr;
+              }
+              aiWaitTimer -= dt;
+              const rawDiff = aiTargetAngle - aimAngle;
+              const diff = Math.atan2(Math.sin(rawDiff), Math.cos(rawDiff));
+              aimAngle += diff * Math.min(1, dt * 7);
+              charging = aiWaitTimer < 0.3;
+              power = aiDesiredPower;
+              if (aiWaitTimer <= 0) {
+                shootCue(aiDesiredPower, aiTargetAngle);
+                aiWaitTimer = 0.65;
+              }
+            } else {
+              const cAim = canvasAimRef.current;
+              if (cAim) {
+                const rawDiff = cAim.angle - aimAngle;
+                const diff = Math.atan2(Math.sin(rawDiff), Math.cos(rawDiff));
+                aimAngle += diff * Math.min(1, dt * 16);
+                if (Math.abs(diff) < 0.005) canvasAimRef.current = null;
+              }
 
-        if (phase === 'AIM') {
-          if (activeP.isAi) {
-            if (aiWaitTimer === 0.65) {
-              const best = pickBestAiShot();
-              aiTargetAngle = best.angle;
-              aiDesiredPower = best.pwr;
-            }
-            aiWaitTimer -= dt;
-            // Smoothly rotate cue toward AI target angle
-            const rawDiff = aiTargetAngle - aimAngle;
-            const diff = Math.atan2(Math.sin(rawDiff), Math.cos(rawDiff));
-            aimAngle += diff * Math.min(1, dt * 7);
-            charging = aiWaitTimer < 0.3;
-            power = aiDesiredPower;
-            if (aiWaitTimer <= 0) {
-              shootCue(aiDesiredPower, aiTargetAngle);
-              aiWaitTimer = 0.65;
+              let steer = 0;
+              if (activeP.id === 1) {
+                if (keys.has('a') || keys.has('w')) steer -= 1;
+                if (keys.has('d') || keys.has('s')) steer += 1;
+              } else if (activeP.id === 2) {
+                if (keys.has('arrowleft') || keys.has('arrowup')) steer -= 1;
+                if (keys.has('arrowright') || keys.has('arrowdown')) steer += 1;
+              } else if (activeP.id === 3) {
+                if (keys.has('j') || keys.has('i')) steer -= 1;
+                if (keys.has('l') || keys.has('k')) steer += 1;
+              } else if (activeP.id === 4) {
+                if (keys.has('f') || keys.has('t')) steer -= 1;
+                if (keys.has('h') || keys.has('g')) steer += 1;
+              }
+              const padS = padSteerRef.current[activeP.id] ?? 0;
+              const totalSteer = Math.abs(steer) > 0 ? steer : padS;
+              if (Math.abs(totalSteer) > 0.01) {
+                canvasAimRef.current = null;
+                aimAngle += totalSteer * 1.45 * dt;
+              }
+
+              const holdKey =
+                (activeP.id === 1 && keys.has(' ')) ||
+                (activeP.id === 2 && keys.has('enter')) ||
+                (activeP.id === 3 && keys.has('u')) ||
+                (activeP.id === 4 && keys.has('r')) ||
+                Boolean(padHoldRef.current[activeP.id]);
+
+              if (padTapShotRef.current[activeP.id]) {
+                padTapShotRef.current[activeP.id] = false;
+                shootCue(charging ? Math.max(0.45, power) : 0.72, aimAngle);
+              } else if (holdKey) {
+                charging = true;
+                power += powerDir * dt * 0.88;
+                if (power >= 1) {
+                  power = 1;
+                  powerDir = -1;
+                } else if (power <= 0.24) {
+                  power = 0.24;
+                  powerDir = 1;
+                }
+              } else if (charging) {
+                shootCue(Math.max(0.32, power), aimAngle);
+              }
             }
           } else {
-            // Optional canvas aim/shoot
-            const cAim = canvasAimRef.current;
-            if (cAim) {
-              aimAngle = cAim.angle;
-              if (cAim.shoot) {
-                canvasAimRef.current = null;
-                shootCue(0.75, aimAngle);
-              }
-            }
+            const subSteps = 3;
+            const subDt = dt / subSteps;
+            let anyMoving = false;
 
-            let steer = 0;
-            if (activeP.id === 1) {
-              if (keys.has('a') || keys.has('w')) steer -= 1;
-              if (keys.has('d') || keys.has('s')) steer += 1;
-            } else if (activeP.id === 2) {
-              if (keys.has('arrowleft') || keys.has('arrowup')) steer -= 1;
-              if (keys.has('arrowright') || keys.has('arrowdown')) steer += 1;
-            } else if (activeP.id === 3) {
-              if (keys.has('j') || keys.has('i')) steer -= 1;
-              if (keys.has('l') || keys.has('k')) steer += 1;
-            } else if (activeP.id === 4) {
-              if (keys.has('f') || keys.has('t')) steer -= 1;
-              if (keys.has('h') || keys.has('g')) steer += 1;
-            }
-            const padS = padSteerRef.current[activeP.id] ?? 0;
-            const totalSteer = Math.abs(steer) > 0 ? steer : padS;
-            aimAngle += totalSteer * 2.1 * dt;
-
-            const holdKey =
-              (activeP.id === 1 && keys.has(' ')) ||
-              (activeP.id === 2 && keys.has('enter')) ||
-              (activeP.id === 3 && keys.has('u')) ||
-              (activeP.id === 4 && keys.has('r')) ||
-              Boolean(padHoldRef.current[activeP.id]);
-
-            if (holdKey) {
-              charging = true;
-              power += powerDir * dt * 1.1;
-              if (power >= 1) {
-                power = 1;
-                powerDir = -1;
-              } else if (power <= 0.2) {
-                power = 0.2;
-                powerDir = 1;
-              }
-            } else if (charging) {
-              shootCue(power, aimAngle);
-            }
-          }
-        } else {
-          // Ball physics sub-steps (3 sub-steps per frame for crisp collisions!)
-          const subSteps = 3;
-          const subDt = dt / subSteps;
-          let anyMoving = false;
-
-          for (let step = 0; step < subSteps; step++) {
-            for (const b of balls) {
-              if (b.pocketed) continue;
-              b.x += b.vx * subDt;
-              b.y += b.vy * subDt;
-              const damp = Math.pow(0.45, subDt);
-              b.vx *= damp;
-              b.vy *= damp;
-              if (Math.hypot(b.vx, b.vy) < 8) {
-                b.vx = 0;
-                b.vy = 0;
-              } else {
-                anyMoving = true;
-              }
-
-              // Check Pockets first
-              for (const pk of POCKETS) {
-                if (Math.hypot(b.x - pk.x, b.y - pk.y) < 24) {
-                  b.pocketed = true;
+            for (let step = 0; step < subSteps; step++) {
+              for (const b of balls) {
+                if (b.pocketed) continue;
+                b.x += b.vx * subDt;
+                b.y += b.vy * subDt;
+                const damp = Math.pow(0.45, subDt);
+                b.vx *= damp;
+                b.vy *= damp;
+                const spd = Math.hypot(b.vx, b.vy);
+                if (spd < 8) {
                   b.vx = 0;
                   b.vy = 0;
-                  if (flashes.length >= 12) flashes.shift();
-                  flashes.push({ x: pk.x, y: pk.y, color: activeP.color, life: 0.45 });
-                  spawnBurst(pk.x, pk.y, b.num === 0 ? '#FB7185' : b.color, 16);
-
-                  if (b.num === 0) {
-                    scratchedThisShot = true;
-                    activeP.scratches += 1;
-                    activeP.streak = 0;
-                    activeP.score = Math.max(0, activeP.score - 10);
-                    if (callouts.length >= 12) callouts.shift();
-                    callouts.push({
-                      x: pk.x,
-                      y: pk.y - 18,
-                      text: 'SCRATCH -10!',
-                      color: '#FB7185',
-                      life: 0.9,
-                    });
-                    soundEngine.playBombHit();
-                  } else {
-                    pocketedThisShot += 1;
-                    activeP.pocketedCount += 1;
-                    activeP.streak += 1;
-                    activeP.bestStreak = Math.max(activeP.bestStreak, activeP.streak);
-                    const base = b.num === 8 || b.num === 9 ? 25 : 15;
-                    const pts = (base + (activeP.streak >= 2 ? 5 : 0)) * (goldenRack ? 2 : 1);
-                    activeP.score += pts;
-                    if (callouts.length >= 12) callouts.shift();
-                    callouts.push({
-                      x: pk.x,
-                      y: pk.y - 18,
-                      text: `+${pts}${goldenRack ? ' x2!' : '!'}`,
-                      color: '#FDE047',
-                      life: 0.95,
-                    });
-                    soundEngine.playPocketDrop();
+                  if (step === 0 && b.trail.length > 0) b.trail.shift();
+                } else {
+                  anyMoving = true;
+                  if (step === 0 && spd > 120) {
+                    b.trail.push({ x: b.x, y: b.y });
+                    if (b.trail.length > 8) b.trail.shift();
                   }
-                  break;
+                }
+
+                for (const pk of POCKETS) {
+                  if (Math.hypot(b.x - pk.x, b.y - pk.y) < 26) {
+                    b.pocketed = true;
+                    b.vx = 0;
+                    b.vy = 0;
+                    b.trail = [];
+                    spawnWave(pk.x, pk.y, b.num === 0 ? '#FB7185' : activeP.color, 72);
+                    spawnBurst(pk.x, pk.y, b.num === 0 ? '#FB7185' : b.color, 18);
+                    screenShake = Math.max(screenShake, 6);
+
+                    if (b.num === 0) {
+                      scratchedThisShot = true;
+                      activeP.scratches += 1;
+                      activeP.streak = 0;
+                      activeP.score = Math.max(0, activeP.score - 10);
+                      if (callouts.length >= 14) callouts.shift();
+                      callouts.push({
+                        x: pk.x,
+                        y: pk.y - 20,
+                        text: 'SCRATCH -10!',
+                        color: '#FB7185',
+                        life: 0.95,
+                      });
+                      soundEngine.playBombHit();
+                    } else {
+                      pocketedThisShot += 1;
+                      activeP.pocketedCount += 1;
+                      activeP.streak = Math.min(4, activeP.streak + 1);
+                      activeP.bestStreak = Math.max(activeP.bestStreak, activeP.streak);
+                      const base = b.num === 8 || b.num === 9 ? 25 : 15;
+                      const pts = (base + (activeP.streak >= 2 ? activeP.streak * 4 : 0)) * (goldenRack ? 2 : 1);
+                      activeP.score += pts;
+                      if (callouts.length >= 14) callouts.shift();
+                      callouts.push({
+                        x: pk.x,
+                        y: pk.y - 20,
+                        text: activeP.streak >= 2 ? `+${pts} (x${activeP.streak})` : `+${pts}!`,
+                        color: '#FDE047',
+                        life: 1.0,
+                      });
+                      soundEngine.playPocketDrop();
+                      if (activeP.streak >= 2) soundEngine.playStreakChime(activeP.streak);
+                    }
+                    break;
+                  }
+                }
+
+                if (b.pocketed) continue;
+
+                if (b.x - b.r < TABLE_L) {
+                  b.x = TABLE_L + b.r;
+                  b.vx = Math.abs(b.vx) * 0.88;
+                  soundEngine.playBallClack(0.35);
+                } else if (b.x + b.r > TABLE_R) {
+                  b.x = TABLE_R - b.r;
+                  b.vx = -Math.abs(b.vx) * 0.88;
+                  soundEngine.playBallClack(0.35);
+                }
+                if (b.y - b.r < TABLE_T) {
+                  b.y = TABLE_T + b.r;
+                  b.vy = Math.abs(b.vy) * 0.88;
+                  soundEngine.playBallClack(0.35);
+                } else if (b.y + b.r > TABLE_B) {
+                  b.y = TABLE_B - b.r;
+                  b.vy = -Math.abs(b.vy) * 0.88;
+                  soundEngine.playBallClack(0.35);
                 }
               }
 
-              if (b.pocketed) continue;
+              for (let i = 0; i < balls.length; i++) {
+                const a = balls[i];
+                if (a.pocketed) continue;
+                for (let j = i + 1; j < balls.length; j++) {
+                  const b = balls[j];
+                  if (b.pocketed) continue;
+                  const dx = b.x - a.x;
+                  const dy = b.y - a.y;
+                  const dist = Math.hypot(dx, dy);
+                  const minD = a.r + b.r;
+                  if (dist < minD && dist > 0.001) {
+                    const nx = dx / dist;
+                    const ny = dy / dist;
+                    const overlap = minD - dist;
+                    a.x -= nx * overlap * 0.5;
+                    a.y -= ny * overlap * 0.5;
+                    b.x += nx * overlap * 0.5;
+                    b.y += ny * overlap * 0.5;
 
-              // Cushion wall bounces
-              if (b.x - b.r < TABLE_L) {
-                b.x = TABLE_L + b.r;
-                b.vx = Math.abs(b.vx) * 0.88;
-                soundEngine.playBallClack(0.35);
-              } else if (b.x + b.r > TABLE_R) {
-                b.x = TABLE_R - b.r;
-                b.vx = -Math.abs(b.vx) * 0.88;
-                soundEngine.playBallClack(0.35);
-              }
-              if (b.y - b.r < TABLE_T) {
-                b.y = TABLE_T + b.r;
-                b.vy = Math.abs(b.vy) * 0.88;
-                soundEngine.playBallClack(0.35);
-              } else if (b.y + b.r > TABLE_B) {
-                b.y = TABLE_B - b.r;
-                b.vy = -Math.abs(b.vy) * 0.88;
-                soundEngine.playBallClack(0.35);
-              }
-            }
-
-            // Elastic Ball-to-Ball Collisions
-            for (let i = 0; i < balls.length; i++) {
-              const a = balls[i];
-              if (a.pocketed) continue;
-              for (let j = i + 1; j < balls.length; j++) {
-                const b = balls[j];
-                if (b.pocketed) continue;
-                const dx = b.x - a.x;
-                const dy = b.y - a.y;
-                const dist = Math.hypot(dx, dy);
-                const minD = a.r + b.r;
-                if (dist < minD && dist > 0.001) {
-                  const nx = dx / dist;
-                  const ny = dy / dist;
-                  const overlap = minD - dist;
-                  a.x -= nx * overlap * 0.5;
-                  a.y -= ny * overlap * 0.5;
-                  b.x += nx * overlap * 0.5;
-                  b.y += ny * overlap * 0.5;
-
-                  const dvx = a.vx - b.vx;
-                  const dvy = a.vy - b.vy;
-                  const relVel = dvx * nx + dvy * ny;
-                  if (relVel > 0) {
-                    const impulse = relVel * 0.96;
-                    a.vx -= impulse * nx;
-                    a.vy -= impulse * ny;
-                    b.vx += impulse * nx;
-                    b.vy += impulse * ny;
-                    if (relVel > 45) {
-                      soundEngine.playBallClack(Math.min(1, relVel / 550));
+                    const dvx = a.vx - b.vx;
+                    const dvy = a.vy - b.vy;
+                    const relVel = dvx * nx + dvy * ny;
+                    if (relVel > 0) {
+                      const impulse = relVel * 0.96;
+                      a.vx -= impulse * nx;
+                      a.vy -= impulse * ny;
+                      b.vx += impulse * nx;
+                      b.vy += impulse * ny;
+                      if (relVel > 45) {
+                        soundEngine.playBallClack(Math.min(1, relVel / 550));
+                        if (relVel > 240) {
+                          spawnWave((a.x + b.x) / 2, (a.y + b.y) / 2, '#FFFFFF', 40);
+                        }
+                      }
                     }
                   }
                 }
               }
             }
+
+            if (!anyMoving) {
+              if (balls[0].pocketed) {
+                balls[0].pocketed = false;
+                balls[0].x = TABLE_L + 195;
+                balls[0].y = (TABLE_T + TABLE_B) / 2;
+                balls[0].vx = 0;
+                balls[0].vy = 0;
+                balls[0].trail = [];
+              }
+
+              const remainingTargets = balls.filter((b) => b.num > 0 && !b.pocketed);
+              if (remainingTargets.length === 0) {
+                activeP.score += 30;
+                callouts.push({
+                  x: ARENA_W / 2,
+                  y: ARENA_H / 2 - 20,
+                  text: 'TABLE CLEARED +30!',
+                  color: '#FDE047',
+                  life: 1.15,
+                });
+                balls = createRack();
+              }
+
+              if (pocketedThisShot === 0 || scratchedThisShot) {
+                if (pocketedThisShot === 0) activeP.streak = 0;
+                turnIdx = (turnIdx + 1) % players.length;
+              }
+              phase = 'AIM';
+              aiWaitTimer = 0.65;
+
+              const cue = balls[0];
+              cuePosRef.current = { x: cue.x, y: cue.y };
+              const nearest = balls
+                .filter((b) => b.num > 0 && !b.pocketed)
+                .sort(
+                  (a, b) =>
+                    Math.hypot(a.x - cue.x, a.y - cue.y) - Math.hypot(b.x - cue.x, b.y - cue.y)
+                )[0];
+              if (nearest) {
+                aimAngle = Math.atan2(nearest.y - cue.y, nearest.x - cue.x);
+              }
+              syncHud();
+            }
           }
 
-          if (!anyMoving) {
-            // Re-spot cue ball if scratched
-            if (balls[0].pocketed) {
-              balls[0].pocketed = false;
-              balls[0].x = TABLE_L + 195;
-              balls[0].y = (TABLE_T + TABLE_B) / 2;
-              balls[0].vx = 0;
-              balls[0].vy = 0;
-            }
-
-            // If all 9 object balls cleared, award Table Clear Bonus & re-rack!
-            const remainingTargets = balls.filter((b) => b.num > 0 && !b.pocketed);
-            if (remainingTargets.length === 0) {
-              activeP.score += 25;
-              callouts.push({
-                x: ARENA_W / 2,
-                y: ARENA_H / 2 - 20,
-                text: 'TABLE CLEARED +25!',
-                color: '#FDE047',
-                life: 1.1,
-              });
-              balls = createRack();
-            }
-
-            if (pocketedThisShot === 0 || scratchedThisShot) {
-              if (pocketedThisShot === 0) activeP.streak = 0;
-              turnIdx = (turnIdx + 1) % players.length;
-            }
-            phase = 'AIM';
-            aiWaitTimer = 0.65;
-
-            // Auto-aim toward nearest remaining object ball for convenience
-            const cue = balls[0];
-            const nearest = balls
-              .filter((b) => b.num > 0 && !b.pocketed)
-              .sort((a, b) => Math.hypot(a.x - cue.x, a.y - cue.y) - Math.hypot(b.x - cue.x, b.y - cue.y))[0];
-            if (nearest) {
-              aimAngle = Math.atan2(nearest.y - cue.y, nearest.x - cue.x);
-            }
+          hudSyncTimer += dt;
+          if (hudSyncTimer >= 0.14) {
+            hudSyncTimer = 0;
+            setTimeLeft(Math.ceil(remaining));
             syncHud();
           }
+
+          if (remaining <= 0) {
+            setTimeLeft(0);
+            syncHud();
+            finishMatch();
+          }
         }
 
-        hudSyncTimer += dt;
-        if (hudSyncTimer >= 0.14) {
-          hudSyncTimer = 0;
-          setTimeLeft(Math.ceil(remaining));
-          syncHud();
+        for (let i = shockwaves.length - 1; i >= 0; i--) {
+          const sw = shockwaves[i];
+          sw.life -= dt;
+          const t = 1 - Math.max(0, sw.life / sw.maxLife);
+          sw.radius = 10 + (sw.maxRadius - 10) * t;
+          if (sw.life <= 0) shockwaves.splice(i, 1);
         }
-
-        if (remaining <= 0) {
-          setTimeLeft(0);
-          syncHud();
-          finishMatch();
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const pt = particles[i];
+          pt.x += pt.vx * dt;
+          pt.y += pt.vy * dt;
+          pt.vx *= 0.94;
+          pt.vy *= 0.94;
+          pt.life -= dt;
+          if (pt.life <= 0) particles.splice(i, 1);
         }
+        for (let i = callouts.length - 1; i >= 0; i--) {
+          const c = callouts[i];
+          c.y -= 28 * dt;
+          c.life -= dt;
+          if (c.life <= 0) callouts.splice(i, 1);
+        }
+        screenShake = Math.max(0, screenShake - dt * 26);
       }
 
-      for (let i = flashes.length - 1; i >= 0; i--) {
-        flashes[i].life -= dt;
-        if (flashes[i].life <= 0) flashes.splice(i, 1);
-      }
-      for (let i = particles.length - 1; i >= 0; i--) {
-        const pt = particles[i];
-        pt.x += pt.vx * dt;
-        pt.y += pt.vy * dt;
-        pt.life -= dt;
-        if (pt.life <= 0) particles.splice(i, 1);
-      }
-      for (let i = callouts.length - 1; i >= 0; i--) {
-        const c = callouts[i];
-        c.y -= 26 * dt;
-        c.life -= dt;
-        if (c.life <= 0) callouts.splice(i, 1);
+      // Render Canvas
+      const { cssW, cssH, dpr } = syncCanvasBitmap(canvas);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      // Full-bleed billiard lounge backdrop across cssW x cssH
+      const room = ctx.createRadialGradient(
+        cssW * 0.5,
+        cssH * 0.5,
+        40,
+        cssW * 0.5,
+        cssH * 0.5,
+        Math.max(cssW, cssH) * 0.72
+      );
+      room.addColorStop(0, '#0F3021');
+      room.addColorStop(0.55, '#081A12');
+      room.addColorStop(1, '#030A07');
+      ctx.fillStyle = room;
+      tracePolygonPath(ctx, 0, 0, cssW, cssH);
+      ctx.fill();
+
+      // Overhead warm chandelier spotlight wash
+      const lamp = ctx.createRadialGradient(
+        cssW * 0.5,
+        cssH * 0.48,
+        10,
+        cssW * 0.5,
+        cssH * 0.48,
+        Math.min(cssW, cssH) * 0.45
+      );
+      lamp.addColorStop(0, 'rgba(253, 224, 71, 0.12)');
+      lamp.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = lamp;
+      tracePolygonPath(ctx, 0, 0, cssW, cssH);
+      ctx.fill();
+
+      const { scaleView, offsetX, offsetY } = computeSafeStage(cssW, cssH, playerCount);
+      ctx.save();
+      ctx.translate(offsetX, offsetY);
+      ctx.scale(scaleView, scaleView);
+      if (screenShake > 0.2) {
+        ctx.translate(
+          (Math.random() - 0.5) * screenShake,
+          (Math.random() - 0.5) * screenShake
+        );
       }
 
-      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, '#020806');
       const goldenRack = remaining <= 10 && countdownTimer <= 0;
-      drawPoolTable(goldenRack, stage);
+      drawPoolTable(goldenRack);
+
+      for (const sw of shockwaves) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, sw.life / sw.maxLife) * 0.85;
+        ctx.strokeStyle = sw.color;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
 
       for (const b of balls) drawPoolBall(b);
       if (countdownTimer <= 0 && !finished) drawCueAndAim(players[turnIdx]);
@@ -978,32 +1218,27 @@ export const PoolGame: React.FC<ActiveGameProps> = ({
         ctx.beginPath();
         ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
         ctx.fill();
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
         ctx.restore();
       }
 
       for (const c of callouts) {
         ctx.save();
         ctx.globalAlpha = Math.min(1, c.life * 1.4);
-        ctx.font = '900 18px "Outfit", sans-serif';
+        ctx.font = '900 20px "Outfit", sans-serif';
         ctx.textAlign = 'center';
-        ctx.strokeStyle = '#05080F';
-        ctx.lineWidth = 4;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 5;
         ctx.strokeText(c.text, c.x, c.y);
         ctx.fillStyle = c.color;
         ctx.fillText(c.text, c.x, c.y);
         ctx.restore();
       }
 
-      if (goldenRack && !finished) {
-        ctx.save();
-        ctx.font = '900 16px "Outfit", sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillStyle = '#FDE047';
-        ctx.fillText('🎱 GOLDEN RACK · 2X POCKET POINTS! 🎱', ARENA_W / 2, 40);
-        ctx.restore();
-      }
+      ctx.restore();
 
-      endFullStage(ctx);
       rafId = requestAnimationFrame(tick);
     };
 
@@ -1015,6 +1250,7 @@ export const PoolGame: React.FC<ActiveGameProps> = ({
   }, [matchSeed, onMatchComplete, playerCount, selectedMode]);
 
   useEffect(() => {
+    const keyPressTime: Record<string, number> = {};
     const onKeyDown = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase();
       if ((k === 'escape' || k === 'p') && !e.repeat) {
@@ -1022,10 +1258,20 @@ export const PoolGame: React.FC<ActiveGameProps> = ({
         return;
       }
       if (k === ' ' || k.startsWith('arrow')) e.preventDefault();
+      if (!e.repeat && (k === ' ' || k === 'enter' || k === 'u' || k === 'r')) {
+        keyPressTime[k] = performance.now();
+      }
       keysHeldRef.current.add(k);
     };
     const onKeyUp = (e: KeyboardEvent) => {
-      keysHeldRef.current.delete(e.key.toLowerCase());
+      const k = e.key.toLowerCase();
+      keysHeldRef.current.delete(k);
+      const t0 = keyPressTime[k];
+      if (t0 && performance.now() - t0 < 160) {
+        const slot = k === ' ' ? 1 : k === 'enter' ? 2 : k === 'u' ? 3 : k === 'r' ? 4 : 0;
+        if (slot) padTapShotRef.current[slot] = true;
+      }
+      delete keyPressTime[k];
     };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
@@ -1035,19 +1281,20 @@ export const PoolGame: React.FC<ActiveGameProps> = ({
     };
   }, [togglePause]);
 
-  const handleCanvasPointer = (e: React.PointerEvent<HTMLCanvasElement>, shoot: boolean) => {
+  const handleCanvasPointer = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const active = hudPlayers.find((p) => p.id === activeSlotId);
     if (!active || active.isAi) return;
     soundEngine.unlockNow();
-    const { x: cx, y: cy } = clientToArena(canvas, e.clientX, e.clientY, ARENA_W, ARENA_H);
-    // Allow direct angle aiming & clicking toward center
-    const cueApproxX = TABLE_L + 195;
-    const cueApproxY = (TABLE_T + TABLE_B) / 2;
+    const rect = canvas.getBoundingClientRect();
+    const { scaleView, offsetX, offsetY } = computeSafeStage(rect.width, rect.height, playerCount);
+    const cx = (e.clientX - rect.left - offsetX) / scaleView;
+    const cy = (e.clientY - rect.top - offsetY) / scaleView;
+    const cue = cuePosRef.current;
+    if (Math.hypot(cx - cue.x, cy - cue.y) < 10) return;
     canvasAimRef.current = {
-      angle: Math.atan2(cy - cueApproxY, cx - cueApproxX),
-      shoot,
+      angle: Math.atan2(cy - cue.y, cx - cue.x),
     };
   };
 
@@ -1055,18 +1302,28 @@ export const PoolGame: React.FC<ActiveGameProps> = ({
     e.preventDefault();
     soundEngine.unlockNow();
     e.currentTarget.setPointerCapture(e.pointerId);
-    padOriginRef.current[slotId] = { x: e.clientX, pointerId: e.pointerId };
+    padOriginRef.current[slotId] = { x: e.clientX, pointerId: e.pointerId, maxDrag: 0 };
+    padDownTimeRef.current[slotId] = performance.now();
     padHoldRef.current[slotId] = true;
+    padSteerRef.current[slotId] = 0;
     setPressedPads((prev) => ({ ...prev, [slotId]: true }));
   };
 
   const moveRoundPad = (slotId: 1 | 2 | 3 | 4, e: React.PointerEvent<HTMLButtonElement>) => {
     const origin = padOriginRef.current[slotId];
     if (!origin || origin.pointerId !== e.pointerId) return;
-    padSteerRef.current[slotId] = Math.max(-1, Math.min(1, (e.clientX - origin.x) / 30));
+    const dx = e.clientX - origin.x;
+    origin.maxDrag = Math.max(origin.maxDrag, Math.abs(dx));
+    padSteerRef.current[slotId] = Math.abs(dx) > 10 ? Math.max(-1, Math.min(1, dx / 48)) : 0;
   };
 
-  const endRoundPad = (slotId: 1 | 2 | 3 | 4) => {
+  const endRoundPad = (slotId: 1 | 2 | 3 | 4, fireTap: boolean) => {
+    const origin = padOriginRef.current[slotId];
+    const wasHeld = Boolean(padHoldRef.current[slotId]);
+    const heldMs = performance.now() - (padDownTimeRef.current[slotId] ?? 0);
+    if (fireTap && wasHeld && heldMs < 170 && (!origin || origin.maxDrag < 22)) {
+      padTapShotRef.current[slotId] = true;
+    }
     padOriginRef.current[slotId] = null;
     padSteerRef.current[slotId] = 0;
     padHoldRef.current[slotId] = false;
@@ -1086,8 +1343,8 @@ export const PoolGame: React.FC<ActiveGameProps> = ({
         type="button"
         onPointerDown={(e) => startRoundPad(slotId, e)}
         onPointerMove={(e) => moveRoundPad(slotId, e)}
-        onPointerUp={() => endRoundPad(slotId)}
-        onPointerCancel={() => endRoundPad(slotId)}
+        onPointerUp={() => endRoundPad(slotId, true)}
+        onPointerCancel={() => endRoundPad(slotId, false)}
         aria-label={`${slot.label} aim cue and shoot`}
         style={{
           ...(pressed || isMyTurn
@@ -1108,7 +1365,7 @@ export const PoolGame: React.FC<ActiveGameProps> = ({
         </div>
         <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5">
           <Hand className="h-3 w-3" aria-hidden="true" />
-          {isMyTurn ? `Shoot · ${hud.score} pt` : `${hud.score} pts`}
+          {pressed ? 'Release!' : isMyTurn ? `Shoot · ${hud.score} pt` : `${hud.score} pts`}
         </span>
       </button>
     );
@@ -1118,7 +1375,7 @@ export const PoolGame: React.FC<ActiveGameProps> = ({
     <div className="relative z-10 flex h-[100dvh] w-full flex-col overflow-hidden bg-transparent">
       <GameTopBar
         title="Pool"
-        subtitle="Drag pad / keys to aim cue · Hold & release corner / Space to shoot · Sink balls to stay on turn!"
+        subtitle="Drag table or pad to aim cue · Tap or hold-release Shoot / Space to strike!"
         soundEnabled={soundEnabled}
         isPaused={isPaused}
         onToggleSound={onToggleSound}
@@ -1129,13 +1386,17 @@ export const PoolGame: React.FC<ActiveGameProps> = ({
           <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
             <span
               className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-xs font-extrabold tabular-nums shadow-xs ${
-                timeLeft <= 10
+                isFeverHud
                   ? 'border-amber-400 bg-rose-950 text-amber-300 animate-pulse'
                   : 'border-emerald-500/45 bg-[#141824] text-emerald-200'
               }`}
             >
-              <Timer className="h-3 w-3 text-emerald-300" />
-              {timeLeft}s
+              {isFeverHud ? (
+                <Zap className="h-3 w-3 text-amber-300" />
+              ) : (
+                <Timer className="h-3 w-3 text-emerald-300" />
+              )}
+              {isFeverHud ? `GOLDEN 2X · ${timeLeft}s` : `${timeLeft}s`}
             </span>
             {hudPlayers.map((p) => (
               <div
@@ -1154,7 +1415,11 @@ export const PoolGame: React.FC<ActiveGameProps> = ({
                   {p.isAi ? 'AI' : `P${p.id}`}
                 </span>
                 <span>{p.score}</span>
-                {p.streak >= 2 && <Flame className="h-3 w-3 text-amber-300" />}
+                {p.streak >= 2 && (
+                  <span className="inline-flex items-center gap-0.5 text-[10px] text-amber-300">
+                    <Flame className="h-3 w-3 text-amber-300" />x{p.streak}
+                  </span>
+                )}
               </div>
             ))}
           </div>
@@ -1164,10 +1429,10 @@ export const PoolGame: React.FC<ActiveGameProps> = ({
       <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
+          onPointerDown={(e) => handleCanvasPointer(e)}
           onPointerMove={(e) => {
-            if (e.buttons === 1) handleCanvasPointer(e, false);
+            if (e.buttons === 1) handleCanvasPointer(e);
           }}
-          onPointerUp={(e) => handleCanvasPointer(e, true)}
           className="block h-full w-full cursor-crosshair"
         />
 

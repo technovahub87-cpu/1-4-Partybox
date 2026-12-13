@@ -9,9 +9,9 @@ interface SplashScreenProps {
 const DURATION_MS = 3000;
 
 const STAGE_LABELS = [
-  { at: 0, text: 'Powering up arcade core' },
-  { at: 32, text: 'Preparing 4-player controllers' },
-  { at: 68, text: 'Initializing Web Audio synth' },
+  { at: 0, text: 'Igniting crystal core' },
+  { at: 32, text: 'Calibrating 4-corner touch pads' },
+  { at: 68, text: 'Tuning Web Audio arcade synth' },
   { at: 92, text: 'Party Box 1-4 ready' },
 ];
 
@@ -65,11 +65,11 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
           <PartyBoxLogo size="xl" showWordmark />
         </div>
 
-        {/* Loading Progress Bar */}
+        {/* Sleek Crystal-Metallic Progress Bar */}
         <div className="mt-10 w-full max-w-sm">
-          <div className="mb-2.5 flex items-center justify-between text-xs sm:text-sm font-medium text-slate-300">
+          <div className="mb-2.5 flex items-center justify-between text-xs sm:text-sm font-semibold text-sky-100/90">
             <span>{activeStage}</span>
-            <span className="font-mono tabular-nums text-sky-300">
+            <span className="font-mono tabular-nums text-amber-300">
               {Math.round(progress)}%
             </span>
           </div>
@@ -80,24 +80,29 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
             aria-valuemax={100}
             aria-valuenow={Math.round(progress)}
             aria-label="Loading Party Box 1-4"
-            className="relative h-3.5 w-full overflow-hidden rounded-full border border-amber-300/30 bg-[#171721] p-0.5 shadow-[0_0_24px_rgba(250,204,21,0.18)]"
+            className="relative h-4 w-full overflow-hidden rounded-full border border-sky-300/35 bg-[#0A0D1E]/95 p-0.5 shadow-[inset_0_2px_6px_rgba(0,0,0,0.75),0_0_26px_rgba(56,189,248,0.22)]"
           >
             <div
-              className="h-full rounded-full transition-[width] duration-75 ease-linear"
+              className="relative h-full overflow-hidden rounded-full transition-[width] duration-75 ease-linear"
               style={{
                 width: `${progress}%`,
                 background:
-                  'linear-gradient(90deg, #FF3B5C 0%, #2D8CFF 40%, #22C55E 72%, #FACC15 100%)',
-                boxShadow: '0 0 14px rgba(56, 189, 248, 0.7)',
+                  'linear-gradient(90deg, #FF3B5C 0%, #38BDF8 38%, #22C55E 70%, #FACC15 100%)',
+                boxShadow: '0 0 16px rgba(56, 189, 248, 0.72)',
               }}
-            />
+            >
+              <div
+                aria-hidden="true"
+                className="absolute inset-x-0 top-0 h-[45%] bg-gradient-to-b from-white/55 to-transparent"
+              />
+            </div>
           </div>
 
-          <div className="mt-6 flex justify-center">
+          <div className="mt-7 flex justify-center">
             <button
               type="button"
               onClick={handleSkip}
-              className="min-h-[44px] rounded-xl px-5 py-2.5 text-xs font-semibold text-slate-300 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 whitespace-nowrap shrink-0 cursor-pointer"
+              className="btn-crystal-glass min-h-[44px] rounded-xl px-6 py-2.5 text-xs sm:text-sm font-bold text-sky-100 transition-all duration-150 hover:border-amber-300/65 hover:text-white active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 whitespace-nowrap shrink-0 cursor-pointer"
             >
               Tap to continue
             </button>

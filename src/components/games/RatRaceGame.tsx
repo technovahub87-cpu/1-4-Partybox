@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Award, Flame, Hand, Timer } from 'lucide-react';
+import { Award, Flame, Hand, Timer, Zap } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
+import { syncCanvasBitmap } from '../../utils/canvasStage';
 import { soundEngine } from '../../utils/sound';
-import { beginFullStage, endFullStage } from '../../utils/canvasStage';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
 import { GameTopBar } from './GameTopBar';
@@ -24,7 +24,10 @@ interface RatRunner {
   heatsWon: number;
   score: number;
   wedgesEaten: number;
+  combo: number;
+  maxCombo: number;
   aiTapTimer: number;
+  trail: Array<{ x: number; y: number }>;
 }
 
 interface LaneItem {
@@ -56,11 +59,74 @@ interface RatCallout {
   life: number;
 }
 
-const ARENA_W = 1040;
-const ARENA_H = 600;
+const ARENA_W = 860;
+const ARENA_H = 550;
 const MATCH_DURATION = 45;
-const START_X = 118;
-const FINISH_X = 915;
+const FEVER_THRESHOLD = 10;
+const START_X = 72;
+const FINISH_X = 734;
+
+function computeSafeStage(cssW: number, cssH: number, playerCount: number) {
+  let padSide = 10;
+  let padTop = 8;
+  let padBot = cssW >= 640 ? 124 : 114;
+  if (playerCount >= 2) {
+    const wingW = Math.max(1, cssW - 244);
+    const wingH = Math.max(1, cssH - 16);
+    const sWing = Math.min(wingW / ARENA_W, wingH / ARENA_H);
+    const bandTop = cssW >= 640 ? 122 : 114;
+    const bandW = Math.max(1, cssW - 20);
+    const bandH = Math.max(1, cssH - bandTop * 2);
+    const sBand = Math.min(bandW / ARENA_W, bandH / ARENA_H);
+    if (wingW >= 320 && sWing >= sBand) {
+      padSide = cssW >= 640 ? 124 : 114;
+      padTop = 8;
+      padBot = 8;
+    } else {
+      padSide = 10;
+      padTop = bandTop;
+      padBot = bandTop;
+    }
+  }
+  const availW = Math.max(1, cssW - padSide * 2);
+  const availH = Math.max(1, cssH - padTop - padBot);
+  const scaleView = Math.min(availW / ARENA_W, availH / ARENA_H);
+  const offsetX = padSide + (availW - ARENA_W * scaleView) * 0.5;
+  const offsetY = padTop + (availH - ARENA_H * scaleView) * 0.5;
+  return { scaleView, offsetX, offsetY };
+}
+
+function tracePolygonPath(
+  ctx: CanvasRenderingContext2D,
+  left: number,
+  top: number,
+  right: number,
+  bottom: number
+) {
+  ctx.beginPath();
+  ctx.moveTo(left, top);
+  ctx.lineTo(right, top);
+  ctx.lineTo(right, bottom);
+  ctx.lineTo(left, bottom);
+  ctx.closePath();
+}
+
+function traceCurvedLanePath(
+  ctx: CanvasRenderingContext2D,
+  l: number,
+  t: number,
+  w: number,
+  h: number
+) {
+  const r = h * 0.45;
+  ctx.beginPath();
+  ctx.moveTo(l + r, t);
+  ctx.lineTo(l + w - r, t);
+  ctx.quadraticCurveTo(l + w + 10, t + h * 0.5, l + w - r, t + h);
+  ctx.lineTo(l + r, t + h);
+  ctx.quadraticCurveTo(l - 10, t + h * 0.5, l + r, t);
+  ctx.closePath();
+}
 
 export const RatRaceGame: React.FC<ActiveGameProps> = ({
   playerCount,
@@ -75,6 +141,7 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
   const [matchSeed, setMatchSeed] = useState(0);
   const [countdownText, setCountdownText] = useState('3');
   const [timeLeft, setTimeLeft] = useState(MATCH_DURATION);
+  const [isFeverHud, setIsFeverHud] = useState(false);
   const [heatNumber, setHeatNumber] = useState(1);
   const [hudPlayers, setHudPlayers] = useState<RatRunner[]>([]);
   const [result, setResult] = useState<MatchResult | null>(null);
@@ -89,6 +156,11 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
   const padSteerYRef = useRef<Record<number, number>>({});
   const padOriginRef = useRef<Record<number, { x: number; y: number; pointerId: number } | null>>({});
   const tapQueueRef = useRef<Record<number, number>>({});
+  const canvasDragYRef = useRef<{ active: boolean; startY: number; curY: number }>({
+    active: false,
+    startY: 0,
+    curY: 0,
+  });
 
   const togglePause = useCallback(() => {
     if (resultRef.current) return;
@@ -111,6 +183,7 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
     isPausedRef.current = false;
     setIsPaused(false);
     setResult(null);
+    setIsFeverHud(false);
     setCountdownText('3');
     setTimeLeft(MATCH_DURATION);
     setHeatNumber(1);
@@ -124,8 +197,8 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
     if (!ctx) return;
 
     const total = playerCount === 1 ? 2 : playerCount;
-    const laneSpacing = total === 2 ? 175 : total === 3 ? 132 : 104;
-    const topStart = ARENA_H / 2 - ((total - 1) * laneSpacing) / 2 + 12;
+    const laneSpacing = total === 2 ? 216 : total === 3 ? 152 : 116;
+    const topStart = ARENA_H / 2 - ((total - 1) * laneSpacing) / 2 + 4;
 
     const players: RatRunner[] = PLAYER_SLOTS.slice(0, total).map((slot, idx) => {
       const isAi = playerCount === 1 && slot.id > 1;
@@ -144,29 +217,35 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
         heatsWon: 0,
         score: 0,
         wedgesEaten: 0,
+        combo: 0,
+        maxCombo: 1,
         aiTapTimer: 0.16,
+        trail: [],
       };
     });
 
     let itemId = 1;
+    let screenShake = 0;
     const items: LaneItem[] = [];
     const particles: CellarParticle[] = [];
+    const shockwaves: Array<{ x: number; y: number; r: number; maxR: number; color: string; life: number }> = [];
     const callouts: RatCallout[] = [];
     let currentHeat = 1;
+
+    const laneMaxOffset = total === 2 ? 38 : total === 3 ? 28 : 22;
 
     const populateHeatItems = () => {
       items.length = 0;
       for (let laneIdx = 0; laneIdx < players.length; laneIdx++) {
-        // 3 traps and 3 cheese wedges spaced along each lane
         for (let k = 0; k < 5; k++) {
-          const x = 250 + k * 135 + (Math.random() - 0.5) * 32;
+          const x = 185 + k * 116 + (Math.random() - 0.5) * 24;
           const isTrap = k % 2 === 1;
           items.push({
             id: itemId++,
             kind: isTrap ? 'trap' : 'wedge',
             laneIdx,
             x,
-            yOffset: (Math.random() < 0.5 ? -1 : 1) * (14 + Math.random() * 14),
+            yOffset: (Math.random() < 0.5 ? -1 : 1) * (laneMaxOffset * 0.45 + Math.random() * laneMaxOffset * 0.45),
             triggered: false,
           });
         }
@@ -174,44 +253,50 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
     };
     populateHeatItems();
 
-    const addBurst = (x: number, y: number, color: string, count = 10) => {
+    const addBurst = (x: number, y: number, color: string, count = 12) => {
       for (let i = 0; i < count; i++) {
-        if (particles.length >= 90) particles.shift();
+        if (particles.length >= 110) particles.shift();
         const a = (Math.PI * 2 * i) / count + Math.random() * 0.3;
-        const s = 55 + Math.random() * 135;
+        const s = 65 + Math.random() * 185;
         particles.push({
           x,
           y,
           vx: Math.cos(a) * s,
           vy: Math.sin(a) * s,
-          r: 2.5 + Math.random() * 3.5,
-          color,
+          r: 3.2 + Math.random() * 4.2,
+          color: i % 4 === 0 ? '#FFFFFF' : color,
           life: 0.4 + Math.random() * 0.25,
           maxLife: 0.65,
         });
       }
     };
 
+    const spawnRing = (x: number, y: number, color: string, maxR = 96) => {
+      if (shockwaves.length >= 18) shockwaves.shift();
+      shockwaves.push({ x, y, r: 12, maxR, color, life: 0.36 });
+    };
+
     const syncHud = () => {
-      setHudPlayers(players.map((p) => ({ ...p })));
+      setHudPlayers(players.map((p) => ({ ...p, trail: [] })));
       setHeatNumber(currentHeat);
     };
     syncHud();
+    soundEngine.playCountdownTick(false);
 
     let lastCountdown = 3;
-    let countdownRemaining = 2.6;
+    let countdownRemaining = 2.0;
     let timeRemaining = MATCH_DURATION;
     let hudTimer = 0;
     let frenzyAnnounced = false;
     let finished = false;
     let rafId = 0;
+    let countdownClearTimer: number | null = null;
     let prevTime = performance.now();
 
     const finalizeMatch = () => {
       if (finished) return;
       finished = true;
 
-      // Add final partial progress points (0..45)
       players.forEach((p) => {
         const pct = Math.max(0, Math.round(((p.x - START_X) / (FINISH_X - START_X)) * 45));
         p.score += pct;
@@ -237,15 +322,18 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
           subline: `Team A: ${teamA} pts · Team B: ${teamB} pts`,
           highlights: players.map((p) => `${p.name}: ${p.heatsWon} heats won, ${p.wedgesEaten} wedges`),
           winningHumanIds,
-          entries: players.map((p) => ({
-            slotId: p.id,
-            name: p.name,
-            isAi: p.isAi,
-            colorHex: p.color,
-            scoreLabel: `${p.score} pts`,
-            numericScore: p.score,
-            isWinner: tie ? true : teamAWins ? p.id === 1 || p.id === 3 : p.id === 2 || p.id === 4,
-          })),
+          entries: players
+            .slice()
+            .sort((a, b) => b.score - a.score)
+            .map((p) => ({
+              slotId: p.id,
+              name: p.name,
+              isAi: p.isAi,
+              colorHex: p.color,
+              scoreLabel: `${p.score} pts`,
+              numericScore: p.score,
+              isWinner: tie ? true : teamAWins ? p.id === 1 || p.id === 3 : p.id === 2 || p.id === 4,
+            })),
         };
         soundEngine.playVictory();
         setResult(matchRes);
@@ -264,7 +352,7 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
         subline: tie
           ? `${winners.map((w) => w.name).join(' & ')} tied at ${topScore} pts!`
           : `Won ${winners[0].heatsWon} cheese sprints for ${topScore} pts!`,
-        highlights: sorted.map((p) => `${p.name}: ${p.score} pts (${p.heatsWon} heats)`),
+        highlights: sorted.map((p) => `${p.name}: ${p.score} pts (${p.heatsWon} heats, x${p.maxCombo} streak)`),
         winningHumanIds,
         entries: sorted.map((p) => ({
           slotId: p.id,
@@ -283,6 +371,10 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat) return;
+      if (e.code === 'Escape' || e.code === 'KeyP') {
+        togglePause();
+        return;
+      }
       keysHeldRef.current.add(e.code);
       if (e.code === 'Space') {
         e.preventDefault();
@@ -294,60 +386,69 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
         tapQueueRef.current[3] = (tapQueueRef.current[3] ?? 0) + 1;
       } else if (e.code === 'KeyR') {
         tapQueueRef.current[4] = (tapQueueRef.current[4] ?? 0) + 1;
-      } else if (e.code === 'Escape') {
-        togglePause();
       }
     };
     const onKeyUp = (e: KeyboardEvent) => keysHeldRef.current.delete(e.code);
 
-    const onCanvasDown = () => {
-      if (playerCount === 1) {
+    const onCanvasDown = (e: PointerEvent) => {
+      soundEngine.unlockNow();
+      if (playerCount === 1 && !isPausedRef.current && !finished) {
         tapQueueRef.current[1] = (tapQueueRef.current[1] ?? 0) + 1;
+        canvasDragYRef.current = { active: true, startY: e.clientY, curY: e.clientY };
       }
+    };
+    const onCanvasMove = (e: PointerEvent) => {
+      if (canvasDragYRef.current.active) {
+        canvasDragYRef.current.curY = e.clientY;
+      }
+    };
+    const onCanvasUp = () => {
+      canvasDragYRef.current.active = false;
     };
 
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     canvas.addEventListener('pointerdown', onCanvasDown);
+    window.addEventListener('pointermove', onCanvasMove);
+    window.addEventListener('pointerup', onCanvasUp);
 
-    const drawGiantCheeseWheel = (nowSec: number) => {
-      const cx = FINISH_X + 46;
-      const cy = ARENA_H / 2 + 10;
-      const pulse = 1.16 + Math.sin(nowSec * 3.5) * 0.04;
+    const drawGiantCheeseWheel = (nowSec: number, isFever: boolean) => {
+      const cx = FINISH_X + 64;
+      const cy = ARENA_H / 2 + 2;
+      const pulse = 1.32 + Math.sin(nowSec * 3.8) * 0.05;
 
       ctx.save();
       ctx.translate(cx, cy);
       ctx.scale(pulse, pulse);
 
-      // Golden aroma aura
-      const aura = ctx.createRadialGradient(0, 0, 20, 0, 0, 125);
-      aura.addColorStop(0, 'rgba(250,204,21,0.45)');
+      const aura = ctx.createRadialGradient(0, 0, 20, 0, 0, 130);
+      aura.addColorStop(0, isFever ? 'rgba(250,204,21,0.65)' : 'rgba(250,204,21,0.48)');
       aura.addColorStop(1, 'rgba(250,204,21,0)');
       ctx.fillStyle = aura;
       ctx.beginPath();
-      ctx.arc(0, 0, 125, 0, Math.PI * 2);
+      ctx.arc(0, 0, 130, 0, Math.PI * 2);
       ctx.fill();
 
-      // 3D Cheese wheel side rind
       ctx.fillStyle = '#B45309';
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 3.6;
       ctx.beginPath();
-      ctx.ellipse(0, 14, 58, 72, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 13, 56, 70, 0, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
 
-      // Cheese face
       const cGrad = ctx.createRadialGradient(-16, -24, 8, 0, 0, 72);
       cGrad.addColorStop(0, '#FEF9C3');
       cGrad.addColorStop(0.55, '#FACC15');
       cGrad.addColorStop(1, '#CA8A04');
       ctx.fillStyle = cGrad;
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 3.6;
       ctx.beginPath();
-      ctx.ellipse(0, 0, 58, 70, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, 56, 68, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = '#FEF08A';
-      ctx.lineWidth = 3;
       ctx.stroke();
 
-      // Swiss holes
       [
         { x: -18, y: -26, r: 10 },
         { x: 16, y: -12, r: 13 },
@@ -370,85 +471,118 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
 
     const drawRat = (p: RatRunner, nowSec: number) => {
       const py = p.laneY + p.yOffset;
+
+      for (let i = 0; i < p.trail.length; i++) {
+        ctx.save();
+        ctx.globalAlpha = ((i + 1) / p.trail.length) * 0.3;
+        ctx.fillStyle = p.boostTimer > 0 ? '#FDE047' : p.color;
+        ctx.beginPath();
+        ctx.arc(p.trail[i].x, p.trail[i].y, 7 + (i / p.trail.length) * 10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
       ctx.save();
       ctx.translate(p.x, py);
-      ctx.scale(1.25, 1.25);
+      ctx.scale(1.78, 1.78);
 
-      // Shadow
-      ctx.fillStyle = 'rgba(0,0,0,0.4)';
+      ctx.fillStyle = 'rgba(0,0,0,0.42)';
       ctx.beginPath();
-      ctx.ellipse(0, 14, 24, 10, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 14, 25, 10, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Wavy pink tail
+      if (p.boostTimer > 0) {
+        ctx.strokeStyle = 'rgba(253, 224, 71, 0.88)';
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 31, 20, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
       const wag = Math.sin(p.stridePhase * 1.4 + nowSec * 6) * 7;
-      ctx.strokeStyle = '#FDA4AF';
-      ctx.lineWidth = 4.5;
       ctx.lineCap = 'round';
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 7;
       ctx.beginPath();
       ctx.moveTo(-20, 2);
       ctx.quadraticCurveTo(-34, wag, -46, -wag * 0.6);
       ctx.stroke();
 
-      // Scurrying feet
+      ctx.strokeStyle = '#FDA4AF';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(-20, 2);
+      ctx.quadraticCurveTo(-34, wag, -46, -wag * 0.6);
+      ctx.stroke();
+
       const stride = Math.sin(p.stridePhase) * 6;
       ctx.fillStyle = '#FECDD3';
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.ellipse(-10 - stride, 13, 6, 3.5, 0, 0, Math.PI * 2);
-      ctx.ellipse(10 + stride, 13, 6, 3.5, 0, 0, Math.PI * 2);
+      ctx.ellipse(-10 - stride, 13, 6.5, 3.8, 0, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(10 + stride, 13, 6.5, 3.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
 
-      // Plump mouse body
       const furGrad = ctx.createRadialGradient(-4, -8, 4, 0, 0, 26);
       furGrad.addColorStop(0, '#F8FAFC');
       furGrad.addColorStop(0.55, '#CBD5E1');
       furGrad.addColorStop(1, '#64748B');
       ctx.fillStyle = furGrad;
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2.6;
       ctx.beginPath();
       ctx.ellipse(0, 0, 24, 15, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = '#E2E8F0';
-      ctx.lineWidth = 1.6;
       ctx.stroke();
 
-      // Colored team scarf/racing harness
       ctx.fillStyle = p.color;
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.roundRect(-8, -13, 12, 26, 6);
+      ctx.ellipse(-2, 0, 7.5, 14.5, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 1.4;
       ctx.stroke();
 
-      // Big round ears with pink insides
-      [-10, 8].forEach((ey, i) => {
+      [0, 1].forEach((i) => {
+        const ex = 8 + i * 3;
+        const ey = -12 + (i === 0 ? -2 : 2);
         ctx.fillStyle = '#94A3B8';
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.arc(8 + i * 3, -12 + (i === 0 ? -2 : 2), 9, 0, Math.PI * 2);
+        ctx.arc(ex, ey, 9, 0, Math.PI * 2);
         ctx.fill();
+        ctx.stroke();
         ctx.fillStyle = '#FDA4AF';
         ctx.beginPath();
-        ctx.arc(8 + i * 3, -12 + (i === 0 ? -2 : 2), 5.2, 0, Math.PI * 2);
+        ctx.arc(ex, ey, 5, 0, Math.PI * 2);
         ctx.fill();
       });
 
-      // Eye + Pink Nose + Whiskers
-      ctx.fillStyle = '#0F172A';
+      ctx.fillStyle = '#090514';
       ctx.beginPath();
-      ctx.arc(16, -4, 3.2, 0, Math.PI * 2);
+      ctx.arc(16, -4, 3.4, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = '#FFFFFF';
       ctx.beginPath();
-      ctx.arc(17, -5, 1.1, 0, Math.PI * 2);
+      ctx.arc(17, -5, 1.2, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.fillStyle = '#FB7185';
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.arc(25, 1, 4, 0, Math.PI * 2);
+      ctx.arc(25, 1, 4.2, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
 
-      ctx.strokeStyle = 'rgba(255,255,255,0.75)';
-      ctx.lineWidth = 1.1;
+      ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+      ctx.lineWidth = 1.2;
       [-4, 4].forEach((wy) => {
         ctx.beginPath();
         ctx.moveTo(22, 1);
@@ -456,16 +590,15 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
         ctx.stroke();
       });
 
-      // Player Tag
       ctx.fillStyle = p.color;
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.roundRect(-16, -38, 32, 15, 7.5);
+      ctx.ellipse(0, -31, 16, 8.5, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 1.4;
       ctx.stroke();
       ctx.fillStyle = p.id === 4 ? '#422006' : p.id === 3 ? '#052E16' : '#FFFFFF';
-      ctx.font = '800 10px ui-sans-serif, system-ui, sans-serif';
+      ctx.font = '900 10px Outfit, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(p.isAi ? 'AI' : `P${p.id}`, 0, -30.5);
@@ -474,59 +607,68 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
     };
 
     const renderScene = (nowSec: number) => {
-      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, '#2D170B');
+      const isFinalTen = timeRemaining <= FEVER_THRESHOLD && countdownRemaining <= 0;
+      const { cssW, cssH, dpr } = syncCanvasBitmap(canvas);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      // Cellar Wood Background
-      const bg = ctx.createLinearGradient(0, stage.visibleTop, 0, stage.visibleBottom);
-      bg.addColorStop(0, '#3D2212');
+      const bg = ctx.createLinearGradient(0, 0, 0, cssH);
+      bg.addColorStop(0, isFinalTen ? '#4C2012' : '#3D2212');
       bg.addColorStop(0.5, '#59331B');
-      bg.addColorStop(1, '#2D170B');
+      bg.addColorStop(1, '#241108');
       ctx.fillStyle = bg;
-      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
+      tracePolygonPath(ctx, 0, 0, cssW, cssH);
+      ctx.fill();
 
-      // Wood Planks
-      ctx.strokeStyle = 'rgba(28, 14, 6, 0.45)';
-      ctx.lineWidth = 2;
-      const startPlankY = Math.floor(stage.visibleTop / 54) * 54 + 55;
-      for (let y = startPlankY; y < stage.visibleBottom; y += 54) {
+      ctx.strokeStyle = 'rgba(18, 8, 3, 0.45)';
+      ctx.lineWidth = 2.2;
+      for (let y = 52; y < cssH; y += 54) {
         ctx.beginPath();
-        ctx.moveTo(stage.visibleLeft, y);
-        ctx.lineTo(stage.visibleRight, y);
+        ctx.moveTo(0, y);
+        ctx.lineTo(cssW, y);
         ctx.stroke();
       }
 
-      // Cozy Cellar Brick Header Trim
-      ctx.fillStyle = '#451A03';
-      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, 44 - stage.visibleTop);
-      ctx.strokeStyle = '#F59E0B';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(stage.visibleLeft, 44);
-      ctx.lineTo(stage.visibleRight, 44);
-      ctx.stroke();
+      const safe = computeSafeStage(cssW, cssH, playerCount);
+      const shakeX = screenShake > 0 ? (Math.random() - 0.5) * screenShake * 18 : 0;
+      const shakeY = screenShake > 0 ? (Math.random() - 0.5) * screenShake * 18 : 0;
 
-      // Track Lanes & Finish Checkered Ribbon
+      ctx.save();
+      ctx.translate(safe.offsetX + shakeX, safe.offsetY + shakeY);
+      ctx.scale(safe.scaleView, safe.scaleView);
+
+      const laneH = total === 2 ? 156 : total === 3 ? 120 : 98;
       players.forEach((p) => {
-        ctx.fillStyle = 'rgba(255,247,237,0.06)';
-        ctx.beginPath();
-        ctx.roundRect(75, p.laneY - 38, FINISH_X - 65, 76, 16);
+        const laneGrad = ctx.createLinearGradient(22, p.laneY - laneH * 0.5, 22, p.laneY + laneH * 0.5);
+        laneGrad.addColorStop(0, 'rgba(255, 247, 237, 0.16)');
+        laneGrad.addColorStop(0.5, 'rgba(255, 247, 237, 0.06)');
+        laneGrad.addColorStop(1, 'rgba(0, 0, 0, 0.22)');
+        ctx.fillStyle = laneGrad;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 4;
+        traceCurvedLanePath(ctx, 22, p.laneY - laneH * 0.5, FINISH_X - 10, laneH);
         ctx.fill();
-        ctx.strokeStyle = `${p.color}55`;
-        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = 2.5;
+        traceCurvedLanePath(ctx, 26, p.laneY - laneH * 0.5 + 4, FINISH_X - 18, laneH - 8);
         ctx.stroke();
       });
 
-      // Finish line strip
       for (let row = 0; row < 24; row++) {
-        ctx.fillStyle = row % 2 === 0 ? '#FFFFFF' : '#0F172A';
+        const cy = 24 + row * 21;
+        ctx.fillStyle = row % 2 === 0 ? '#FFFFFF' : '#090514';
         ctx.beginPath();
-        ctx.roundRect(FINISH_X - 6, 56 + row * 21, 14, 21, 2);
+        ctx.moveTo(FINISH_X - 7, cy);
+        ctx.lineTo(FINISH_X + 9, cy);
+        ctx.lineTo(FINISH_X + 9, cy + 21);
+        ctx.lineTo(FINISH_X - 7, cy + 21);
+        ctx.closePath();
         ctx.fill();
       }
 
-      drawGiantCheeseWheel(nowSec);
+      drawGiantCheeseWheel(nowSec, isFinalTen);
 
-      // Lane Items (Cheese Wedges & Spring Traps)
       items.forEach((it) => {
         if (it.triggered) return;
         const runner = players[it.laneIdx];
@@ -534,40 +676,64 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
         const iy = runner.laneY + it.yOffset;
         ctx.save();
         ctx.translate(it.x, iy);
+        ctx.scale(1.42, 1.42);
         if (it.kind === 'wedge') {
-          ctx.fillStyle = '#FACC15';
+          const wg = ctx.createLinearGradient(-14, -14, 14, 12);
+          wg.addColorStop(0, '#FEF9C3');
+          wg.addColorStop(0.6, '#FACC15');
+          wg.addColorStop(1, '#CA8A04');
+          ctx.fillStyle = wg;
+          ctx.strokeStyle = '#090514';
+          ctx.lineWidth = 2.4;
           ctx.beginPath();
-          ctx.moveTo(-14, 9);
-          ctx.lineTo(14, 9);
-          ctx.lineTo(0, -13);
+          ctx.moveTo(-15, 10);
+          ctx.quadraticCurveTo(0, 13, 15, 10);
+          ctx.lineTo(0, -14);
           ctx.closePath();
           ctx.fill();
-          ctx.strokeStyle = '#FEF9C3';
-          ctx.lineWidth = 1.6;
           ctx.stroke();
-          ctx.fillStyle = '#CA8A04';
+
+          ctx.fillStyle = '#A16207';
           ctx.beginPath();
-          ctx.arc(-2, 3, 2.8, 0, Math.PI * 2);
-          ctx.arc(5, 5, 2, 0, Math.PI * 2);
+          ctx.arc(-2, 3, 3, 0, Math.PI * 2);
+          ctx.arc(5, 5, 2.2, 0, Math.PI * 2);
           ctx.fill();
         } else {
-          // Spring Snap Trap
           ctx.fillStyle = '#92400E';
+          ctx.strokeStyle = '#090514';
+          ctx.lineWidth = 2.4;
           ctx.beginPath();
-          ctx.roundRect(-15, -10, 30, 20, 4);
+          ctx.ellipse(0, 0, 17, 11, 0, 0, Math.PI * 2);
           ctx.fill();
-          ctx.strokeStyle = '#CBD5E1';
+          ctx.stroke();
+
+          ctx.strokeStyle = '#E2E8F0';
           ctx.lineWidth = 2.6;
           ctx.beginPath();
-          ctx.roundRect(-12, -7, 24, 14, 3);
+          ctx.arc(0, 0, 11, -Math.PI * 0.85, Math.PI * 0.85);
           ctx.stroke();
-          ctx.fillStyle = '#F59E0B';
+
+          ctx.fillStyle = '#EF4444';
+          ctx.strokeStyle = '#090514';
+          ctx.lineWidth = 1.6;
           ctx.beginPath();
-          ctx.arc(0, 0, 4, 0, Math.PI * 2);
+          ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
           ctx.fill();
+          ctx.stroke();
         }
         ctx.restore();
       });
+
+      for (const sw of shockwaves) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, sw.life * 2.5);
+        ctx.strokeStyle = sw.color;
+        ctx.lineWidth = 4.5;
+        ctx.beginPath();
+        ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
 
       players.forEach((p) => drawRat(p, nowSec));
 
@@ -575,26 +741,29 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
         ctx.save();
         ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
         ctx.fillStyle = pt.color;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 1.2;
         ctx.beginPath();
         ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
         ctx.fill();
+        ctx.stroke();
         ctx.restore();
       });
 
       callouts.forEach((c) => {
         ctx.save();
         ctx.globalAlpha = Math.min(1, c.life * 1.4);
-        ctx.font = '900 18px ui-sans-serif, system-ui, sans-serif';
+        ctx.font = '900 20px Outfit, sans-serif';
         ctx.textAlign = 'center';
-        ctx.strokeStyle = 'rgba(2,6,23,0.85)';
-        ctx.lineWidth = 4;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 5.5;
         ctx.strokeText(c.text, c.x, c.y);
         ctx.fillStyle = c.color;
         ctx.fillText(c.text, c.x, c.y);
         ctx.restore();
       });
 
-      endFullStage(ctx);
+      ctx.restore();
     };
 
     const tick = (now: number) => {
@@ -603,25 +772,31 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
       const nowSec = now / 1000;
 
       if (!isPausedRef.current && !finished) {
+        screenShake = Math.max(0, screenShake - dt * 2.4);
+
         if (countdownRemaining > 0) {
           countdownRemaining -= dt;
-          const step = Math.ceil(countdownRemaining / 0.85);
+          const step = Math.ceil(countdownRemaining / 0.65);
           if (step !== lastCountdown && step > 0) {
             lastCountdown = step;
-            soundEngine.playClick();
+            soundEngine.playCountdownTick(false);
           }
-          setCountdownText(countdownRemaining <= 0.4 ? 'SCURRY!' : step > 0 ? String(step) : 'SCURRY!');
+          setCountdownText(countdownRemaining <= 0.3 ? 'SCURRY!' : step > 0 ? String(step) : 'SCURRY!');
           if (countdownRemaining <= 0) {
             setCountdownText('');
-            soundEngine.playStartGame();
+            soundEngine.playCountdownTick(true);
+            if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
+            countdownClearTimer = window.setTimeout(() => setCountdownText(''), 400);
           }
         } else {
           timeRemaining = Math.max(0, timeRemaining - dt);
-          const isFinalTen = timeRemaining <= 10;
+          const isFinalTen = timeRemaining <= FEVER_THRESHOLD;
+          const feverMult = isFinalTen ? 2 : 1;
 
           if (isFinalTen && !frenzyAnnounced) {
             frenzyAnnounced = true;
-            soundEngine.playPowerUp();
+            setIsFeverHud(true);
+            soundEngine.playFrenzyAlert();
             if (callouts.length >= 14) callouts.shift();
             callouts.push({
               x: ARENA_W / 2,
@@ -644,12 +819,11 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
             if (p.isAi) {
               p.aiTapTimer -= dt;
               if (p.aiTapTimer <= 0 && p.stunTimer <= 0) {
-                p.aiTapTimer = 0.145 + Math.random() * 0.065;
-                p.speed = Math.min(350, p.speed + 74);
+                p.aiTapTimer = (isFinalTen ? 0.125 : 0.14) + Math.random() * 0.06;
+                p.speed = Math.min(350, p.speed + 76);
               }
-              // Look ahead for trap or wedge in lane
               const ahead = items.find(
-                (it) => it.laneIdx === laneIdx && !it.triggered && it.x > p.x && it.x < p.x + 155
+                (it) => it.laneIdx === laneIdx && !it.triggered && it.x > p.x && it.x < p.x + 165
               );
               if (ahead) {
                 if (ahead.kind === 'trap') {
@@ -662,14 +836,17 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
               const taps = tapQueueRef.current[p.id] ?? 0;
               if (taps > 0 && p.stunTimer <= 0) {
                 tapQueueRef.current[p.id] = 0;
-                p.speed = Math.min(390, p.speed + taps * 78);
+                p.speed = Math.min(400, p.speed + taps * 82);
                 soundEngine.playRatScurry();
-                addBurst(p.x - 18, p.laneY + p.yOffset + 10, '#FDE68A', 4);
+                addBurst(p.x - 20, p.laneY + p.yOffset + 12, '#FDE68A', 6);
               } else {
                 tapQueueRef.current[p.id] = 0;
               }
 
               steerY += padSteerYRef.current[p.id] ?? 0;
+              if (p.id === 1 && canvasDragYRef.current.active) {
+                steerY += Math.max(-1, Math.min(1, (canvasDragYRef.current.curY - canvasDragYRef.current.startY) / 36));
+              }
               if (p.id === 1) {
                 if (keys.has('KeyW') || (playerCount === 1 && keys.has('ArrowUp'))) steerY -= 1;
                 if (keys.has('KeyS') || (playerCount === 1 && keys.has('ArrowDown'))) steerY += 1;
@@ -688,46 +865,57 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
             if (p.stunTimer > 0) {
               p.speed = 0;
             } else {
-              const boostBonus = p.boostTimer > 0 ? 135 : 0;
+              const boostBonus = p.boostTimer > 0 ? 145 : 0;
               p.x += (p.speed + boostBonus) * dt;
-              p.speed = Math.max(0, p.speed - 255 * dt);
-              p.yOffset = Math.max(-28, Math.min(28, p.yOffset + steerY * 145 * dt));
+              p.speed = Math.max(0, p.speed - 250 * dt);
+              p.yOffset = Math.max(-laneMaxOffset, Math.min(laneMaxOffset, p.yOffset + steerY * 165 * dt));
               p.stridePhase += dt * (4 + p.speed * 0.06);
             }
 
-            // Lane items check
+            p.trail.push({ x: p.x, y: p.laneY + p.yOffset });
+            if (p.trail.length > 7) p.trail.shift();
+
             for (const it of items) {
               if (it.laneIdx !== laneIdx || it.triggered) continue;
-              if (Math.abs(it.x - p.x) < 26 && Math.abs(it.yOffset - p.yOffset) < 22) {
+              if (Math.abs(it.x - p.x) < 34 && Math.abs(it.yOffset - p.yOffset) < 28) {
                 it.triggered = true;
                 if (it.kind === 'wedge') {
-                  p.boostTimer = 1.4;
+                  p.combo += 1;
+                  const streakMult = Math.min(4, Math.max(1, p.combo));
+                  if (streakMult > p.maxCombo) p.maxCombo = streakMult;
+                  const gain = 15 * streakMult * feverMult;
+                  p.boostTimer = 1.45;
                   p.wedgesEaten += 1;
-                  p.score += 15;
+                  p.score += gain;
                   soundEngine.playCheeseCrunch();
-                  addBurst(it.x, p.laneY + it.yOffset, '#FACC15', 10);
+                  if (streakMult >= 2) soundEngine.playStreakChime(streakMult);
+                  addBurst(it.x, p.laneY + it.yOffset, '#FACC15', 14);
+                  spawnRing(it.x, p.laneY + it.yOffset, '#FACC15', 84);
                   if (callouts.length >= 14) callouts.shift();
                   callouts.push({
                     x: p.x,
-                    y: p.laneY + p.yOffset - 22,
+                    y: p.laneY + it.yOffset - 24,
                     vy: -32,
-                    text: '+15 TURBO!',
+                    text: `+${gain}${streakMult >= 2 ? ` x${streakMult}` : ' TURBO!'}`,
                     color: '#FEF08A',
-                    life: 0.85,
+                    life: 0.9,
                   });
                 } else {
-                  p.stunTimer = 0.65;
-                  p.x = Math.max(START_X, p.x - 42);
+                  p.combo = 0;
+                  p.stunTimer = 0.62;
+                  p.x = Math.max(START_X, p.x - 44);
+                  screenShake = Math.max(screenShake, 0.28);
                   soundEngine.playRimBounce();
-                  addBurst(it.x, p.laneY + it.yOffset, '#FB7185', 10);
+                  addBurst(it.x, p.laneY + it.yOffset, '#FB7185', 14);
+                  spawnRing(it.x, p.laneY + it.yOffset, '#FB7185', 86);
                   if (callouts.length >= 14) callouts.shift();
                   callouts.push({
                     x: p.x,
-                    y: p.laneY + p.yOffset - 22,
+                    y: p.laneY + it.yOffset - 24,
                     vy: -32,
                     text: 'SNAP!',
                     color: '#FB7185',
-                    life: 0.85,
+                    life: 0.9,
                   });
                 }
               }
@@ -740,11 +928,14 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
 
           const heatWinner = heatWinnerIdx >= 0 ? players[heatWinnerIdx] : null;
           if (heatWinner) {
-            const winPts = isFinalTen ? 200 : 100;
+            const winPts = 100 * feverMult;
             heatWinner.score += winPts;
             heatWinner.heatsWon += 1;
+            screenShake = Math.max(screenShake, 0.32);
             soundEngine.playCheeseCrunch();
-            addBurst(FINISH_X, heatWinner.laneY, '#FDE047', 22);
+            soundEngine.playStreakChime(3);
+            addBurst(FINISH_X, heatWinner.laneY, '#FDE047', 28);
+            spawnRing(FINISH_X, heatWinner.laneY, '#FDE047', 118);
             if (callouts.length >= 14) callouts.shift();
             callouts.push({
               x: ARENA_W / 2,
@@ -760,6 +951,7 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
               pl.yOffset = 0;
               pl.speed = 0;
               pl.stunTimer = 0;
+              pl.trail = [];
             });
             populateHeatItems();
           }
@@ -770,6 +962,12 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
             pt.x += pt.vx * dt;
             pt.y += pt.vy * dt;
             if (pt.life <= 0) particles.splice(i, 1);
+          }
+          for (let i = shockwaves.length - 1; i >= 0; i--) {
+            const sw = shockwaves[i];
+            sw.life -= dt;
+            sw.r += (sw.maxR - sw.r) * Math.min(1, dt * 12);
+            if (sw.life <= 0) shockwaves.splice(i, 1);
           }
           for (let i = callouts.length - 1; i >= 0; i--) {
             const c = callouts[i];
@@ -800,13 +998,17 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
 
     return () => {
       cancelAnimationFrame(rafId);
+      if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       canvas.removeEventListener('pointerdown', onCanvasDown);
+      window.removeEventListener('pointermove', onCanvasMove);
+      window.removeEventListener('pointerup', onCanvasUp);
     };
   }, [matchSeed, onMatchComplete, playerCount, selectedMode, togglePause]);
 
   const startRoundPad = (slotId: 1 | 2 | 3 | 4, e: React.PointerEvent<HTMLButtonElement>) => {
+    soundEngine.unlockNow();
     e.currentTarget.setPointerCapture(e.pointerId);
     padOriginRef.current[slotId] = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
     padSteerYRef.current[slotId] = 0;
@@ -817,7 +1019,7 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
   const moveRoundPad = (slotId: 1 | 2 | 3 | 4, e: React.PointerEvent<HTMLButtonElement>) => {
     const origin = padOriginRef.current[slotId];
     if (!origin || origin.pointerId !== e.pointerId) return;
-    padSteerYRef.current[slotId] = Math.max(-1, Math.min(1, (e.clientY - origin.y) / 40));
+    padSteerYRef.current[slotId] = Math.max(-1, Math.min(1, (e.clientY - origin.y) / 36));
   };
 
   const endRoundPad = (slotId: 1 | 2 | 3 | 4) => {
@@ -831,6 +1033,7 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
     if (!hud || hud.isAi) return null;
     const slot = PLAYER_SLOTS.find((s) => s.id === slotId)!;
     const pressed = Boolean(pressedPads[slotId]);
+    const mult = Math.min(4, Math.max(1, hud.combo));
 
     return (
       <button
@@ -856,6 +1059,11 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
         <div className="flex items-center gap-1 text-sm sm:text-base">
           <Award className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
+          {mult >= 2 && (
+            <span className="rounded-full bg-amber-300 px-1.5 text-[10px] font-black text-slate-950">
+              x{mult}
+            </span>
+          )}
         </div>
         <span className="mt-0.5 inline-flex items-center gap-0.5 text-[11px] sm:text-xs font-bold opacity-95 tabular-nums">
           <Hand className="h-3 w-3" aria-hidden="true" />
@@ -880,7 +1088,7 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
           <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
             <span
               className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-xs font-extrabold tabular-nums shadow-xs ${
-                timeLeft <= 10
+                isFeverHud
                   ? 'border-amber-400 bg-rose-950 text-amber-300 animate-pulse'
                   : 'border-amber-400/50 bg-[#141824] text-amber-200'
               }`}
@@ -888,33 +1096,43 @@ export const RatRaceGame: React.FC<ActiveGameProps> = ({
               <Timer className="h-3 w-3 text-amber-300" />
               H{heatNumber} · {timeLeft}s
             </span>
-            {hudPlayers.map((p) => (
-              <div
-                key={p.id}
-                className="flex items-center gap-1.5 rounded-full border bg-[#141824] px-2 py-0.5 font-mono text-xs font-extrabold tabular-nums text-white shadow-xs"
-                style={{ borderColor: p.color }}
-              >
-                <span
-                  className={`player-badge-round p${p.id} flex h-5 w-5 items-center justify-center text-[10px] font-extrabold`}
-                  style={{
-                    color: p.id === 4 ? '#422006' : p.id === 3 ? '#052E16' : '#FFFFFF',
-                  }}
+            {isFeverHud && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-500/20 px-2 py-0.5 font-display text-[11px] font-extrabold text-amber-200 animate-pulse">
+                <Zap className="h-3 w-3 text-amber-300" />
+                FEVER 2X
+              </span>
+            )}
+            {hudPlayers.map((p) => {
+              const mult = Math.min(4, Math.max(1, p.combo));
+              return (
+                <div
+                  key={p.id}
+                  className="flex items-center gap-1.5 rounded-full border bg-[#141824] px-2 py-0.5 font-mono text-xs font-extrabold tabular-nums text-white shadow-xs"
+                  style={{ borderColor: p.color }}
                 >
-                  {p.isAi ? 'AI' : `P${p.id}`}
-                </span>
-                <span>{p.score}</span>
-                {p.heatsWon > 0 && <Flame className="h-3 w-3 text-amber-300" />}
-              </div>
-            ))}
+                  <span
+                    className={`player-badge-round p${p.id} flex h-5 w-5 items-center justify-center text-[10px] font-extrabold`}
+                    style={{
+                      color: p.id === 4 ? '#422006' : p.id === 3 ? '#052E16' : '#FFFFFF',
+                    }}
+                  >
+                    {p.isAi ? 'AI' : `P${p.id}`}
+                  </span>
+                  <span>{p.score}</span>
+                  {mult >= 2 && (
+                    <span className="inline-flex items-center gap-0.5 text-[10px] text-amber-300">
+                      <Flame className="h-3 w-3" />x{mult}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
           </div>
         }
       />
 
       <div className="relative flex flex-1 w-full h-full overflow-hidden">
-        <canvas
-          ref={canvasRef}
-          className="block h-full w-full"
-        />
+        <canvas ref={canvasRef} className="block h-full w-full" />
 
         {countdownText && (
           <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">

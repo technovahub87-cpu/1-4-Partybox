@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Bird, Flame, Hand, Timer } from 'lucide-react';
+import { Bird, Flame, Hand, Timer, Zap } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
+import { syncCanvasBitmap } from '../../utils/canvasStage';
 import { soundEngine } from '../../utils/sound';
-import { beginFullStage, endFullStage } from '../../utils/canvasStage';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
 import { GameTopBar } from './GameTopBar';
@@ -62,6 +62,16 @@ interface SkyParticle {
   maxLife: number;
 }
 
+interface Shockwave {
+  x: number;
+  y: number;
+  radius: number;
+  maxRadius: number;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
 interface SkyCallout {
   x: number;
   y: number;
@@ -71,9 +81,45 @@ interface SkyCallout {
   life: number;
 }
 
-const ARENA_W = 1040;
-const ARENA_H = 600;
+const ARENA_H = 560;
 const MATCH_DURATION = 45;
+
+function tracePolygonPath(
+  ctx: CanvasRenderingContext2D,
+  left: number,
+  top: number,
+  right: number,
+  bottom: number
+) {
+  ctx.beginPath();
+  ctx.moveTo(left, top);
+  ctx.lineTo(right, top);
+  ctx.lineTo(right, bottom);
+  ctx.lineTo(left, bottom);
+  ctx.closePath();
+}
+
+function traceCurvedBox(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+) {
+  const cr = Math.min(r, w * 0.45, h * 0.45);
+  ctx.beginPath();
+  ctx.moveTo(x + cr, y);
+  ctx.lineTo(x + w - cr, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + cr);
+  ctx.lineTo(x + w, y + h - cr);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - cr, y + h);
+  ctx.lineTo(x + cr, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - cr);
+  ctx.lineTo(x, y + cr);
+  ctx.quadraticCurveTo(x, y, x + cr, y);
+  ctx.closePath();
+}
 
 export const HappyBirdsGame: React.FC<ActiveGameProps> = ({
   playerCount,
@@ -88,6 +134,7 @@ export const HappyBirdsGame: React.FC<ActiveGameProps> = ({
   const [matchSeed, setMatchSeed] = useState(0);
   const [countdownText, setCountdownText] = useState('3');
   const [timeLeft, setTimeLeft] = useState(MATCH_DURATION);
+  const [isFeverHud, setIsFeverHud] = useState(false);
   const [hudPlayers, setHudPlayers] = useState<BirdRunner[]>([]);
   const [result, setResult] = useState<MatchResult | null>(null);
   const [isPaused, setIsPaused] = useState(false);
@@ -120,6 +167,7 @@ export const HappyBirdsGame: React.FC<ActiveGameProps> = ({
     isPausedRef.current = false;
     setIsPaused(false);
     setResult(null);
+    setIsFeverHud(false);
     setCountdownText('3');
     setTimeLeft(MATCH_DURATION);
     setMatchSeed((s) => s + 1);
@@ -131,8 +179,16 @@ export const HappyBirdsGame: React.FC<ActiveGameProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    const getWorldWidth = () => {
+      const rect = canvas.getBoundingClientRect();
+      if (rect.height <= 0) return 960;
+      return Math.max(460, (rect.width / rect.height) * ARENA_H);
+    };
+
     const total = playerCount === 1 ? 2 : playerCount;
-    const laneXs = total === 2 ? [250, 345] : total === 3 ? [200, 290, 380] : [180, 260, 340, 420];
+    const initialWorldW = getWorldWidth();
+    const laneBaseX = Math.max(155, Math.min(260, initialWorldW * 0.22));
+    const laneStep = total >= 4 ? 54 : 66;
 
     const players: BirdRunner[] = PLAYER_SLOTS.slice(0, total).map((slot, idx) => {
       const isAi = playerCount === 1 && slot.id > 1;
@@ -141,8 +197,8 @@ export const HappyBirdsGame: React.FC<ActiveGameProps> = ({
         name: isAi ? `AI ${slot.colorName}` : `${slot.label} ${slot.colorName}`,
         isAi,
         color: slot.hex,
-        x: laneXs[idx % laneXs.length],
-        y: 230 + (idx % 2) * 85,
+        x: laneBaseX + idx * laneStep,
+        y: 215 + (idx % 2) * 84,
         vy: 0,
         wingPhase: idx * 1.1,
         flapTimer: 0,
@@ -161,73 +217,87 @@ export const HappyBirdsGame: React.FC<ActiveGameProps> = ({
     const feathers: SkyFeather[] = [];
     const clouds: StormCloud[] = [];
     const particles: SkyParticle[] = [];
+    const shockwaves: Shockwave[] = [];
     const callouts: SkyCallout[] = [];
-    const bgClouds = Array.from({ length: 8 }, (_, i) => ({
-      x: i * 165,
-      y: 75 + (i % 3) * 70,
-      sc: 0.75 + (i % 3) * 0.25,
+    const bgClouds = Array.from({ length: 10 }, (_, i) => ({
+      x: i * 175,
+      y: 68 + (i % 3) * 74,
+      sc: 0.8 + (i % 3) * 0.28,
       spd: 28 + (i % 4) * 9,
     }));
 
     const spawnRing = (startX: number) => {
-      if (rings.length >= 12) rings.shift();
-      const y = 135 + Math.random() * (ARENA_H - 290);
-      const isRainbow = Math.random() < 0.24;
+      if (rings.length >= 14) rings.shift();
+      const y = 135 + Math.random() * (ARENA_H - 275);
+      const isRainbow = Math.random() < 0.26;
       rings.push({
         id: itemId++,
         x: startX,
         y,
-        radiusY: isRainbow ? 46 : 52,
+        radiusY: isRainbow ? 56 : 62,
         isRainbow,
       });
-      if (Math.random() < 0.7) {
-        if (feathers.length >= 12) feathers.shift();
+      if (Math.random() < 0.72) {
+        if (feathers.length >= 14) feathers.shift();
         feathers.push({
           id: itemId++,
-          x: startX + 125,
-          y: Math.max(90, Math.min(ARENA_H - 125, y + (Math.random() - 0.5) * 140)),
+          x: startX + 130,
+          y: Math.max(85, Math.min(ARENA_H - 120, y + (Math.random() - 0.5) * 145)),
           bob: Math.random() * Math.PI * 2,
         });
       }
-      if (Math.random() < 0.62) {
-        if (clouds.length >= 10) clouds.shift();
-        const cy = y < ARENA_H / 2 ? y + 145 + Math.random() * 55 : y - 145 - Math.random() * 55;
+      if (Math.random() < 0.65) {
+        if (clouds.length >= 12) clouds.shift();
+        const cy = y < ARENA_H / 2 ? y + 148 + Math.random() * 52 : y - 148 - Math.random() * 52;
         clouds.push({
           id: itemId++,
-          x: startX + 75,
-          y: Math.max(85, Math.min(ARENA_H - 135, cy)),
-          r: 34,
+          x: startX + 82,
+          y: Math.max(82, Math.min(ARENA_H - 135, cy)),
+          r: 36,
           hitIds: new Set<number>(),
         });
       }
     };
 
-    spawnRing(640);
-    spawnRing(920);
+    spawnRing(Math.max(540, initialWorldW * 0.62));
+    spawnRing(Math.max(820, initialWorldW * 0.92));
 
-    const addBurst = (x: number, y: number, color: string, count = 12) => {
+    const addBurst = (x: number, y: number, color: string, count = 14) => {
       for (let i = 0; i < count; i++) {
-        if (particles.length >= 90) particles.shift();
+        if (particles.length >= 100) particles.shift();
         const a = (Math.PI * 2 * i) / count + Math.random() * 0.3;
-        const s = 65 + Math.random() * 145;
+        const s = 70 + Math.random() * 155;
         particles.push({
           x,
           y,
           vx: Math.cos(a) * s,
           vy: Math.sin(a) * s,
-          r: 2.5 + Math.random() * 3.8,
-          color,
-          life: 0.4 + Math.random() * 0.28,
-          maxLife: 0.68,
+          r: 3 + Math.random() * 4,
+          color: i % 3 === 0 ? '#FFFFFF' : color,
+          life: 0.42 + Math.random() * 0.28,
+          maxLife: 0.7,
         });
       }
     };
 
+    const addWave = (x: number, y: number, color: string, maxRadius = 86) => {
+      if (shockwaves.length >= 16) shockwaves.shift();
+      shockwaves.push({
+        x,
+        y,
+        radius: 10,
+        maxRadius,
+        color,
+        life: 0.4,
+        maxLife: 0.4,
+      });
+    };
+
     const doFlap = (p: BirdRunner) => {
-      p.vy = -275;
+      p.vy = -280;
       p.flapTimer = 0.22;
       if (!p.isAi) soundEngine.playBirdFlap();
-      addBurst(p.x - 10, p.y + 8, '#FFFFFF', 5);
+      addBurst(p.x - 14, p.y + 8, '#FFFFFF', 6);
     };
 
     const syncHud = () => setHudPlayers(players.map((p) => ({ ...p })));
@@ -236,9 +306,10 @@ export const HappyBirdsGame: React.FC<ActiveGameProps> = ({
     let lastCountdown = 3;
     let countdownRemaining = 2.6;
     let timeRemaining = MATCH_DURATION;
-    let ringTimer = 0.9;
+    let ringTimer = 0.85;
     let hudTimer = 0;
     let tailwindAnnounced = false;
+    let screenShake = 0;
     let finished = false;
     let rafId = 0;
     let prevTime = performance.now();
@@ -323,12 +394,13 @@ export const HappyBirdsGame: React.FC<ActiveGameProps> = ({
         flapQueueRef.current[3] = true;
       } else if (e.code === 'KeyR' || e.code === 'KeyT') {
         flapQueueRef.current[4] = true;
-      } else if (e.code === 'Escape') {
+      } else if (e.code === 'Escape' || e.code === 'KeyP') {
         togglePause();
       }
     };
 
     const onCanvasDown = () => {
+      soundEngine.unlockNow();
       if (playerCount === 1) {
         flapQueueRef.current[1] = true;
       }
@@ -342,31 +414,39 @@ export const HappyBirdsGame: React.FC<ActiveGameProps> = ({
       ctx.translate(r.x, r.y);
       const startA = front ? -Math.PI / 2 : Math.PI / 2;
       const endA = front ? Math.PI / 2 : (Math.PI * 3) / 2;
-      ctx.strokeStyle = r.isRainbow ? '#F472B6' : '#FBBF24';
-      ctx.lineWidth = 10;
+
+      // Bold outer dark ink outline
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 16;
       ctx.lineCap = 'round';
-      ctx.shadowColor = r.isRainbow ? '#EC4899' : '#F59E0B';
-      ctx.shadowBlur = 14;
       ctx.beginPath();
-      ctx.ellipse(0, 0, 18, r.radiusY, 0, startA, endA);
+      ctx.ellipse(0, 0, 21, r.radiusY, 0, startA, endA);
       ctx.stroke();
 
+      // Vibrant glowing ring core
+      ctx.strokeStyle = r.isRainbow ? '#F472B6' : '#FBBF24';
+      ctx.lineWidth = 10.5;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 21, r.radiusY, 0, startA, endA);
+      ctx.stroke();
+
+      // Specular rim
       ctx.strokeStyle = '#FEF9C3';
       ctx.lineWidth = 3.5;
       ctx.beginPath();
-      ctx.ellipse(0, 0, 18, r.radiusY, 0, startA, endA);
+      ctx.ellipse(0, 0, 21, r.radiusY, 0, startA, endA);
       ctx.stroke();
       ctx.restore();
     };
 
     const drawBird = (p: BirdRunner, nowSec: number) => {
-      // Wind trail
+      // Smooth wind ribbon trail
       ctx.save();
       if (p.trail.length > 1) {
         for (let i = 0; i < p.trail.length - 1; i++) {
           ctx.strokeStyle = p.color;
-          ctx.globalAlpha = ((i + 1) / p.trail.length) * 0.28;
-          ctx.lineWidth = 8;
+          ctx.globalAlpha = ((i + 1) / p.trail.length) * 0.36;
+          ctx.lineWidth = 11 * ((i + 1) / p.trail.length);
           ctx.lineCap = 'round';
           ctx.beginPath();
           ctx.moveTo(p.trail[i].x, p.trail[i].y);
@@ -378,131 +458,164 @@ export const HappyBirdsGame: React.FC<ActiveGameProps> = ({
 
       ctx.save();
       ctx.translate(p.x, p.y);
-      ctx.scale(1.26, 1.26);
+      ctx.scale(1.74, 1.74);
       const pitch = Math.max(-0.45, Math.min(0.45, p.vy * 0.0014));
       ctx.rotate(pitch);
 
-      // Tail feathers
+      // Sculpted tail feathers
       ctx.fillStyle = p.color;
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2.4;
+      ctx.lineJoin = 'round';
       ctx.beginPath();
       ctx.moveTo(-20, 0);
-      ctx.lineTo(-34, -10);
-      ctx.lineTo(-28, 0);
-      ctx.lineTo(-34, 10);
+      ctx.lineTo(-35, -11);
+      ctx.lineTo(-27, -2);
+      ctx.lineTo(-36, 4);
+      ctx.lineTo(-26, 7);
+      ctx.lineTo(-32, 12);
       ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      // Head crest tuft
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.moveTo(-4, -17);
+      ctx.quadraticCurveTo(-10, -27, -1, -24);
+      ctx.quadraticCurveTo(3, -29, 7, -17);
+      ctx.closePath();
+      ctx.fill();
       ctx.stroke();
 
       // Plump shaded bird body
-      const bGrad = ctx.createRadialGradient(-4, -8, 4, 0, 0, 26);
+      const bGrad = ctx.createRadialGradient(-5, -9, 3, 0, 0, 27);
       bGrad.addColorStop(0, '#FFFFFF');
       bGrad.addColorStop(0.28, p.color);
       bGrad.addColorStop(1, '#0F172A');
       ctx.fillStyle = bGrad;
       ctx.beginPath();
-      ctx.ellipse(0, 0, 24, 19, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, 24, 19.5, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2.6;
       ctx.stroke();
 
       // Cream belly
-      ctx.fillStyle = 'rgba(255,251,235,0.68)';
+      ctx.fillStyle = 'rgba(255,251,235,0.74)';
       ctx.beginPath();
-      ctx.ellipse(3, 8, 15, 8, -0.1, 0, Math.PI * 2);
+      ctx.ellipse(3, 8, 15, 8.5, -0.1, 0, Math.PI * 2);
       ctx.fill();
 
-      // Flapping wing
+      // Shaded flapping wing
       const wingY = Math.sin(p.wingPhase + nowSec * 12) * 9 - (p.flapTimer > 0 ? 7 : 0);
-      ctx.fillStyle = p.color;
+      const wingGrad = ctx.createLinearGradient(-10, -18 + wingY, 10, 6);
+      wingGrad.addColorStop(0, '#FFFFFF');
+      wingGrad.addColorStop(0.35, p.color);
+      wingGrad.addColorStop(1, '#1E293B');
+      ctx.fillStyle = wingGrad;
       ctx.beginPath();
       ctx.moveTo(-8, -2);
-      ctx.quadraticCurveTo(-2, -18 + wingY, 10, -4 + wingY * 0.5);
-      ctx.quadraticCurveTo(0, 6, -8, -2);
+      ctx.quadraticCurveTo(-2, -19 + wingY, 11, -4 + wingY * 0.5);
+      ctx.quadraticCurveTo(0, 7, -8, -2);
       ctx.fill();
-      ctx.strokeStyle = '#FFFFFF';
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+
+      // Sculpted two-tone orange beak
+      ctx.fillStyle = '#FB923C';
+      ctx.beginPath();
+      ctx.moveTo(20, -4.5);
+      ctx.lineTo(35, 0.5);
+      ctx.lineTo(20, 6.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+
+      // Expressive glossy eye
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(12, -6, 6.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#090514';
       ctx.lineWidth = 1.6;
       ctx.stroke();
 
-      // Sculpted orange beak
-      ctx.fillStyle = '#FB923C';
-      ctx.beginPath();
-      ctx.moveTo(20, -4);
-      ctx.lineTo(34, 1);
-      ctx.lineTo(20, 6);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = '#9A3412';
-      ctx.lineWidth = 1.4;
-      ctx.stroke();
-
-      // Expressive eye
-      ctx.fillStyle = '#FFFFFF';
-      ctx.beginPath();
-      ctx.arc(12, -6, 6, 0, Math.PI * 2);
-      ctx.fill();
       ctx.fillStyle = '#0F172A';
       ctx.beginPath();
-      ctx.arc(13.8, -6, 3, 0, Math.PI * 2);
+      ctx.arc(13.8, -6, 3.2, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = '#FFFFFF';
       ctx.beginPath();
-      ctx.arc(14.8, -7.2, 1.1, 0, Math.PI * 2);
+      ctx.arc(14.8, -7.2, 1.2, 0, Math.PI * 2);
       ctx.fill();
 
-      // Badge
+      // Curved Player Tag above bird
       ctx.rotate(-pitch);
       ctx.fillStyle = p.color;
-      ctx.beginPath();
-      ctx.roundRect(-16, -39, 32, 16, 8);
+      traceCurvedBox(ctx, -16, -40, 32, 16, 8);
       ctx.fill();
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2;
       ctx.stroke();
       ctx.fillStyle = p.id === 4 ? '#422006' : p.id === 3 ? '#052E16' : '#FFFFFF';
-      ctx.font = '800 10px ui-sans-serif, system-ui, sans-serif';
+      ctx.font = '900 10px "Outfit", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(p.isAi ? 'AI' : `P${p.id}`, 0, -31);
+      ctx.fillText(p.isAi ? 'AI' : `P${p.id}`, 0, -32);
 
       ctx.restore();
     };
 
     const renderScene = (nowSec: number) => {
-      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, '#0284C7');
+      const { cssW, cssH, dpr } = syncCanvasBitmap(canvas);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      // Sunlit Sky Gradient
-      const sky = ctx.createLinearGradient(0, stage.visibleTop, 0, stage.visibleBottom);
-      sky.addColorStop(0, '#0284C7');
-      sky.addColorStop(0.55, '#38BDF8');
-      sky.addColorStop(0.88, '#BAE6FD');
-      sky.addColorStop(1, '#FDE68A');
+      const scale = cssH / ARENA_H;
+      const worldW = Math.max(460, cssW / scale);
+      const isFinalTen = timeRemaining <= 10 && countdownRemaining <= 0;
+
+      ctx.save();
+      ctx.scale(scale, scale);
+      if (screenShake > 0.2) {
+        ctx.translate(
+          (Math.random() - 0.5) * screenShake,
+          (Math.random() - 0.5) * screenShake
+        );
+      }
+
+      // Full-bleed Sunlit Sky Gradient (warm golden shift during Tailwind Rush)
+      const sky = ctx.createLinearGradient(0, 0, 0, ARENA_H);
+      sky.addColorStop(0, isFinalTen ? '#0369A1' : '#0284C7');
+      sky.addColorStop(0.55, isFinalTen ? '#7DD3FC' : '#38BDF8');
+      sky.addColorStop(0.88, isFinalTen ? '#FDE68A' : '#BAE6FD');
+      sky.addColorStop(1, isFinalTen ? '#FBBF24' : '#FDE68A');
       ctx.fillStyle = sky;
-      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
+      tracePolygonPath(ctx, 0, 0, worldW, ARENA_H);
+      ctx.fill();
 
-      // Sun Glow
-      const sun = ctx.createRadialGradient(840, 110, 12, 840, 110, 160);
+      // Sun Glow positioned safely in upper right sky
+      const sunX = Math.max(360, worldW * 0.78);
+      const sun = ctx.createRadialGradient(sunX, 108, 14, sunX, 108, 175);
       sun.addColorStop(0, '#FEF9C3');
-      sun.addColorStop(0.35, 'rgba(253,224,71,0.55)');
+      sun.addColorStop(0.35, 'rgba(253,224,71,0.58)');
       sun.addColorStop(1, 'rgba(253,224,71,0)');
       ctx.fillStyle = sun;
       ctx.beginPath();
-      ctx.arc(840, 110, 160, 0, Math.PI * 2);
+      ctx.arc(sunX, 108, 175, 0, Math.PI * 2);
       ctx.fill();
 
-      // Fluffy Parallax Clouds
-      const cloudSpan = stage.visibleW + 240;
+      // Fluffy Parallax Clouds across full worldW
+      const cloudSpan = worldW + 260;
       bgClouds.forEach((c) => {
-        const cx =
-          stage.visibleLeft -
-          120 +
-          ((((c.x - nowSec * c.spd) % cloudSpan) + cloudSpan) % cloudSpan);
+        const cx = -130 + ((((c.x - nowSec * c.spd) % cloudSpan) + cloudSpan) % cloudSpan);
         ctx.save();
         ctx.translate(cx, c.y);
-        ctx.scale(c.sc * 1.15, c.sc * 1.15);
-        ctx.fillStyle = 'rgba(255,255,255,0.72)';
+        ctx.scale(c.sc * 1.25, c.sc * 1.25);
+        ctx.fillStyle = 'rgba(255,255,255,0.78)';
         ctx.beginPath();
         ctx.arc(0, 0, 26, 0, Math.PI * 2);
         ctx.arc(-24, 6, 20, 0, Math.PI * 2);
@@ -511,26 +624,26 @@ export const HappyBirdsGame: React.FC<ActiveGameProps> = ({
         ctx.restore();
       });
 
-      // Rolling Green Hills / Mountains at bottom
+      // Rolling Green Hills / Mountains along full width
       ctx.fillStyle = '#0D9488';
       ctx.beginPath();
-      ctx.moveTo(stage.visibleLeft, stage.visibleBottom);
-      for (let x = stage.visibleLeft; x <= stage.visibleRight + 65; x += 65) {
-        const h = Math.sin(x * 0.009 + nowSec * 0.5) * 26 + 56;
-        ctx.lineTo(x, stage.visibleBottom - h);
+      ctx.moveTo(0, ARENA_H);
+      for (let x = 0; x <= worldW + 65; x += 65) {
+        const h = Math.sin(x * 0.009 + nowSec * 0.5) * 26 + 58;
+        ctx.lineTo(x, ARENA_H - h);
       }
-      ctx.lineTo(stage.visibleRight, stage.visibleBottom);
+      ctx.lineTo(worldW, ARENA_H);
       ctx.closePath();
       ctx.fill();
 
       ctx.fillStyle = '#10B981';
       ctx.beginPath();
-      ctx.moveTo(stage.visibleLeft, stage.visibleBottom);
-      for (let x = stage.visibleLeft; x <= stage.visibleRight + 55; x += 55) {
+      ctx.moveTo(0, ARENA_H);
+      for (let x = 0; x <= worldW + 55; x += 55) {
         const h = Math.cos(x * 0.013 + nowSec * 0.9) * 18 + 34;
-        ctx.lineTo(x, stage.visibleBottom - h);
+        ctx.lineTo(x, ARENA_H - h);
       }
-      ctx.lineTo(stage.visibleRight, stage.visibleBottom);
+      ctx.lineTo(worldW, ARENA_H);
       ctx.closePath();
       ctx.fill();
 
@@ -540,56 +653,70 @@ export const HappyBirdsGame: React.FC<ActiveGameProps> = ({
       // Golden Feathers
       feathers.forEach((f) => {
         ctx.save();
-        ctx.translate(f.x, f.y + Math.sin(nowSec * 5 + f.bob) * 5);
+        ctx.translate(f.x, f.y + Math.sin(nowSec * 5 + f.bob) * 6);
         ctx.rotate(-0.4 + Math.sin(nowSec * 4 + f.bob) * 0.15);
-        const fGrad = ctx.createLinearGradient(-14, 0, 14, 0);
+        const fGrad = ctx.createLinearGradient(-16, 0, 16, 0);
         fGrad.addColorStop(0, '#FEF08A');
         fGrad.addColorStop(1, '#F59E0B');
         ctx.fillStyle = fGrad;
         ctx.beginPath();
-        ctx.ellipse(0, 0, 15, 6.5, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, 0, 18, 7.5, 0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 2.2;
         ctx.stroke();
         ctx.restore();
       });
 
-      // Storm Clouds
+      // Storm Clouds with bold dark ink outlines
       clouds.forEach((sc) => {
         ctx.save();
         ctx.translate(sc.x, sc.y);
-        const cg = ctx.createRadialGradient(-6, -8, 4, 0, 0, sc.r + 12);
+        const cg = ctx.createRadialGradient(-6, -8, 4, 0, 0, sc.r + 14);
         cg.addColorStop(0, '#64748B');
         cg.addColorStop(1, '#1E293B');
         ctx.fillStyle = cg;
         ctx.beginPath();
-        ctx.arc(0, 0, sc.r * 0.78, 0, Math.PI * 2);
-        ctx.arc(-20, 6, sc.r * 0.56, 0, Math.PI * 2);
-        ctx.arc(20, 6, sc.r * 0.56, 0, Math.PI * 2);
+        ctx.arc(0, 0, sc.r * 0.82, 0, Math.PI * 2);
+        ctx.arc(-22, 6, sc.r * 0.58, 0, Math.PI * 2);
+        ctx.arc(22, 6, sc.r * 0.58, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = '#94A3B8';
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 2.8;
         ctx.stroke();
-        // Lightning bolt accent
+
         ctx.fillStyle = '#FDE047';
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 1.6;
         ctx.beginPath();
         ctx.moveTo(2, 6);
-        ctx.lineTo(-7, 20);
-        ctx.lineTo(0, 20);
-        ctx.lineTo(-4, 34);
-        ctx.lineTo(9, 17);
-        ctx.lineTo(2, 17);
+        ctx.lineTo(-8, 22);
+        ctx.lineTo(0, 22);
+        ctx.lineTo(-4, 37);
+        ctx.lineTo(10, 18);
+        ctx.lineTo(2, 18);
         ctx.closePath();
         ctx.fill();
+        ctx.stroke();
         ctx.restore();
       });
 
       // Birds
       players.forEach((p) => drawBird(p, nowSec));
 
-      // Front half of Sky Rings (3D hoop pass-through illusion!)
+      // Front half of Sky Rings (3D pass-through illusion)
       rings.forEach((r) => drawRingHalf(r, true));
+
+      for (const sw of shockwaves) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, sw.life / sw.maxLife) * 0.85;
+        ctx.strokeStyle = sw.color;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
 
       particles.forEach((pt) => {
         ctx.save();
@@ -598,31 +725,41 @@ export const HappyBirdsGame: React.FC<ActiveGameProps> = ({
         ctx.beginPath();
         ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
         ctx.fill();
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
         ctx.restore();
       });
 
       callouts.forEach((c) => {
         ctx.save();
         ctx.globalAlpha = Math.min(1, c.life * 1.4);
-        ctx.font = '900 18px ui-sans-serif, system-ui, sans-serif';
+        ctx.font = '900 20px "Outfit", sans-serif';
         ctx.textAlign = 'center';
-        ctx.strokeStyle = 'rgba(2,6,23,0.85)';
-        ctx.lineWidth = 4;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 5;
         ctx.strokeText(c.text, c.x, c.y);
         ctx.fillStyle = c.color;
         ctx.fillText(c.text, c.x, c.y);
         ctx.restore();
       });
 
-      endFullStage(ctx);
+      ctx.restore();
     };
 
     const tick = (now: number) => {
       const dt = Math.min(0.032, (now - prevTime) / 1000);
       prevTime = now;
       const nowSec = now / 1000;
+      const worldW = getWorldWidth();
 
       if (!isPausedRef.current && !finished) {
+        // Keep birds horizontally anchored relative to live viewport width
+        const curBaseX = Math.max(155, Math.min(260, worldW * 0.22));
+        players.forEach((p, idx) => {
+          p.x = curBaseX + idx * laneStep;
+        });
+
         if (countdownRemaining > 0) {
           countdownRemaining -= dt;
           const step = Math.ceil(countdownRemaining / 0.85);
@@ -639,15 +776,17 @@ export const HappyBirdsGame: React.FC<ActiveGameProps> = ({
         } else {
           timeRemaining = Math.max(0, timeRemaining - dt);
           const isFinalTen = timeRemaining <= 10;
-          const scrollSpd = isFinalTen ? 295 : 235;
+          const scrollSpd = isFinalTen ? 305 : 240;
 
           if (isFinalTen && !tailwindAnnounced) {
             tailwindAnnounced = true;
-            soundEngine.playPowerUp();
+            setIsFeverHud(true);
+            soundEngine.playFrenzyAlert();
+            screenShake = Math.max(screenShake, 7);
             if (callouts.length >= 14) callouts.shift();
             callouts.push({
-              x: ARENA_W / 2,
-              y: ARENA_H / 2 - 20,
+              x: worldW * 0.5,
+              y: ARENA_H * 0.44,
               vy: -24,
               text: 'TAILWIND RUSH · 2X POINTS!',
               color: '#FDE047',
@@ -657,21 +796,21 @@ export const HappyBirdsGame: React.FC<ActiveGameProps> = ({
 
           ringTimer -= dt;
           if (ringTimer <= 0) {
-            spawnRing(ARENA_W + 70);
+            spawnRing(worldW + 80);
             ringTimer = isFinalTen ? 1.05 : 1.35;
           }
 
           for (let i = rings.length - 1; i >= 0; i--) {
             rings[i].x -= scrollSpd * dt;
-            if (rings[i].x < -80) rings.splice(i, 1);
+            if (rings[i].x < -90) rings.splice(i, 1);
           }
           for (let i = feathers.length - 1; i >= 0; i--) {
             feathers[i].x -= scrollSpd * dt;
-            if (feathers[i].x < -60) feathers.splice(i, 1);
+            if (feathers[i].x < -70) feathers.splice(i, 1);
           }
           for (let i = clouds.length - 1; i >= 0; i--) {
             clouds[i].x -= scrollSpd * dt;
-            if (clouds[i].x < -80) clouds.splice(i, 1);
+            if (clouds[i].x < -90) clouds.splice(i, 1);
           }
 
           players.forEach((p) => {
@@ -680,12 +819,17 @@ export const HappyBirdsGame: React.FC<ActiveGameProps> = ({
             p.wingPhase += dt * 4;
 
             if (p.isAi) {
-              // Aim for next upcoming sky ring center
-              const nextRing = rings.find((r) => r.x > p.x - 10);
-              const targetY = nextRing ? nextRing.y : ARENA_H * 0.45;
-              if (p.y > targetY + 18 && p.vy > -60) {
+              const nextRing = rings.find((r) => r.x > p.x - 16);
+              const hazard = clouds.find(
+                (sc) => sc.x > p.x - 20 && sc.x - p.x < 135 && Math.abs(sc.y - p.y) < sc.r + 38
+              );
+              let targetY = nextRing ? nextRing.y : ARENA_H * 0.45;
+              if (hazard) {
+                targetY = hazard.y > ARENA_H * 0.5 ? hazard.y - 95 : hazard.y + 95;
+              }
+              if (p.y > targetY + 16 && p.vy > -65) {
                 doFlap(p);
-              } else if (p.y > ARENA_H - 120) {
+              } else if (p.y > ARENA_H - 115) {
                 doFlap(p);
               }
             } else if (flapQueueRef.current[p.id]) {
@@ -696,22 +840,21 @@ export const HappyBirdsGame: React.FC<ActiveGameProps> = ({
             p.vy += 640 * dt;
             p.y += p.vy * dt;
 
-            if (p.y < 52) {
-              p.y = 52;
+            if (p.y < 54) {
+              p.y = 54;
               p.vy = 20;
             }
-            if (p.y > ARENA_H - 68) {
-              p.y = ARENA_H - 68;
-              p.vy = -210;
+            if (p.y > ARENA_H - 76) {
+              p.y = ARENA_H - 76;
+              p.vy = -215;
             }
 
-            p.trail.push({ x: p.x - 16, y: p.y });
-            if (p.trail.length > 9) p.trail.shift();
+            p.trail.push({ x: p.x - 20, y: p.y });
+            if (p.trail.length > 10) p.trail.shift();
 
-            // Check rings
             for (const r of rings) {
-              if (!p.scoredRingIds.has(r.id) && Math.abs(p.x - r.x) < 22) {
-                if (Math.abs(p.y - r.y) <= r.radiusY + 6) {
+              if (!p.scoredRingIds.has(r.id) && Math.abs(p.x - r.x) < 24) {
+                if (Math.abs(p.y - r.y) <= r.radiusY + 8) {
                   p.scoredRingIds.add(r.id);
                   p.combo += 1;
                   if (p.combo > p.maxCombo) p.maxCombo = p.combo;
@@ -721,34 +864,37 @@ export const HappyBirdsGame: React.FC<ActiveGameProps> = ({
                   const pts = (base + bonus) * (isFinalTen ? 2 : 1);
                   p.score += pts;
                   soundEngine.playRingWhoosh(p.combo);
-                  addBurst(p.x, p.y, r.isRainbow ? '#F472B6' : '#FDE047', 12);
+                  if (p.combo >= 2) soundEngine.playStreakChime(Math.min(4, p.combo));
+                  addBurst(p.x, p.y, r.isRainbow ? '#F472B6' : '#FDE047', r.isRainbow ? 18 : 13);
+                  addWave(p.x, p.y, r.isRainbow ? '#F472B6' : '#FDE047', r.isRainbow ? 96 : 74);
+                  if (r.isRainbow) screenShake = Math.max(screenShake, 5);
                   if (callouts.length >= 14) callouts.shift();
                   callouts.push({
                     x: p.x,
-                    y: p.y - 28,
+                    y: p.y - 32,
                     vy: -38,
                     text: p.combo >= 2 ? `+${pts} x${p.combo}!` : `+${pts}`,
                     color: '#FEF08A',
                     life: 0.9,
                   });
-                } else if (p.x < r.x - 24) {
+                } else if (p.x < r.x - 26) {
                   p.combo = 0;
                 }
               }
             }
 
-            // Check feathers
             for (let i = feathers.length - 1; i >= 0; i--) {
               const f = feathers[i];
-              if (Math.hypot(f.x - p.x, f.y - p.y) < 34) {
+              if (Math.hypot(f.x - p.x, f.y - p.y) < 38) {
                 const pts = 15 * (isFinalTen ? 2 : 1);
                 p.score += pts;
                 soundEngine.playStarCatch(false);
-                addBurst(f.x, f.y, '#FBBF24', 8);
+                addBurst(f.x, f.y, '#FBBF24', 10);
+                addWave(f.x, f.y, '#FBBF24', 60);
                 if (callouts.length >= 14) callouts.shift();
                 callouts.push({
                   x: f.x,
-                  y: f.y - 16,
+                  y: f.y - 18,
                   vy: -32,
                   text: `+${pts}`,
                   color: '#FDE047',
@@ -758,19 +904,20 @@ export const HappyBirdsGame: React.FC<ActiveGameProps> = ({
               }
             }
 
-            // Check storm clouds
             for (const sc of clouds) {
-              if (!sc.hitIds.has(p.id) && Math.hypot(sc.x - p.x, sc.y - p.y) < sc.r + 18) {
+              if (!sc.hitIds.has(p.id) && Math.hypot(sc.x - p.x, sc.y - p.y) < sc.r + 22) {
                 sc.hitIds.add(p.id);
                 p.combo = 0;
                 p.score = Math.max(0, p.score - 15);
-                p.vy = 190;
+                p.vy = 195;
                 soundEngine.playMeteorHit();
-                addBurst(p.x, p.y, '#94A3B8', 10);
+                addBurst(p.x, p.y, '#94A3B8', 12);
+                addWave(p.x, p.y, '#FB7185', 80);
+                screenShake = Math.max(screenShake, 6);
                 if (callouts.length >= 14) callouts.shift();
                 callouts.push({
                   x: p.x,
-                  y: p.y - 26,
+                  y: p.y - 28,
                   vy: -32,
                   text: '-15 ZAP!',
                   color: '#FB7185',
@@ -779,6 +926,14 @@ export const HappyBirdsGame: React.FC<ActiveGameProps> = ({
               }
             }
           });
+
+          for (let i = shockwaves.length - 1; i >= 0; i--) {
+            const sw = shockwaves[i];
+            sw.life -= dt;
+            const t = 1 - Math.max(0, sw.life / sw.maxLife);
+            sw.radius = 10 + (sw.maxRadius - 10) * t;
+            if (sw.life <= 0) shockwaves.splice(i, 1);
+          }
 
           for (let i = particles.length - 1; i >= 0; i--) {
             const pt = particles[i];
@@ -793,6 +948,8 @@ export const HappyBirdsGame: React.FC<ActiveGameProps> = ({
             c.y += c.vy * dt;
             if (c.life <= 0) callouts.splice(i, 1);
           }
+
+          screenShake = Math.max(0, screenShake - dt * 26);
 
           hudTimer += dt;
           if (hudTimer >= 0.14) {
@@ -822,6 +979,7 @@ export const HappyBirdsGame: React.FC<ActiveGameProps> = ({
   }, [matchSeed, onMatchComplete, playerCount, selectedMode, togglePause]);
 
   const handleCornerFlap = (slotId: 1 | 2 | 3 | 4) => {
+    soundEngine.unlockNow();
     flapQueueRef.current[slotId] = true;
     setPressedPads((prev) => ({ ...prev, [slotId]: true }));
   };
@@ -879,13 +1037,17 @@ export const HappyBirdsGame: React.FC<ActiveGameProps> = ({
           <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
             <span
               className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-xs font-extrabold tabular-nums shadow-xs ${
-                timeLeft <= 10
+                isFeverHud
                   ? 'border-amber-400 bg-rose-950 text-amber-300 animate-pulse'
                   : 'border-sky-400/50 bg-[#141824] text-sky-200'
               }`}
             >
-              <Timer className="h-3 w-3 text-sky-300" />
-              {timeLeft}s
+              {isFeverHud ? (
+                <Zap className="h-3 w-3 text-amber-300" />
+              ) : (
+                <Timer className="h-3 w-3 text-sky-300" />
+              )}
+              {isFeverHud ? `RUSH 2X · ${timeLeft}s` : `${timeLeft}s`}
             </span>
             {hudPlayers.map((p) => (
               <div

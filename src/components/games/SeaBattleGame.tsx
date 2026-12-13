@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Anchor, Flame, Hand, Timer } from 'lucide-react';
+import { Anchor, Flame, Hand, Timer, Zap } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
+import { syncCanvasBitmap } from '../../utils/canvasStage';
 import { soundEngine } from '../../utils/sound';
-import { beginFullStage, endFullStage } from '../../utils/canvasStage';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
 import { GameTopBar } from './GameTopBar';
@@ -30,9 +30,10 @@ interface NavalShip {
   hits: number;
   sinks: number;
   streak: number;
+  bestStreak: number;
   hitTilt: number;
   respawnTimer: number;
-  salvoCharge: number; // > 0 fires triple spread!
+  salvoCharge: number;
   aiTimer: number;
 }
 
@@ -65,9 +66,86 @@ interface SeaParticle {
   size: number;
 }
 
-const ARENA_W = 1040;
-const ARENA_H = 600;
+interface Shockwave {
+  x: number;
+  y: number;
+  radius: number;
+  maxRadius: number;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
+const ARENA_W = 880;
+const ARENA_H = 560;
 const MATCH_DURATION = 50;
+
+function computeSafeStage(cssW: number, cssH: number, playerCount: number) {
+  let padSide = 8;
+  let padTop = 6;
+  let padBot = cssW >= 640 ? 112 : 102;
+  if (playerCount >= 2) {
+    const wingW = Math.max(1, cssW - 228);
+    const wingH = Math.max(1, cssH - 12);
+    const sWing = Math.min(wingW / ARENA_W, wingH / ARENA_H);
+    const bandTop = cssW >= 640 ? 110 : 100;
+    const bandW = Math.max(1, cssW - 16);
+    const bandH = Math.max(1, cssH - bandTop * 2);
+    const sBand = Math.min(bandW / ARENA_W, bandH / ARENA_H);
+    if (wingW >= 310 && sWing >= sBand) {
+      padSide = cssW >= 640 ? 114 : 104;
+      padTop = 6;
+      padBot = 6;
+    } else {
+      padSide = 8;
+      padTop = bandTop;
+      padBot = bandTop;
+    }
+  }
+  const availW = Math.max(1, cssW - padSide * 2);
+  const availH = Math.max(1, cssH - padTop - padBot);
+  const scaleView = Math.min(availW / ARENA_W, availH / ARENA_H);
+  const offsetX = padSide + (availW - ARENA_W * scaleView) * 0.5;
+  const offsetY = padTop + (availH - ARENA_H * scaleView) * 0.5;
+  return { scaleView, offsetX, offsetY };
+}
+
+function tracePolygonPath(
+  ctx: CanvasRenderingContext2D,
+  left: number,
+  top: number,
+  right: number,
+  bottom: number
+) {
+  ctx.beginPath();
+  ctx.moveTo(left, top);
+  ctx.lineTo(right, top);
+  ctx.lineTo(right, bottom);
+  ctx.lineTo(left, bottom);
+  ctx.closePath();
+}
+
+function traceCurvedBox(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+) {
+  const cr = Math.min(r, w * 0.4, h * 0.4);
+  ctx.beginPath();
+  ctx.moveTo(x + cr, y);
+  ctx.lineTo(x + w - cr, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + cr);
+  ctx.lineTo(x + w, y + h - cr);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - cr, y + h);
+  ctx.lineTo(x + cr, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - cr);
+  ctx.lineTo(x, y + cr);
+  ctx.quadraticCurveTo(x, y, x + cr, y);
+  ctx.closePath();
+}
 
 export const SeaBattleGame: React.FC<ActiveGameProps> = ({
   playerCount,
@@ -82,6 +160,7 @@ export const SeaBattleGame: React.FC<ActiveGameProps> = ({
   const [matchSeed, setMatchSeed] = useState(0);
   const [countdownText, setCountdownText] = useState<string>('3');
   const [timeLeft, setTimeLeft] = useState<number>(MATCH_DURATION);
+  const [isFeverHud, setIsFeverHud] = useState(false);
   const [hudShips, setHudShips] = useState<NavalShip[]>([]);
   const [result, setResult] = useState<MatchResult | null>(null);
   const [isPaused, setIsPaused] = useState(false);
@@ -95,6 +174,7 @@ export const SeaBattleGame: React.FC<ActiveGameProps> = ({
   const padHoldRef = useRef<Record<number, boolean>>({});
   const padSteerRef = useRef<Record<number, number>>({});
   const padOriginXRef = useRef<Record<number, { x: number; pointerId: number } | null>>({});
+  const canvasTargetRef = useRef<{ x: number; y: number; fire: boolean } | null>(null);
 
   const togglePause = useCallback(() => {
     if (resultRef.current) return;
@@ -117,6 +197,7 @@ export const SeaBattleGame: React.FC<ActiveGameProps> = ({
     isPausedRef.current = false;
     setIsPaused(false);
     setResult(null);
+    setIsFeverHud(false);
     setCountdownText('3');
     setTimeLeft(MATCH_DURATION);
     setMatchSeed((s) => s + 1);
@@ -132,14 +213,14 @@ export const SeaBattleGame: React.FC<ActiveGameProps> = ({
     const shipAnchors: Array<{ x: number; y: number; aimCenter: number }> =
       total === 2
         ? [
-            { x: 170, y: 340, aimCenter: 0 },
-            { x: 870, y: 340, aimCenter: Math.PI },
+            { x: 148, y: 320, aimCenter: 0 },
+            { x: 732, y: 320, aimCenter: Math.PI },
           ]
         : [
-            { x: 185, y: 445, aimCenter: -0.35 },
-            { x: 855, y: 445, aimCenter: -Math.PI + 0.35 },
-            { x: 185, y: 205, aimCenter: 0.35 },
-            { x: 855, y: 205, aimCenter: Math.PI - 0.35 },
+            { x: 156, y: 416, aimCenter: -0.35 },
+            { x: 724, y: 416, aimCenter: -Math.PI + 0.35 },
+            { x: 156, y: 186, aimCenter: 0.35 },
+            { x: 724, y: 186, aimCenter: Math.PI - 0.35 },
           ];
 
     const ships: NavalShip[] = PLAYER_SLOTS.slice(0, total).map((slot, idx) => {
@@ -156,7 +237,7 @@ export const SeaBattleGame: React.FC<ActiveGameProps> = ({
         patrolDir: idx % 2 === 0 ? 1 : -1,
         turretAngle: anchor.aimCenter,
         aimCenter: anchor.aimCenter,
-        aimSpan: total === 2 ? 0.62 : 0.72,
+        aimSpan: total === 2 ? 0.65 : 0.75,
         power: 0,
         charging: false,
         cooldown: 0,
@@ -166,6 +247,7 @@ export const SeaBattleGame: React.FC<ActiveGameProps> = ({
         hits: 0,
         sinks: 0,
         streak: 0,
+        bestStreak: 0,
         hitTilt: 0,
         respawnTimer: 0,
         salvoCharge: 0,
@@ -174,12 +256,13 @@ export const SeaBattleGame: React.FC<ActiveGameProps> = ({
     });
 
     const crates: SupplyCrate[] = [
-      { id: 1, x: ARENA_W / 2, y: 240, vy: 36, active: true },
-      { id: 2, x: ARENA_W / 2, y: 430, vy: -36, active: true },
+      { id: 1, x: ARENA_W / 2, y: 215, vy: 38, active: true },
+      { id: 2, x: ARENA_W / 2, y: 410, vy: -38, active: true },
     ];
     const shells: CannonShell[] = [];
     const particles: SeaParticle[] = [];
     const ripples: Array<{ x: number; y: number; r: number; color: string; life: number }> = [];
+    const shockwaves: Shockwave[] = [];
     const callouts: Array<{ x: number; y: number; text: string; color: string; life: number }> = [];
 
     let countdownTimer = 2.1;
@@ -188,6 +271,8 @@ export const SeaBattleGame: React.FC<ActiveGameProps> = ({
     let elapsed = 0;
     let hudSyncTimer = 0;
     let finished = false;
+    let screenShake = 0;
+    let frenzyStarted = false;
     let rafId = 0;
     let countdownClearTimer: number | null = null;
     const crateTimers = new Set<number>();
@@ -197,23 +282,36 @@ export const SeaBattleGame: React.FC<ActiveGameProps> = ({
     syncHud();
     soundEngine.playCountdownTick(false);
 
-    const spawnSplash = (x: number, y: number, color: string, count = 18) => {
+    const spawnSplash = (x: number, y: number, color: string, count = 20) => {
       for (let i = 0; i < count; i++) {
-        if (particles.length >= 90) particles.shift();
-        const a = -Math.PI + Math.random() * Math.PI * 1.2;
-        const sp = 70 + Math.random() * 220;
+        if (particles.length >= 110) particles.shift();
+        const a = -Math.PI + Math.random() * Math.PI * 1.25;
+        const sp = 75 + Math.random() * 235;
         particles.push({
           x,
           y,
           vx: Math.cos(a) * sp,
-          vy: Math.sin(a) * sp - 70,
+          vy: Math.sin(a) * sp - 75,
           color: i % 3 === 0 ? '#E0F2FE' : color,
           life: 0.45 + Math.random() * 0.35,
-          size: 3 + Math.random() * 4.5,
+          size: 3.2 + Math.random() * 4.8,
         });
       }
-      if (ripples.length >= 16) ripples.shift();
-      ripples.push({ x, y, r: 10, color, life: 0.7 });
+      if (ripples.length >= 18) ripples.shift();
+      ripples.push({ x, y, r: 12, color, life: 0.72 });
+    };
+
+    const spawnWave = (x: number, y: number, color: string, maxRadius = 78) => {
+      if (shockwaves.length >= 18) shockwaves.shift();
+      shockwaves.push({
+        x,
+        y,
+        radius: 10,
+        maxRadius,
+        color,
+        life: 0.44,
+        maxLife: 0.44,
+      });
     };
 
     const readControls = (id: 1 | 2 | 3 | 4) => {
@@ -247,8 +345,8 @@ export const SeaBattleGame: React.FC<ActiveGameProps> = ({
       return shooterId !== targetId;
     };
 
-    const fireVolley = (ship: NavalShip, barrage: boolean) => {
-      const dist = 260 + Math.max(0.15, ship.power) * 560;
+    const fireVolley = (ship: NavalShip, barrage: boolean, overrideTarget?: { x: number; y: number }) => {
+      const dist = 220 + Math.max(0.15, ship.power) * 510;
       const angles =
         ship.salvoCharge > 0
           ? [ship.turretAngle - 0.14, ship.turretAngle, ship.turretAngle + 0.14]
@@ -256,14 +354,18 @@ export const SeaBattleGame: React.FC<ActiveGameProps> = ({
       if (ship.salvoCharge > 0) ship.salvoCharge -= 1;
 
       for (const ang of angles) {
-        if (shells.length >= 24) shells.shift();
-        const tx = Math.max(85, Math.min(ARENA_W - 85, ship.x + Math.cos(ang) * dist));
-        const ty = Math.max(120, Math.min(ARENA_H - 75, ship.y + Math.sin(ang) * dist));
+        if (shells.length >= 26) shells.shift();
+        const tx = overrideTarget
+          ? Math.max(70, Math.min(ARENA_W - 70, overrideTarget.x))
+          : Math.max(70, Math.min(ARENA_W - 70, ship.x + Math.cos(ang) * dist));
+        const ty = overrideTarget
+          ? Math.max(108, Math.min(ARENA_H - 55, overrideTarget.y))
+          : Math.max(108, Math.min(ARENA_H - 55, ship.y + Math.sin(ang) * dist));
         shells.push({
           ownerId: ship.id,
           color: ship.color,
-          startX: ship.x + Math.cos(ang) * 28,
-          startY: ship.y + Math.sin(ang) * 14 - 8,
+          startX: ship.x + Math.cos(ang) * 34,
+          startY: ship.y + Math.sin(ang) * 16 - 10,
           targetX: tx,
           targetY: ty,
           progress: 0,
@@ -272,142 +374,127 @@ export const SeaBattleGame: React.FC<ActiveGameProps> = ({
       }
       ship.charging = false;
       ship.power = 0;
-      ship.cooldown = barrage ? 0.28 : 0.55;
+      ship.cooldown = barrage ? 0.28 : 0.52;
+      screenShake = Math.max(screenShake, 4);
       soundEngine.playNavalCannon();
     };
 
-    const drawOceanScene = (barrage: boolean, stage: ReturnType<typeof beginFullStage>) => {
-      // Twilight Naval Sky + Moonlight Horizon
-      const sky = ctx.createLinearGradient(0, stage.visibleTop, 0, 120);
-      sky.addColorStop(0, '#020B18');
-      sky.addColorStop(1, barrage ? '#1E1B4B' : '#0A2C4A');
-      ctx.fillStyle = sky;
-      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, 118 - stage.visibleTop);
-
-      // Moon & ocean shimmer
-      const moon = ctx.createRadialGradient(ARENA_W / 2, 54, 8, ARENA_W / 2, 54, 72);
-      moon.addColorStop(0, '#FEF9C3');
-      moon.addColorStop(0.35, 'rgba(254, 240, 138, 0.35)');
-      moon.addColorStop(1, 'rgba(254, 240, 138, 0)');
-      ctx.fillStyle = moon;
-      ctx.beginPath();
-      ctx.arc(ARENA_W / 2, 54, 72, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Deep rolling ocean waters
-      const sea = ctx.createLinearGradient(0, 110, 0, stage.visibleBottom);
-      sea.addColorStop(0, '#075985');
-      sea.addColorStop(0.5, '#0369A1');
-      sea.addColorStop(1, '#082F49');
-      ctx.fillStyle = sea;
-      ctx.fillRect(stage.visibleLeft, 110, stage.visibleW, stage.visibleBottom - 110);
-
-      // Subtle Radar Range Grid Arcs
-      ctx.strokeStyle = 'rgba(125, 211, 252, 0.14)';
-      ctx.lineWidth = 1.5;
-      for (const r of [140, 260, 380]) {
-        ctx.beginPath();
-        ctx.ellipse(ARENA_W / 2, 345, r * 1.15, r * 0.58, 0, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-
-      // Animated Wave Crests
-      ctx.strokeStyle = 'rgba(224, 242, 254, 0.22)';
-      ctx.lineWidth = 2.2;
-      for (let row = 0; row < 9; row++) {
-        const y = 148 + row * 68;
-        if (y > stage.visibleBottom) break;
-        ctx.beginPath();
-        for (let x = stage.visibleLeft; x <= stage.visibleRight + 26; x += 26) {
-          const wy = y + Math.sin(x * 0.024 + elapsed * 2.4 + row) * 5;
-          if (x === stage.visibleLeft) ctx.moveTo(x, wy);
-          else ctx.lineTo(x, wy);
-        }
-        ctx.stroke();
-      }
-    };
-
     const drawNavalCruiser = (ship: NavalShip) => {
-      const bobY = Math.sin(elapsed * 3.2 + ship.id) * 4;
+      const bobY = Math.sin(elapsed * 3.2 + ship.id) * 4.5;
       const facing = ship.x < ARENA_W / 2 ? 1 : -1;
 
       ctx.save();
       ctx.translate(ship.x, ship.y + bobY);
-      ctx.scale(1.22, 1.22);
+      ctx.scale(1.68, 1.68);
       if (ship.respawnTimer > 0) {
         ctx.globalAlpha = 0.35;
-        ctx.translate(0, (1 - ship.respawnTimer) * 14);
+        ctx.translate(0, (1 - ship.respawnTimer) * 16);
       }
       ctx.rotate(ship.hitTilt);
 
       // White wake foam around hull
-      ctx.strokeStyle = 'rgba(224, 242, 254, 0.52)';
-      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(224, 242, 254, 0.58)';
+      ctx.lineWidth = 3.2;
       ctx.beginPath();
-      ctx.ellipse(0, 10, 52, 13, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 11, 55, 14, 0, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Armored Steel & Player-Painted Hull
+      // Armored Steel & Player-Painted Hull with bold #090514 outline
       const hullGrad = ctx.createLinearGradient(-46, -12, 46, 16);
       hullGrad.addColorStop(0, ship.color);
       hullGrad.addColorStop(0.5, '#334155');
       hullGrad.addColorStop(1, '#0F172A');
       ctx.fillStyle = hullGrad;
-      ctx.strokeStyle = '#F8FAFC';
-      ctx.lineWidth = 2.2;
       ctx.beginPath();
       ctx.moveTo(-48 * facing, -4);
-      ctx.lineTo(34 * facing, -8);
-      ctx.lineTo(52 * facing, 2);
-      ctx.lineTo(36 * facing, 15);
-      ctx.lineTo(-40 * facing, 15);
+      ctx.lineTo(34 * facing, -9);
+      ctx.lineTo(54 * facing, 2);
+      ctx.lineTo(38 * facing, 16);
+      ctx.lineTo(-42 * facing, 16);
       ctx.closePath();
       ctx.fill();
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2.6;
       ctx.stroke();
 
-      // Command Bridge & Rotating Radar Mast
-      ctx.fillStyle = '#475569';
-      ctx.strokeStyle = '#E2E8F0';
+      // Curved deck stripe
+      ctx.strokeStyle = 'rgba(255,255,255,0.5)';
       ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.roundRect(-14, -22, 28, 16, 4);
+      ctx.moveTo(-36 * facing, 3);
+      ctx.lineTo(42 * facing, 3);
+      ctx.stroke();
+
+      // Command Bridge (curved cabin, no roundRect)
+      const bridgeGrad = ctx.createLinearGradient(0, -23, 0, -6);
+      bridgeGrad.addColorStop(0, '#64748B');
+      bridgeGrad.addColorStop(1, '#1E293B');
+      ctx.fillStyle = bridgeGrad;
+      traceCurvedBox(ctx, -15, -23, 30, 17, 5);
       ctx.fill();
-      ctx.stroke();
-
-      ctx.strokeStyle = '#FACC15';
+      ctx.strokeStyle = '#090514';
       ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.moveTo(0, -22);
-      ctx.lineTo(0, -34);
-      ctx.moveTo(-8, -32);
-      ctx.lineTo(8, -32);
       ctx.stroke();
 
-      // Rotating Naval Gun Turret
+      // Radar mast
+      ctx.strokeStyle = '#FACC15';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(0, -23);
+      ctx.lineTo(0, -35);
+      ctx.moveTo(-9, -33);
+      ctx.lineTo(9, -33);
+      ctx.stroke();
+
+      // Rotating Naval Gun Turret + Charging Crescent Arc
       ctx.save();
-      ctx.translate(10 * facing, -8);
+      ctx.translate(10 * facing, -9);
+      if (ship.charging) {
+        ctx.strokeStyle = 'rgba(9, 5, 20, 0.72)';
+        ctx.lineWidth = 6;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(0, 0, 17, ship.turretAngle - 0.7, ship.turretAngle + 0.7);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#FDE047';
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, 17, ship.turretAngle - 0.7, ship.turretAngle - 0.7 + 1.4 * ship.power);
+        ctx.stroke();
+      }
       ctx.rotate(ship.turretAngle);
-      ctx.strokeStyle = '#F8FAFC';
-      ctx.lineWidth = 6;
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 9;
       ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(27, 0);
+      ctx.stroke();
+      ctx.strokeStyle = '#F8FAFC';
+      ctx.lineWidth = 5;
       ctx.beginPath();
       ctx.moveTo(0, 0);
       ctx.lineTo(26, 0);
       ctx.stroke();
+
       ctx.fillStyle = ship.color;
       ctx.beginPath();
-      ctx.arc(0, 0, 8, 0, Math.PI * 2);
+      ctx.arc(0, 0, 8.5, 0, Math.PI * 2);
       ctx.fill();
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2;
+      ctx.stroke();
       ctx.restore();
 
-      // Hull HP Armor Pips above bridge
+      // Hull HP Armor Orbs above bridge
       for (let i = 0; i < ship.maxHp; i++) {
-        ctx.fillStyle = i < ship.hp ? '#4ADE80' : 'rgba(15, 23, 42, 0.8)';
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 1.2;
+        ctx.fillStyle = i < ship.hp ? '#4ADE80' : 'rgba(15, 23, 42, 0.85)';
         ctx.beginPath();
-        ctx.roundRect(-18 + i * 13, -46, 10, 5, 2);
+        ctx.arc(-13 + i * 13, -44, 4.4, 0, Math.PI * 2);
         ctx.fill();
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 1.6;
         ctx.stroke();
       }
 
@@ -472,277 +559,389 @@ export const SeaBattleGame: React.FC<ActiveGameProps> = ({
       const dt = Math.min(0.032, (now - lastTime) / 1000);
       lastTime = now;
 
-      if (isPausedRef.current) {
-        rafId = requestAnimationFrame(tick);
-        return;
-      }
+      if (!isPausedRef.current) {
+        elapsed += dt;
 
-      elapsed += dt;
-
-      if (countdownTimer > 0) {
-        countdownTimer -= dt;
-        const ceil = Math.ceil(countdownTimer);
-        if (ceil !== lastCountdown && ceil > 0) {
-          lastCountdown = ceil;
-          setCountdownText(String(ceil));
-          soundEngine.playCountdownTick(false);
-        }
-        if (countdownTimer <= 0) {
-          setCountdownText('FIRE!');
-          soundEngine.playCountdownTick(true);
-          countdownClearTimer = window.setTimeout(() => setCountdownText(''), 520);
-        }
-      } else if (!finished) {
-        remaining = Math.max(0, remaining - dt);
-        const barrage = remaining <= 10;
-
-        // Drift supply crates
-        for (const cr of crates) {
-          if (!cr.active) continue;
-          cr.y += cr.vy * dt;
-          if (cr.y < 160 || cr.y > ARENA_H - 95) cr.vy *= -1;
-        }
-
-        // Update cruisers
-        for (const s of ships) {
-          s.cooldown = Math.max(0, s.cooldown - dt);
-          s.hitTilt *= Math.pow(0.08, dt);
-
-          if (s.respawnTimer > 0) {
-            s.respawnTimer = Math.max(0, s.respawnTimer - dt);
-            if (s.respawnTimer <= 0) {
-              s.hp = s.maxHp;
-            }
-            continue;
+        if (countdownTimer > 0) {
+          countdownTimer -= dt;
+          const ceil = Math.ceil(countdownTimer);
+          if (ceil !== lastCountdown && ceil > 0) {
+            lastCountdown = ceil;
+            setCountdownText(String(ceil));
+            soundEngine.playCountdownTick(false);
+          }
+          if (countdownTimer <= 0) {
+            setCountdownText('FIRE!');
+            soundEngine.playCountdownTick(true);
+            countdownClearTimer = window.setTimeout(() => setCountdownText(''), 520);
+          }
+        } else if (!finished) {
+          remaining = Math.max(0, remaining - dt);
+          const barrage = remaining <= 10;
+          if (barrage && !frenzyStarted) {
+            frenzyStarted = true;
+            setIsFeverHud(true);
+            soundEngine.playFrenzyAlert();
+            screenShake = Math.max(screenShake, 7);
+            callouts.push({
+              x: ARENA_W / 2,
+              y: ARENA_H / 2 - 40,
+              text: 'BROADSIDE 2X!',
+              color: '#FDE047',
+              life: 1.2,
+            });
           }
 
-          // Smooth naval patrol bobbing
-          const patrolRange = total === 2 ? 140 : 72;
-          s.y += s.patrolDir * 52 * dt;
-          if (s.y > s.baseY + patrolRange) {
-            s.y = s.baseY + patrolRange;
-            s.patrolDir = -1;
-          } else if (s.y < s.baseY - patrolRange) {
-            s.y = s.baseY - patrolRange;
-            s.patrolDir = 1;
+          for (const cr of crates) {
+            if (!cr.active) continue;
+            cr.y += cr.vy * dt;
+            if (cr.y < 140 || cr.y > ARENA_H - 72) cr.vy *= -1;
           }
 
-          if (s.isAi) {
-            const enemies = ships.filter((o) => o.respawnTimer <= 0 && isEnemy(s.id, o.id));
-            const target = enemies[0];
-            if (target) {
-              const leadY = target.y + target.patrolDir * 24;
-              const aimA = Math.atan2(leadY - s.y, target.x - s.x);
-              s.turretAngle += (aimA - s.turretAngle) * Math.min(1, dt * 4.5);
-              s.aiTimer -= dt;
-              if (s.aiTimer <= 0 && s.cooldown <= 0) {
-                const d = Math.hypot(target.x - s.x, leadY - s.y);
-                s.power = Math.max(0.15, Math.min(0.95, (d - 260) / 560 + (Math.random() - 0.5) * 0.14));
-                fireVolley(s, barrage);
-                s.aiTimer = barrage ? 0.52 + Math.random() * 0.3 : 0.8 + Math.random() * 0.45;
-              }
-            }
-          } else {
-            const ctrl = readControls(s.id);
-            if (Math.abs(ctrl.steer) > 0.08) {
-              s.turretAngle = Math.max(
-                s.aimCenter - s.aimSpan,
-                Math.min(s.aimCenter + s.aimSpan, s.turretAngle + ctrl.steer * dt * 1.45)
-              );
-            } else if (!s.charging) {
-              s.turretAngle = s.aimCenter + Math.sin(elapsed * 1.7 + s.id * 1.1) * (s.aimSpan * 0.72);
+          for (const s of ships) {
+            s.cooldown = Math.max(0, s.cooldown - dt);
+            s.hitTilt *= Math.pow(0.08, dt);
+
+            if (s.respawnTimer > 0) {
+              s.respawnTimer = Math.max(0, s.respawnTimer - dt);
+              if (s.respawnTimer <= 0) s.hp = s.maxHp;
+              continue;
             }
 
-            if (ctrl.hold && s.cooldown <= 0) {
-              s.charging = true;
-              s.power = Math.min(1, s.power + dt * 1.18);
-              if (s.power >= 0.99) fireVolley(s, barrage);
-            } else if (s.charging) {
-              fireVolley(s, barrage);
+            const patrolRange = total === 2 ? 132 : 66;
+            s.y += s.patrolDir * 52 * dt;
+            if (s.y > s.baseY + patrolRange) {
+              s.y = s.baseY + patrolRange;
+              s.patrolDir = -1;
+            } else if (s.y < s.baseY - patrolRange) {
+              s.y = s.baseY - patrolRange;
+              s.patrolDir = 1;
             }
-          }
-        }
 
-        // Update cannon shells
-        for (let i = shells.length - 1; i >= 0; i--) {
-          const sh = shells[i];
-          sh.progress = Math.min(1, sh.progress + dt * 1.65);
-          const t = sh.progress;
-          const gx = sh.startX + (sh.targetX - sh.startX) * t;
-          const gy = sh.startY + (sh.targetY - sh.startY) * t;
-          const h = Math.sin(t * Math.PI) * 140;
-          sh.trail.push({ x: gx, y: gy, h });
-          if (sh.trail.length > 12) sh.trail.shift();
-
-          if (sh.progress >= 1) {
-            const owner = ships.find((s) => s.id === sh.ownerId);
-            let hitSomething = false;
-
-            // Check enemy ship hit
-            for (const target of ships) {
-              if (target.respawnTimer > 0 || !isEnemy(sh.ownerId, target.id)) continue;
-              if (Math.abs(sh.targetX - target.x) < 54 && Math.abs(sh.targetY - target.y) < 30) {
-                hitSomething = true;
-                target.hp -= 1;
-                target.hitTilt = target.x < ARENA_W / 2 ? -0.22 : 0.22;
-                if (owner) {
-                  owner.hits += 1;
-                  owner.streak += 1;
-                  const mult = barrage ? 2 : 1;
-                  const pts = (25 + Math.min(15, (owner.streak - 1) * 5)) * mult;
-                  owner.score += pts;
-                  if (callouts.length >= 14) callouts.shift();
-                  callouts.push({
-                    x: target.x,
-                    y: target.y - 44,
-                    text: target.hp <= 0 ? `+${pts + 20 * mult} SUNK!` : `+${pts} DIRECT HIT!`,
-                    color: '#FDE047',
-                    life: 0.95,
-                  });
-                  if (target.hp <= 0) {
-                    owner.sinks += 1;
-                    owner.score += 20 * mult;
-                    target.respawnTimer = 1.4;
-                  }
+            if (s.isAi) {
+              const enemies = ships.filter((o) => o.respawnTimer <= 0 && isEnemy(s.id, o.id));
+              const target = enemies[0];
+              if (target) {
+                const leadY = target.y + target.patrolDir * 24;
+                const aimA = Math.atan2(leadY - s.y, target.x - s.x);
+                s.turretAngle += (aimA - s.turretAngle) * Math.min(1, dt * 4.5);
+                s.aiTimer -= dt;
+                if (s.aiTimer <= 0 && s.cooldown <= 0) {
+                  const d = Math.hypot(target.x - s.x, leadY - s.y);
+                  s.power = Math.max(0.15, Math.min(0.95, (d - 220) / 510 + (Math.random() - 0.5) * 0.14));
+                  fireVolley(s, barrage);
+                  s.aiTimer = barrage ? 0.52 + Math.random() * 0.3 : 0.8 + Math.random() * 0.45;
                 }
-                spawnSplash(target.x, target.y, '#FB923C', 28);
-                soundEngine.playShipExplosion();
-                syncHud();
-                break;
+              }
+            } else {
+              // Optional 1P direct canvas tap/drag aim & fire
+              if (playerCount === 1 && s.id === 1 && canvasTargetRef.current) {
+                const ct = canvasTargetRef.current;
+                s.turretAngle = Math.atan2(ct.y - s.y, ct.x - s.x);
+                if (ct.fire && s.cooldown <= 0) {
+                  canvasTargetRef.current = null;
+                  fireVolley(s, barrage, { x: ct.x, y: ct.y });
+                  continue;
+                }
+                if (ct.fire) canvasTargetRef.current = null;
+              }
+
+              const ctrl = readControls(s.id);
+              if (Math.abs(ctrl.steer) > 0.06) {
+                s.turretAngle = Math.max(
+                  s.aimCenter - s.aimSpan,
+                  Math.min(s.aimCenter + s.aimSpan, s.turretAngle + ctrl.steer * dt * 1.28)
+                );
+              } else if (!s.charging && !canvasTargetRef.current) {
+                s.turretAngle = s.aimCenter + Math.sin(elapsed * 1.32 + s.id * 1.1) * (s.aimSpan * 0.68);
+              }
+
+              if (ctrl.hold && s.cooldown <= 0) {
+                s.charging = true;
+                s.power = Math.min(1, s.power + dt * 1.22);
+                if (s.power >= 0.99) fireVolley(s, barrage);
+              } else if (s.charging) {
+                fireVolley(s, barrage);
               }
             }
+          }
 
-            // Check supply crate pickup hit
-            if (!hitSomething) {
-              for (const cr of crates) {
-                if (!cr.active) continue;
-                if (Math.hypot(sh.targetX - cr.x, sh.targetY - cr.y) < 34) {
+          for (let i = shells.length - 1; i >= 0; i--) {
+            const sh = shells[i];
+            sh.progress = Math.min(1, sh.progress + dt * 1.68);
+            const t = sh.progress;
+            const gx = sh.startX + (sh.targetX - sh.startX) * t;
+            const gy = sh.startY + (sh.targetY - sh.startY) * t;
+            const h = Math.sin(t * Math.PI) * 140;
+            sh.trail.push({ x: gx, y: gy, h });
+            if (sh.trail.length > 12) sh.trail.shift();
+
+            if (sh.progress >= 1) {
+              const owner = ships.find((s) => s.id === sh.ownerId);
+              let hitSomething = false;
+
+              for (const target of ships) {
+                if (target.respawnTimer > 0 || !isEnemy(sh.ownerId, target.id)) continue;
+                if (Math.abs(sh.targetX - target.x) < 70 && Math.abs(sh.targetY - target.y) < 38) {
                   hitSomething = true;
-                  cr.active = false;
+                  target.hp -= 1;
+                  target.hitTilt = target.x < ARENA_W / 2 ? -0.24 : 0.24;
+                  screenShake = Math.max(screenShake, target.hp <= 0 ? 11 : 7);
                   if (owner) {
-                    owner.salvoCharge = 2;
-                    owner.score += 15;
+                    owner.hits += 1;
+                    owner.streak = Math.min(4, owner.streak + 1);
+                    owner.bestStreak = Math.max(owner.bestStreak, owner.streak);
+                    const mult = barrage ? 2 : 1;
+                    const pts = (25 + (owner.streak >= 2 ? (owner.streak - 1) * 8 : 0)) * mult;
+                    owner.score += pts;
+                    if (owner.streak >= 2) soundEngine.playStreakChime(owner.streak);
                     if (callouts.length >= 14) callouts.shift();
                     callouts.push({
-                      x: cr.x,
-                      y: cr.y - 24,
-                      text: 'TRIPLE SALVO +15!',
-                      color: '#38BDF8',
+                      x: target.x,
+                      y: target.y - 46,
+                      text:
+                        target.hp <= 0
+                          ? `+${pts + 20 * mult} SUNK!`
+                          : owner.streak >= 2
+                            ? `+${pts} (x${owner.streak})`
+                            : `+${pts} HIT!`,
+                      color: '#FDE047',
                       life: 1.0,
                     });
+                    if (target.hp <= 0) {
+                      owner.sinks += 1;
+                      owner.score += 20 * mult;
+                      target.respawnTimer = 1.4;
+                    }
                   }
-                  spawnSplash(cr.x, cr.y, '#FACC15', 22);
-                  soundEngine.playPowerUp();
-                  const cTimer = window.setTimeout(() => {
-                    crateTimers.delete(cTimer);
-                    cr.x = ARENA_W / 2 + (Math.random() - 0.5) * 90;
-                    cr.active = true;
-                  }, 4200);
-                  crateTimers.add(cTimer);
+                  spawnSplash(target.x, target.y, '#FB923C', 30);
+                  spawnWave(target.x, target.y, '#FB923C', target.hp <= 0 ? 95 : 70);
+                  soundEngine.playShipExplosion();
                   syncHud();
                   break;
                 }
               }
-            }
 
-            if (!hitSomething) {
-              if (owner) owner.streak = 0;
-              spawnSplash(sh.targetX, sh.targetY, '#BAE6FD', 14);
-              soundEngine.playWaterGeyser();
-            }
+              if (!hitSomething) {
+                for (const cr of crates) {
+                  if (!cr.active) continue;
+                  if (Math.hypot(sh.targetX - cr.x, sh.targetY - cr.y) < 42) {
+                    hitSomething = true;
+                    cr.active = false;
+                    if (owner) {
+                      owner.salvoCharge = 2;
+                      owner.score += 15;
+                      if (callouts.length >= 14) callouts.shift();
+                      callouts.push({
+                        x: cr.x,
+                        y: cr.y - 26,
+                        text: 'TRIPLE SALVO +15!',
+                        color: '#38BDF8',
+                        life: 1.05,
+                      });
+                    }
+                    spawnSplash(cr.x, cr.y, '#FACC15', 24);
+                    spawnWave(cr.x, cr.y, '#FACC15', 75);
+                    soundEngine.playPowerUp();
+                    const cTimer = window.setTimeout(() => {
+                      crateTimers.delete(cTimer);
+                      cr.x = ARENA_W / 2 + (Math.random() - 0.5) * 90;
+                      cr.active = true;
+                    }, 4200);
+                    crateTimers.add(cTimer);
+                    syncHud();
+                    break;
+                  }
+                }
+              }
 
-            shells.splice(i, 1);
+              if (!hitSomething) {
+                if (owner) owner.streak = 0;
+                spawnSplash(sh.targetX, sh.targetY, '#BAE6FD', 15);
+                soundEngine.playWaterGeyser();
+              }
+
+              shells.splice(i, 1);
+            }
+          }
+
+          hudSyncTimer += dt;
+          if (hudSyncTimer >= 0.2) {
+            hudSyncTimer = 0;
+            setTimeLeft(Math.ceil(remaining));
+            syncHud();
+          }
+
+          if (remaining <= 0) {
+            setTimeLeft(0);
+            finishMatch();
           }
         }
 
-        hudSyncTimer += dt;
-        if (hudSyncTimer >= 0.25) {
-          hudSyncTimer = 0;
-          setTimeLeft(Math.ceil(remaining));
+        for (let i = ripples.length - 1; i >= 0; i--) {
+          const rp = ripples[i];
+          rp.r += 58 * dt;
+          rp.life -= dt;
+          if (rp.life <= 0) ripples.splice(i, 1);
         }
-
-        if (remaining <= 0) {
-          setTimeLeft(0);
-          finishMatch();
+        for (let i = shockwaves.length - 1; i >= 0; i--) {
+          const sw = shockwaves[i];
+          sw.life -= dt;
+          const t = 1 - Math.max(0, sw.life / sw.maxLife);
+          sw.radius = 10 + (sw.maxRadius - 10) * t;
+          if (sw.life <= 0) shockwaves.splice(i, 1);
         }
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const pt = particles[i];
+          pt.x += pt.vx * dt;
+          pt.y += pt.vy * dt;
+          pt.vy += 320 * dt;
+          pt.life -= dt;
+          if (pt.life <= 0) particles.splice(i, 1);
+        }
+        for (let i = callouts.length - 1; i >= 0; i--) {
+          const c = callouts[i];
+          c.y -= 30 * dt;
+          c.life -= dt;
+          if (c.life <= 0) callouts.splice(i, 1);
+        }
+        screenShake = Math.max(0, screenShake - dt * 28);
       }
 
-      for (let i = ripples.length - 1; i >= 0; i--) {
-        const rp = ripples[i];
-        rp.r += 58 * dt;
-        rp.life -= dt;
-        if (rp.life <= 0) ripples.splice(i, 1);
-      }
-      for (let i = particles.length - 1; i >= 0; i--) {
-        const pt = particles[i];
-        pt.x += pt.vx * dt;
-        pt.y += pt.vy * dt;
-        pt.vy += 320 * dt;
-        pt.life -= dt;
-        if (pt.life <= 0) particles.splice(i, 1);
-      }
-      for (let i = callouts.length - 1; i >= 0; i--) {
-        const c = callouts[i];
-        c.y -= 30 * dt;
-        c.life -= dt;
-        if (c.life <= 0) callouts.splice(i, 1);
-      }
+      // Render Full-Bleed Ocean Scene + Safe Stage
+      const { cssW, cssH, dpr } = syncCanvasBitmap(canvas);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
       const barrage = remaining <= 10 && countdownTimer <= 0;
-      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, '#082F49');
-      drawOceanScene(barrage, stage);
+      const horizonY = cssH * 0.2;
+
+      // Full-bleed twilight naval sky
+      const sky = ctx.createLinearGradient(0, 0, 0, horizonY + 12);
+      sky.addColorStop(0, '#020B18');
+      sky.addColorStop(1, barrage ? '#2E1065' : '#0A2C4A');
+      ctx.fillStyle = sky;
+      tracePolygonPath(ctx, 0, 0, cssW, horizonY + 12);
+      ctx.fill();
+
+      // Glowing moon & horizon aura
+      const moon = ctx.createRadialGradient(cssW * 0.5, horizonY * 0.45, 8, cssW * 0.5, horizonY * 0.45, 92);
+      moon.addColorStop(0, '#FEF9C3');
+      moon.addColorStop(0.35, 'rgba(254, 240, 138, 0.35)');
+      moon.addColorStop(1, 'rgba(254, 240, 138, 0)');
+      ctx.fillStyle = moon;
+      ctx.beginPath();
+      ctx.arc(cssW * 0.5, horizonY * 0.45, 92, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Full-bleed ocean waters
+      const sea = ctx.createLinearGradient(0, horizonY, 0, cssH);
+      sea.addColorStop(0, '#075985');
+      sea.addColorStop(0.5, '#0369A1');
+      sea.addColorStop(1, '#082F49');
+      ctx.fillStyle = sea;
+      tracePolygonPath(ctx, 0, horizonY, cssW, cssH);
+      ctx.fill();
+
+      // Animated wave crests edge-to-edge
+      ctx.strokeStyle = 'rgba(224, 242, 254, 0.2)';
+      ctx.lineWidth = 2.2;
+      for (let y = horizonY + 26; y < cssH; y += 64) {
+        ctx.beginPath();
+        for (let x = 0; x <= cssW + 26; x += 26) {
+          const wy = y + Math.sin(x * 0.02 + elapsed * 2.4 + y * 0.02) * 5;
+          if (x === 0) ctx.moveTo(x, wy);
+          else ctx.lineTo(x, wy);
+        }
+        ctx.stroke();
+      }
+
+      const { scaleView, offsetX, offsetY } = computeSafeStage(cssW, cssH, playerCount);
+      ctx.save();
+      ctx.translate(offsetX, offsetY);
+      ctx.scale(scaleView, scaleView);
+      if (screenShake > 0.2) {
+        ctx.translate(
+          (Math.random() - 0.5) * screenShake,
+          (Math.random() - 0.5) * screenShake
+        );
+      }
+
+      // Subtle radar grid arcs centered in safe stage
+      ctx.strokeStyle = 'rgba(125, 211, 252, 0.16)';
+      ctx.lineWidth = 1.6;
+      for (const r of [140, 260, 380]) {
+        ctx.beginPath();
+        ctx.ellipse(ARENA_W / 2, 315, r * 1.1, r * 0.56, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
 
       for (const rp of ripples) {
         ctx.save();
         ctx.globalAlpha = Math.max(0, rp.life * 1.4);
         ctx.strokeStyle = rp.color;
-        ctx.lineWidth = 2.4;
+        ctx.lineWidth = 2.6;
         ctx.beginPath();
         ctx.ellipse(rp.x, rp.y, rp.r, rp.r * 0.45, 0, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
 
-      // Draw Supply Buoys
+      for (const sw of shockwaves) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, sw.life / sw.maxLife) * 0.85;
+        ctx.strokeStyle = sw.color;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.ellipse(sw.x, sw.y, sw.radius, sw.radius * 0.58, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Draw Supply Buoys (curved capsule / diamond-beacon with bold outline, zero roundRect)
       for (const cr of crates) {
         if (!cr.active) continue;
-        const bob = Math.sin(elapsed * 4 + cr.id) * 4;
+        const bob = Math.sin(elapsed * 4 + cr.id) * 5;
         ctx.save();
         ctx.translate(cr.x, cr.y + bob);
-        ctx.fillStyle = '#F59E0B';
-        ctx.strokeStyle = '#FEF08A';
-        ctx.lineWidth = 2.4;
-        ctx.beginPath();
-        ctx.roundRect(-16, -14, 32, 26, 6);
+
+        const buoyGrad = ctx.createRadialGradient(-5, -5, 2, 0, 0, 28);
+        buoyGrad.addColorStop(0, '#FEF08A');
+        buoyGrad.addColorStop(0.6, '#F59E0B');
+        buoyGrad.addColorStop(1, '#B45309');
+        ctx.fillStyle = buoyGrad;
+        traceCurvedBox(ctx, -24, -20, 48, 40, 14);
         ctx.fill();
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 3.2;
         ctx.stroke();
-        ctx.fillStyle = '#0F172A';
-        ctx.font = '900 13px "Outfit", sans-serif';
+
+        ctx.fillStyle = '#090514';
+        ctx.font = '900 17px "Outfit", sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('3X', 0, 0);
+        ctx.fillText('3X', 0, 1);
         ctx.restore();
       }
 
       // Aim trajectory arcs
       for (const s of ships) {
         if (s.respawnTimer > 0 || s.isAi) continue;
-        const previewDist = 260 + s.power * 560;
-        const tx = Math.max(85, Math.min(ARENA_W - 85, s.x + Math.cos(s.turretAngle) * previewDist));
-        const ty = Math.max(120, Math.min(ARENA_H - 75, s.y + Math.sin(s.turretAngle) * previewDist));
+        const previewDist = 220 + s.power * 510;
+        const tx = Math.max(70, Math.min(ARENA_W - 70, s.x + Math.cos(s.turretAngle) * previewDist));
+        const ty = Math.max(108, Math.min(ARENA_H - 55, s.y + Math.sin(s.turretAngle) * previewDist));
 
         ctx.save();
         ctx.strokeStyle = s.charging ? '#FDE047' : s.color;
-        ctx.globalAlpha = s.charging ? 0.85 : 0.34;
-        ctx.lineWidth = s.charging ? 3 : 2;
-        ctx.setLineDash([7, 7]);
+        ctx.globalAlpha = s.charging ? 0.92 : 0.4;
+        ctx.lineWidth = s.charging ? 3.8 : 2.5;
+        ctx.setLineDash([8, 7]);
         ctx.beginPath();
         ctx.moveTo(s.x, s.y - 10);
         ctx.quadraticCurveTo((s.x + tx) * 0.5, (s.y + ty) * 0.5 - 92, tx, ty);
         ctx.stroke();
         ctx.setLineDash([]);
         ctx.beginPath();
-        ctx.ellipse(tx, ty, 20, 10, 0, 0, Math.PI * 2);
+        ctx.ellipse(tx, ty, 26, 13, 0, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
@@ -756,22 +955,23 @@ export const SeaBattleGame: React.FC<ActiveGameProps> = ({
           ctx.globalAlpha = ((i + 1) / sh.trail.length) * 0.45;
           ctx.fillStyle = sh.color;
           ctx.beginPath();
-          ctx.arc(tp.x, tp.y - tp.h, 6.8, 0, Math.PI * 2);
+          ctx.arc(tp.x, tp.y - tp.h, 9.5, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
         }
         const cur = sh.trail[sh.trail.length - 1];
         if (cur) {
-          ctx.fillStyle = 'rgba(0,0,0,0.35)';
+          ctx.fillStyle = 'rgba(0,0,0,0.38)';
           ctx.beginPath();
-          ctx.ellipse(cur.x, cur.y + 4, 10, 5, 0, 0, Math.PI * 2);
+          ctx.ellipse(cur.x, cur.y + 4, 14, 7, 0, 0, Math.PI * 2);
           ctx.fill();
+
           ctx.fillStyle = '#FACC15';
-          ctx.strokeStyle = '#FFFFFF';
-          ctx.lineWidth = 2;
           ctx.beginPath();
-          ctx.arc(cur.x, cur.y - cur.h, 10, 0, Math.PI * 2);
+          ctx.arc(cur.x, cur.y - cur.h, 13.5, 0, Math.PI * 2);
           ctx.fill();
+          ctx.strokeStyle = '#090514';
+          ctx.lineWidth = 2.8;
           ctx.stroke();
         }
       }
@@ -783,15 +983,18 @@ export const SeaBattleGame: React.FC<ActiveGameProps> = ({
         ctx.beginPath();
         ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
         ctx.fill();
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
         ctx.restore();
       }
 
       for (const c of callouts) {
         ctx.save();
         ctx.globalAlpha = Math.min(1, c.life * 1.4);
-        ctx.font = '900 19px "Outfit", sans-serif';
+        ctx.font = '900 20px "Outfit", sans-serif';
         ctx.textAlign = 'center';
-        ctx.strokeStyle = '#041224';
+        ctx.strokeStyle = '#090514';
         ctx.lineWidth = 5;
         ctx.strokeText(c.text, c.x, c.y);
         ctx.fillStyle = c.color;
@@ -799,16 +1002,8 @@ export const SeaBattleGame: React.FC<ActiveGameProps> = ({
         ctx.restore();
       }
 
-      if (barrage && !finished) {
-        ctx.save();
-        ctx.font = '900 16px "Outfit", sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillStyle = '#FDE047';
-        ctx.fillText('⚓ BROADSIDE STORM · 2X HIT POINTS! ⚓', ARENA_W / 2, 42);
-        ctx.restore();
-      }
+      ctx.restore();
 
-      endFullStage(ctx);
       rafId = requestAnimationFrame(tick);
     };
 
@@ -842,6 +1037,18 @@ export const SeaBattleGame: React.FC<ActiveGameProps> = ({
     };
   }, [togglePause]);
 
+  const handleCanvasPointer = (e: React.PointerEvent<HTMLCanvasElement>, fire: boolean) => {
+    if (playerCount !== 1) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    soundEngine.unlockNow();
+    const rect = canvas.getBoundingClientRect();
+    const { scaleView, offsetX, offsetY } = computeSafeStage(rect.width, rect.height, playerCount);
+    const x = (e.clientX - rect.left - offsetX) / scaleView;
+    const y = (e.clientY - rect.top - offsetY) / scaleView;
+    canvasTargetRef.current = { x, y, fire };
+  };
+
   const startRoundPad = (slotId: 1 | 2 | 3 | 4, e: React.PointerEvent<HTMLButtonElement>) => {
     e.preventDefault();
     soundEngine.unlockNow();
@@ -856,7 +1063,7 @@ export const SeaBattleGame: React.FC<ActiveGameProps> = ({
     const origin = padOriginXRef.current[slotId];
     if (!origin || origin.pointerId !== e.pointerId) return;
     const dx = e.clientX - origin.x;
-    padSteerRef.current[slotId] = Math.abs(dx) > 8 ? Math.max(-1, Math.min(1, dx / 40)) : 0;
+    padSteerRef.current[slotId] = Math.abs(dx) > 12 ? Math.max(-1, Math.min(1, dx / 58)) : 0;
   };
 
   const endRoundPad = (slotId: 1 | 2 | 3 | 4) => {
@@ -920,13 +1127,17 @@ export const SeaBattleGame: React.FC<ActiveGameProps> = ({
           <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
             <span
               className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-xs font-extrabold tabular-nums shadow-xs ${
-                timeLeft <= 10
+                isFeverHud
                   ? 'border-amber-400 bg-sky-950 text-amber-300 animate-pulse'
                   : 'border-sky-500/45 bg-[#141824] text-sky-200'
               }`}
             >
-              <Timer className="h-3 w-3 text-sky-400" />
-              {timeLeft}s
+              {isFeverHud ? (
+                <Zap className="h-3 w-3 text-amber-300" />
+              ) : (
+                <Timer className="h-3 w-3 text-sky-400" />
+              )}
+              {isFeverHud ? `STORM 2X · ${timeLeft}s` : `${timeLeft}s`}
             </span>
             {hudShips.map((s) => (
               <div
@@ -943,7 +1154,11 @@ export const SeaBattleGame: React.FC<ActiveGameProps> = ({
                   {s.isAi ? 'AI' : `P${s.id}`}
                 </span>
                 <span>{s.score}</span>
-                {s.streak >= 2 && <Flame className="h-3 w-3 text-amber-300" />}
+                {s.streak >= 2 && (
+                  <span className="inline-flex items-center gap-0.5 text-[10px] text-amber-300">
+                    <Flame className="h-3 w-3 text-amber-300" />x{s.streak}
+                  </span>
+                )}
               </div>
             ))}
           </div>
@@ -953,7 +1168,12 @@ export const SeaBattleGame: React.FC<ActiveGameProps> = ({
       <div className="relative flex flex-1 w-full h-full overflow-hidden">
         <canvas
           ref={canvasRef}
-          className="block h-full w-full"
+          onPointerDown={(e) => handleCanvasPointer(e, false)}
+          onPointerMove={(e) => {
+            if (e.buttons === 1) handleCanvasPointer(e, false);
+          }}
+          onPointerUp={(e) => handleCanvasPointer(e, true)}
+          className={`block h-full w-full ${playerCount === 1 ? 'cursor-crosshair' : ''}`}
         />
 
         {countdownText && (

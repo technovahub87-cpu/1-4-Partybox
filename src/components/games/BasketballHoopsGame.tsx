@@ -55,7 +55,7 @@ interface CourtParticle {
 
 const MATCH_DURATION = 50;
 const GRAVITY = 880;
-const RIM_HALF_W = 42;
+const RIM_HALF_W = 46;
 
 export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
   playerCount,
@@ -72,7 +72,7 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
   const ARENA_W = isPortrait ? 640 : 1020;
   const ARENA_H = isPortrait ? 860 : 580;
   const HOOP_BASE_X = ARENA_W / 2;
-  const HOOP_BASE_Y = isPortrait ? 265 : 186;
+  const HOOP_BASE_Y = isPortrait ? 245 : 176;
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [matchSeed, setMatchSeed] = useState(0);
@@ -135,7 +135,7 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
       const minX = isPortrait ? 115 : 165;
       const maxX = ARENA_W - minX;
       const spreadX = total > 1 ? minX + ((maxX - minX) / (total - 1)) * idx : ARENA_W / 2;
-      const baseFloorY = isPortrait ? 682 : 504;
+      const baseFloorY = isPortrait ? 662 : 478;
       const arcY = baseFloorY - Math.abs(spreadX - ARENA_W / 2) * 0.06;
       return {
         id: slot.id,
@@ -273,7 +273,13 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
       wall.addColorStop(0.6, '#2A120A');
       wall.addColorStop(1, '#431407');
       ctx.fillStyle = wall;
-      ctx.fillRect(vl, vt, vw, floorTop - vt);
+      ctx.beginPath();
+      ctx.moveTo(vl, vt);
+      ctx.lineTo(vl + vw, vt);
+      ctx.lineTo(vl + vw, floorTop);
+      ctx.lineTo(vl, floorTop);
+      ctx.closePath();
+      ctx.fill();
 
       // Overhead Championship Spotlights
       for (const lx of [ARENA_W * 0.2, ARENA_W * 0.5, ARENA_W * 0.8]) {
@@ -289,7 +295,13 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
       // Curved Bleacher Tier & Animated Crowd
       const bleacherTop = floorTop - 108;
       ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
-      ctx.fillRect(vl, bleacherTop, vw, 110);
+      ctx.beginPath();
+      ctx.moveTo(vl, bleacherTop);
+      ctx.lineTo(vl + vw, bleacherTop);
+      ctx.lineTo(vl + vw, bleacherTop + 110);
+      ctx.lineTo(vl, bleacherTop + 110);
+      ctx.closePath();
+      ctx.fill();
       const crowdCols = Math.ceil(vw / 18);
       for (let i = 0; i < crowdCols; i++) {
         const cx = vl + i * 18 + 9;
@@ -307,7 +319,13 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
       wood.addColorStop(0.45, '#D97706');
       wood.addColorStop(1, '#78350F');
       ctx.fillStyle = wood;
-      ctx.fillRect(vl, floorTop, vw, vb - floorTop);
+      ctx.beginPath();
+      ctx.moveTo(vl, floorTop);
+      ctx.lineTo(vl + vw, floorTop);
+      ctx.lineTo(vl + vw, vb);
+      ctx.lineTo(vl, vb);
+      ctx.closePath();
+      ctx.fill();
 
       ctx.strokeStyle = 'rgba(69, 26, 3, 0.25)';
       ctx.lineWidth = 1.6;
@@ -338,9 +356,24 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
     };
 
     const drawHoopAndBackboard = () => {
+      const traceCurvedPanel = (x: number, y: number, w: number, h: number, r: number) => {
+        const cr = Math.min(r, w * 0.45, h * 0.45);
+        ctx.beginPath();
+        ctx.moveTo(x + cr, y);
+        ctx.lineTo(x + w - cr, y);
+        ctx.quadraticCurveTo(x + w, y, x + w, y + cr);
+        ctx.lineTo(x + w, y + h - cr);
+        ctx.quadraticCurveTo(x + w, y + h, x + w - cr, y + h);
+        ctx.lineTo(x + cr, y + h);
+        ctx.quadraticCurveTo(x, y + h, x, y + h - cr);
+        ctx.lineTo(x, y + cr);
+        ctx.quadraticCurveTo(x, y, x + cr, y);
+        ctx.closePath();
+      };
+
       ctx.save();
       ctx.translate(hoopX, hoopY);
-      const hoopScale = isPortrait ? 1.24 : 1.18;
+      const hoopScale = isPortrait ? 1.44 : 1.38;
       ctx.scale(hoopScale, hoopScale);
 
       // Sculpted Angled Steel Truss Arms supporting Backboard (no plain rectangular block!)
@@ -369,8 +402,7 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
       ctx.fillStyle = 'rgba(248, 250, 252, 0.88)';
       ctx.strokeStyle = '#0F172A';
       ctx.lineWidth = 4.5;
-      ctx.beginPath();
-      ctx.roundRect(-86, -106, 172, 110, 14);
+      traceCurvedPanel(-86, -106, 172, 110, 14);
       ctx.fill();
       ctx.stroke();
 
@@ -386,22 +418,19 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
 
       ctx.strokeStyle = hoopGlow > 0.2 ? '#FACC15' : '#FB923C';
       ctx.lineWidth = 3.2;
-      ctx.beginPath();
-      ctx.roundRect(-78, -98, 156, 94, 9);
+      traceCurvedPanel(-78, -98, 156, 94, 9);
       ctx.stroke();
 
       ctx.strokeStyle = '#EF4444';
       ctx.lineWidth = 4.2;
-      ctx.beginPath();
-      ctx.roundRect(-31, -56, 62, 46, 5);
+      traceCurvedPanel(-31, -56, 62, 46, 5);
       ctx.stroke();
 
       // Sculpted Rim Flange
       ctx.fillStyle = '#C2410C';
       ctx.strokeStyle = '#0F172A';
       ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.roundRect(-12, -10, 24, 13, 5);
+      traceCurvedPanel(-12, -10, 24, 13, 5);
       ctx.fill();
       ctx.stroke();
 
@@ -641,7 +670,7 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
             spawnBurst(b.x, b.y, '#F97316', 1);
           }
 
-          const ballR = 20;
+          const ballR = 23;
 
           if (
             !b.bouncedBoard &&
@@ -824,12 +853,12 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
         ctx.strokeStyle = isTeamMode ? (p.team === 'A' ? '#38BDF8' : '#FB7185') : p.color;
         ctx.lineWidth = 3.5;
         ctx.beginPath();
-        ctx.ellipse(p.baseX, p.baseY + 10, 34, 14, 0, 0, Math.PI * 2);
+        ctx.ellipse(p.baseX, p.baseY + 10, 38, 16, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
 
         const nextMoney = (p.shotsTaken + 1) % 4 === 0;
-        drawTexturedBasketball(p.baseX, p.baseY - 13, 22, elapsed * 1.5, nextMoney, isFireHot);
+        drawTexturedBasketball(p.baseX, p.baseY - 14, 25, elapsed * 1.5, nextMoney, isFireHot);
 
         ctx.save();
         ctx.font = '900 12px "Outfit", sans-serif';
@@ -853,7 +882,7 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
           ctx.fill();
           ctx.restore();
         }
-        drawTexturedBasketball(b.x, b.y, 24, b.spin, b.isMoneyball, b.isFire);
+        drawTexturedBasketball(b.x, b.y, 27, b.spin, b.isMoneyball, b.isFire);
       }
 
       drawHoopAndBackboard();
@@ -871,7 +900,7 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
       for (const c of callouts) {
         ctx.save();
         ctx.globalAlpha = Math.min(1, c.life * 1.4);
-        ctx.font = '900 23px "Outfit", sans-serif';
+        ctx.font = '900 24px "Outfit", sans-serif';
         ctx.textAlign = 'center';
         ctx.strokeStyle = '#0D0814';
         ctx.lineWidth = 5;
@@ -927,7 +956,7 @@ export const BasketballHoopsGame: React.FC<ActiveGameProps> = ({
     const origin = padOriginXRef.current[slotId];
     if (!origin || origin.pointerId !== e.pointerId) return;
     const dx = e.clientX - origin.x;
-    padSteerRef.current[slotId] = Math.abs(dx) > 8 ? Math.max(-1, Math.min(1, dx / 24)) : 0;
+    padSteerRef.current[slotId] = Math.abs(dx) > 12 ? Math.max(-1, Math.min(1, dx / 36)) : 0;
   };
 
   const endRoundPad = (slotId: 1 | 2 | 3 | 4) => {

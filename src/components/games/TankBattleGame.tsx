@@ -495,9 +495,24 @@ export const TankBattleGame: React.FC<ActiveGameProps> = ({
     };
 
     const drawTank = (t: TankEntity) => {
+      const traceCurve = (x: number, y: number, w: number, h: number, r: number) => {
+        const cr = Math.min(r, w * 0.45, h * 0.45);
+        ctx.beginPath();
+        ctx.moveTo(x + cr, y);
+        ctx.lineTo(x + w - cr, y);
+        ctx.quadraticCurveTo(x + w, y, x + w, y + cr);
+        ctx.lineTo(x + w, y + h - cr);
+        ctx.quadraticCurveTo(x + w, y + h, x + w - cr, y + h);
+        ctx.lineTo(x + cr, y + h);
+        ctx.quadraticCurveTo(x, y + h, x, y + h - cr);
+        ctx.lineTo(x, y + cr);
+        ctx.quadraticCurveTo(x, y, x + cr, y);
+        ctx.closePath();
+      };
+
       ctx.save();
       ctx.translate(t.x, t.y);
-      ctx.scale(1.85, 1.85);
+      ctx.scale(1.94, 1.94);
 
       if (isTeamMode) {
         ctx.strokeStyle = t.team === 'A' ? 'rgba(56,189,248,0.85)' : 'rgba(251,113,133,0.85)';
@@ -517,21 +532,23 @@ export const TankBattleGame: React.FC<ActiveGameProps> = ({
       ctx.ellipse(2, 4, 24, 19, 0, 0, Math.PI * 2);
       ctx.fill();
 
+      // Organic armored caterpillar tracks
       ctx.fillStyle = '#0F172A';
       ctx.strokeStyle = '#090514';
       ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.roundRect(-22, -21, 44, 10, 5);
-      ctx.roundRect(-22, 11, 44, 10, 5);
+      traceCurve(-22, -21, 44, 10, 5);
+      ctx.fill();
+      ctx.stroke();
+      traceCurve(-22, 11, 44, 10, 5);
       ctx.fill();
       ctx.stroke();
 
       ctx.fillStyle = '#94A3B8';
       for (let c = -18; c <= 16; c += 7) {
         const cx = ((c + t.treadPhase * 12 + 22) % 40) - 20;
-        ctx.beginPath();
-        ctx.roundRect(cx, -19.5, 3.4, 7, 1.4);
-        ctx.roundRect(cx, 12.5, 3.4, 7, 1.4);
+        traceCurve(cx, -19.5, 3.4, 7, 1.4);
+        ctx.fill();
+        traceCurve(cx, 12.5, 3.4, 7, 1.4);
         ctx.fill();
       }
 
@@ -562,8 +579,7 @@ export const TankBattleGame: React.FC<ActiveGameProps> = ({
       ctx.stroke();
 
       ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
-      ctx.beginPath();
-      ctx.roundRect(9, -10, 8, 20, 2.5);
+      traceCurve(9, -10, 8, 20, 2.5);
       ctx.fill();
 
       ctx.fillStyle = '#FEF08A';
@@ -573,8 +589,7 @@ export const TankBattleGame: React.FC<ActiveGameProps> = ({
       ctx.fill();
 
       ctx.fillStyle = '#1E293B';
-      ctx.beginPath();
-      ctx.roundRect(-17, -9, 7, 18, 2.5);
+      traceCurve(-17, -9, 7, 18, 2.5);
       ctx.fill();
       ctx.restore();
 
@@ -582,6 +597,7 @@ export const TankBattleGame: React.FC<ActiveGameProps> = ({
       ctx.rotate(t.turretAngle);
       const recoilOffset = t.recoil * 6;
 
+      // Flared heavy cannon barrel
       const barrelGrad = ctx.createLinearGradient(0, -5, 0, 5);
       barrelGrad.addColorStop(0, '#F8FAFC');
       barrelGrad.addColorStop(0.45, '#64748B');
@@ -590,13 +606,22 @@ export const TankBattleGame: React.FC<ActiveGameProps> = ({
       ctx.strokeStyle = '#090514';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.roundRect(5 - recoilOffset, -4.4, 24, 8.8, 3);
+      ctx.moveTo(5 - recoilOffset, -5);
+      ctx.lineTo(27 - recoilOffset, -4);
+      ctx.lineTo(27 - recoilOffset, 4);
+      ctx.lineTo(5 - recoilOffset, 5);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
+      // Beveled Muzzle Brake
       ctx.fillStyle = '#334155';
       ctx.beginPath();
-      ctx.roundRect(26 - recoilOffset, -6, 6.5, 12, 2.5);
+      ctx.moveTo(26 - recoilOffset, -6.2);
+      ctx.lineTo(32.5 - recoilOffset, -5.2);
+      ctx.lineTo(32.5 - recoilOffset, 5.2);
+      ctx.lineTo(26 - recoilOffset, 6.2);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
@@ -649,7 +674,7 @@ export const TankBattleGame: React.FC<ActiveGameProps> = ({
         ctx.strokeStyle = '#090514';
         ctx.lineWidth = 1.6;
         ctx.beginPath();
-        ctx.roundRect(t.x - 19 + p * 13, t.y - 54, 11, 6, 3);
+        ctx.ellipse(t.x - 13 + p * 13, t.y - 52, 5.5, 3.2, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
       }
@@ -1013,7 +1038,13 @@ export const TankBattleGame: React.FC<ActiveGameProps> = ({
       floorGrad.addColorStop(0.65, '#1F2633');
       floorGrad.addColorStop(1, '#0F1520');
       ctx.fillStyle = floorGrad;
-      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
+      ctx.beginPath();
+      ctx.moveTo(stage.visibleLeft, stage.visibleTop);
+      ctx.lineTo(stage.visibleRight, stage.visibleTop);
+      ctx.lineTo(stage.visibleRight, stage.visibleBottom);
+      ctx.lineTo(stage.visibleLeft, stage.visibleBottom);
+      ctx.closePath();
+      ctx.fill();
 
       for (const pb of pebbleSpecks) {
         ctx.fillStyle = `rgba(255,255,255,${pb.alpha})`;
@@ -1025,7 +1056,16 @@ export const TankBattleGame: React.FC<ActiveGameProps> = ({
       ctx.strokeStyle = 'rgba(245, 158, 11, 0.82)';
       ctx.lineWidth = 8;
       ctx.beginPath();
-      ctx.roundRect(10, 10, ARENA_W - 20, ARENA_H - 20, 26);
+      ctx.moveTo(36, 10);
+      ctx.lineTo(ARENA_W - 36, 10);
+      ctx.quadraticCurveTo(ARENA_W - 10, 10, ARENA_W - 10, 36);
+      ctx.lineTo(ARENA_W - 10, ARENA_H - 36);
+      ctx.quadraticCurveTo(ARENA_W - 10, ARENA_H - 10, ARENA_W - 36, ARENA_H - 10);
+      ctx.lineTo(36, ARENA_H - 10);
+      ctx.quadraticCurveTo(10, ARENA_H - 10, 10, ARENA_H - 36);
+      ctx.lineTo(10, 36);
+      ctx.quadraticCurveTo(10, 10, 36, 10);
+      ctx.closePath();
       ctx.stroke();
 
       for (const sc of scorchMarks) {

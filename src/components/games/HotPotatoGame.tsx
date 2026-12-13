@@ -53,8 +53,8 @@ interface SmokePuff {
 const ARENA_W = 1040;
 const ARENA_H = 600;
 const MATCH_DURATION = 48;
-const DECK_PAD_X = 115;
-const DECK_PAD_Y = 72;
+const DECK_PAD_X = 68;
+const DECK_PAD_Y = 48;
 const SURGE_THRESHOLD = 12;
 
 export const HotPotatoGame: React.FC<ActiveGameProps> = ({
@@ -342,22 +342,22 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
       // Ground shadow
       ctx.fillStyle = 'rgba(0,0,0,0.48)';
       ctx.beginPath();
-      ctx.ellipse(p.x, p.y + 18, 20, 9, 0, 0, Math.PI * 2);
+      ctx.ellipse(p.x, p.y + 22, 24, 10.5, 0, 0, Math.PI * 2);
       ctx.fill();
 
       // Urgent pulsed danger ring under holder
       if (hasPotato) {
         const urgency = Math.max(0, Math.min(1, 1 - fuseLeft / fuseMax));
-        const pulse = 32 + Math.sin(elapsed * (12 + urgency * 18)) * 6;
+        const pulse = 38 + Math.sin(elapsed * (12 + urgency * 18)) * 7;
         ctx.strokeStyle = urgency > 0.65 ? '#EF4444' : '#F97316';
-        ctx.lineWidth = 4;
+        ctx.lineWidth = 4.5;
         ctx.beginPath();
         ctx.arc(p.x, p.y + 4, pulse, 0, Math.PI * 2);
         ctx.stroke();
       }
 
       ctx.translate(p.x, p.y);
-      ctx.scale(1.42, 1.42);
+      ctx.scale(1.96, 1.96);
       if (p.stunTimer > 0) {
         ctx.globalAlpha = 0.68;
         ctx.rotate(Math.sin(elapsed * 28) * 0.2);
@@ -419,8 +419,19 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
         ctx.stroke();
       }
 
-      // Sculpted Helmet Dome + Curved Visor
-      const helmGrad = ctx.createRadialGradient(-4, -15, 2, 0, -11, 14);
+      // Sculpted Angular Gladiator Crest Helmet + Visor
+      ctx.fillStyle = '#FACC15';
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-4, -21);
+      ctx.quadraticCurveTo(0, -30, 8, -24);
+      ctx.quadraticCurveTo(5, -18, 2, -18);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      const helmGrad = ctx.createRadialGradient(-4, -16, 2, 0, -12, 15);
       helmGrad.addColorStop(0, '#FFFFFF');
       helmGrad.addColorStop(0.36, p.color);
       helmGrad.addColorStop(1, '#0F172A');
@@ -428,7 +439,12 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
       ctx.strokeStyle = '#090514';
       ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.arc(0, -11, 12.5, 0, Math.PI * 2);
+      ctx.moveTo(-12.5, -10);
+      ctx.quadraticCurveTo(-13.5, -23, 0, -24);
+      ctx.quadraticCurveTo(13.5, -23, 12.5, -10);
+      ctx.quadraticCurveTo(10, 0, 0, 1);
+      ctx.quadraticCurveTo(-10, 0, -12.5, -10);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
@@ -438,7 +454,11 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
       ctx.strokeStyle = hasPotato ? '#FDE047' : '#FFFFFF';
       ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.ellipse(vx, -11 + vy, 8, 4.6, 0, 0, Math.PI * 2);
+      ctx.moveTo(vx - 8.5, -13 + vy);
+      ctx.quadraticCurveTo(vx, -16 + vy, vx + 8.5, -13 + vy);
+      ctx.quadraticCurveTo(vx + 7, -6.5 + vy, vx, -7 + vy);
+      ctx.quadraticCurveTo(vx - 7, -6.5 + vy, vx - 8.5, -13 + vy);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
@@ -452,25 +472,25 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
 
       // Outlined Player Tag
       ctx.save();
-      ctx.font = '900 13px "Outfit", sans-serif';
+      ctx.font = '900 14px "Outfit", sans-serif';
       ctx.textAlign = 'center';
       ctx.strokeStyle = '#090514';
       ctx.lineWidth = 4;
       const tag = p.isAi ? 'AI' : `P${p.id}`;
-      ctx.strokeText(tag, p.x, p.y + 42);
+      ctx.strokeText(tag, p.x, p.y + 54);
       ctx.fillStyle = p.color;
-      ctx.fillText(tag, p.x, p.y + 42);
+      ctx.fillText(tag, p.x, p.y + 54);
       ctx.restore();
 
       // Draw Large, Glowing, Smoking Molten Hot Potato right overhead if holder!
       if (hasPotato) {
         const urgency = Math.max(0, Math.min(1, 1 - fuseLeft / fuseMax));
         const px = p.x;
-        const py = p.y - 48 + Math.sin(elapsed * 16) * 3.5;
+        const py = p.y - 64 + Math.sin(elapsed * 16) * 3.5;
 
         ctx.save();
         ctx.translate(px, py);
-        const pulseScale = 1.32 + Math.sin(elapsed * (12 + urgency * 18)) * 0.08;
+        const pulseScale = 1.48 + Math.sin(elapsed * (12 + urgency * 18)) * 0.08;
         ctx.scale(pulseScale, pulseScale);
 
         const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, 38);
@@ -566,23 +586,23 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
       const { cssW, cssH, dpr } = syncCanvasBitmap(canvas);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      let padSide = 12;
-      let padTop = 10;
-      let padBot = cssW >= 640 ? 132 : 122;
+      let padSide = 10;
+      let padTop = 8;
+      let padBot = cssW >= 640 ? 112 : 102;
       if (playerCount >= 2) {
-        const wingW = Math.max(1, cssW - 268);
-        const wingH = Math.max(1, cssH - 20);
+        const wingW = Math.max(1, cssW - 232);
+        const wingH = Math.max(1, cssH - 16);
         const sWing = Math.min(wingW / ARENA_W, wingH / ARENA_H);
-        const bandTop = cssW >= 640 ? 128 : 120;
-        const bandW = Math.max(1, cssW - 24);
+        const bandTop = cssW >= 640 ? 110 : 100;
+        const bandW = Math.max(1, cssW - 20);
         const bandH = Math.max(1, cssH - bandTop * 2);
         const sBand = Math.min(bandW / ARENA_W, bandH / ARENA_H);
         if (wingW >= 340 && sWing >= sBand) {
-          padSide = 134;
-          padTop = 10;
-          padBot = 10;
+          padSide = 114;
+          padTop = 8;
+          padBot = 8;
         } else {
-          padSide = 12;
+          padSide = 10;
           padTop = bandTop;
           padBot = bandTop;
         }
@@ -620,7 +640,13 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
       magma.addColorStop(0.55, surge ? '#991B1B' : '#7C2D12');
       magma.addColorStop(1, '#1C0A05');
       ctx.fillStyle = magma;
-      ctx.fillRect(vl, vt, vw, vh);
+      ctx.beginPath();
+      ctx.moveTo(vl, vt);
+      ctx.lineTo(vl + vw, vt);
+      ctx.lineTo(vl + vw, vt + vh);
+      ctx.lineTo(vl, vt + vh);
+      ctx.closePath();
+      ctx.fill();
 
       // Flowing curved magma veins around outer moat
       ctx.strokeStyle = surge ? 'rgba(253, 224, 71, 0.35)' : 'rgba(251, 146, 60, 0.28)';
@@ -700,13 +726,13 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
       // Coolant Orbs
       for (const orb of orbs) {
         const bob = Math.sin(elapsed * 4 + orb.phase) * 4.5;
-        const glow = ctx.createRadialGradient(orb.x, orb.y + bob, 2, orb.x, orb.y + bob, 24);
+        const glow = ctx.createRadialGradient(orb.x, orb.y + bob, 2, orb.x, orb.y + bob, 28);
         glow.addColorStop(0, '#E0F2FE');
         glow.addColorStop(0.45, '#38BDF8');
         glow.addColorStop(1, 'rgba(56,189,248,0)');
         ctx.fillStyle = glow;
         ctx.beginPath();
-        ctx.arc(orb.x, orb.y + bob, 24, 0, Math.PI * 2);
+        ctx.arc(orb.x, orb.y + bob, 28, 0, Math.PI * 2);
         ctx.fill();
 
         const og = ctx.createRadialGradient(
@@ -715,16 +741,16 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
           2,
           orb.x,
           orb.y + bob,
-          11
+          13
         );
         og.addColorStop(0, '#FFFFFF');
         og.addColorStop(0.5, '#38BDF8');
         og.addColorStop(1, '#0369A1');
         ctx.fillStyle = og;
         ctx.strokeStyle = '#090514';
-        ctx.lineWidth = 2.4;
+        ctx.lineWidth = 2.6;
         ctx.beginPath();
-        ctx.arc(orb.x, orb.y + bob, 11, 0, Math.PI * 2);
+        ctx.arc(orb.x, orb.y + bob, 13, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
       }
@@ -1119,7 +1145,7 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
             if (p.trail.length > 8) p.trail.shift();
 
             for (let oi = orbs.length - 1; oi >= 0; oi--) {
-              if (Math.hypot(p.x - orbs[oi].x, p.y - orbs[oi].y) < 30) {
+              if (Math.hypot(p.x - orbs[oi].x, p.y - orbs[oi].y) < 34) {
                 p.orbs += 1;
                 p.streak = nextMultiplier(p.streak);
                 p.bestStreak = Math.max(p.bestStreak, p.streak);
@@ -1147,7 +1173,7 @@ export const HotPotatoGame: React.FC<ActiveGameProps> = ({
               const target = players[i];
               if (isTeammate(h, target)) continue;
               const dist = Math.hypot(h.x - target.x, h.y - target.y);
-              if (dist < 42) {
+              if (dist < 46) {
                 const isCloseCall = fuseLeft < 1.5;
                 h.streak = nextMultiplier(h.streak);
                 h.bestStreak = Math.max(h.bestStreak, h.streak);

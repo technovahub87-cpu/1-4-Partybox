@@ -247,7 +247,7 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
               ownerId: leftOwner.id,
               x,
               y,
-              radius: 25,
+              radius: 27,
               color: leftOwner.color,
               active: true,
               wobble: 0,
@@ -266,7 +266,7 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
               ownerId: rightOwner.id,
               x,
               y,
-              radius: 25,
+              radius: 27,
               color: rightOwner.color,
               active: true,
               wobble: 0,
@@ -296,7 +296,7 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
               ownerId: p.id,
               x: c.cx + off.dx,
               y: c.cy + off.dy,
-              radius: 23,
+              radius: 25,
               color: p.color,
               active: true,
               wobble: 0,
@@ -490,14 +490,22 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
       bg.addColorStop(0.55, '#2A081B');
       bg.addColorStop(1, '#10030C');
       ctx.fillStyle = bg;
-      ctx.fillRect(vLeft, vTop, vW, vH);
+      ctx.beginPath();
+      ctx.moveTo(vLeft, vTop);
+      ctx.lineTo(vLeft + vW, vTop);
+      ctx.lineTo(vLeft + vW, vTop + vH);
+      ctx.lineTo(vLeft, vTop + vH);
+      ctx.closePath();
+      ctx.fill();
 
       for (const lx of [260, 520, 780]) {
         const glow = ctx.createRadialGradient(lx, 120, 10, lx, 190, 240);
         glow.addColorStop(0, 'rgba(253, 224, 71, 0.14)');
         glow.addColorStop(1, 'rgba(253, 224, 71, 0)');
         ctx.fillStyle = glow;
-        ctx.fillRect(lx - 240, vTop, 480, 440 - vTop);
+        ctx.beginPath();
+        ctx.arc(lx, 190, 240, 0, Math.PI * 2);
+        ctx.fill();
       }
 
       // Drop shadow under curved tournament stadium table
@@ -570,7 +578,7 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
     const drawShadedCup = (cup: TableCup) => {
       if (!cup.active && cup.sinkAnim <= 0) return;
 
-      const scale = (cup.active ? 1 : Math.max(0, cup.sinkAnim)) * 1.24;
+      const scale = (cup.active ? 1 : Math.max(0, cup.sinkAnim)) * 1.36;
       const r = cup.radius * scale;
       const cupH = 29 * scale;
       const wobX = Math.sin(elapsed * 28) * cup.wobble * 4.5;
@@ -680,7 +688,7 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
       ctx.ellipse(shadowX, shadowY + 9, 13 * shadowScale, 6.5 * shadowScale, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      const r = 13.5 + h * 0.05;
+      const r = 15 + h * 0.055;
       ctx.save();
       ctx.translate(x, y - h);
 
@@ -814,7 +822,7 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
             if (Math.abs(ctrl.steer) > 0.08) {
               p.aimAngle = Math.max(
                 p.aimCenter - p.aimSpan,
-                Math.min(p.aimCenter + p.aimSpan, p.aimAngle + ctrl.steer * dt * 1.48)
+                Math.min(p.aimCenter + p.aimSpan, p.aimAngle + ctrl.steer * dt * 1.25)
               );
             } else if (!p.charging) {
               p.aimAngle = p.aimCenter + Math.sin(elapsed * 1.9 + p.id * 1.3) * (p.aimSpan * 0.85);
@@ -965,23 +973,23 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
       const { cssW, cssH, dpr } = syncCanvasBitmap(canvas);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      let padSide = 14;
-      let padTop = 14;
-      let padBot = cssW >= 640 ? 138 : 128;
+      let padSide = 10;
+      let padTop = 8;
+      let padBot = cssW >= 640 ? 112 : 102;
       if (playerCount >= 2) {
-        const wingW = Math.max(1, cssW - 270);
-        const wingH = Math.max(1, cssH - 28);
+        const wingW = Math.max(1, cssW - 232);
+        const wingH = Math.max(1, cssH - 16);
         const sWing = Math.min(wingW / ARENA_W, wingH / ARENA_H);
-        const bandTop = cssW >= 640 ? 134 : 126;
-        const bandW = Math.max(1, cssW - 28);
+        const bandTop = cssW >= 640 ? 110 : 100;
+        const bandW = Math.max(1, cssW - 20);
         const bandH = Math.max(1, cssH - bandTop * 2);
         const sBand = Math.min(bandW / ARENA_W, bandH / ARENA_H);
         if (wingW >= 320 && sWing >= sBand) {
-          padSide = 135;
-          padTop = 14;
-          padBot = 14;
+          padSide = 114;
+          padTop = 8;
+          padBot = 8;
         } else {
-          padSide = 14;
+          padSide = 10;
           padTop = bandTop;
           padBot = bandTop;
         }
@@ -1051,22 +1059,55 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
           ctx.restore();
         }
 
-        // Sculpted Paddle Launcher
+        // Sculpted Pro Ping-Pong Paddle & Shooter Gauntlet
         ctx.save();
         ctx.translate(p.baseX, p.baseY);
         ctx.rotate(p.aimAngle);
-        ctx.scale(1.32, 1.32);
+        ctx.scale(1.94, 1.94);
 
-        const padGrad = ctx.createRadialGradient(-4, -4, 2, 0, 0, 22);
+        // Contoured Wooden Paddle Handle
+        const handleGrad = ctx.createLinearGradient(-26, -5, -8, 5);
+        handleGrad.addColorStop(0, '#78350F');
+        handleGrad.addColorStop(0.5, '#D97706');
+        handleGrad.addColorStop(1, '#451A03');
+        ctx.fillStyle = handleGrad;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(-26, -4.5);
+        ctx.lineTo(-10, -6);
+        ctx.lineTo(-10, 6);
+        ctx.lineTo(-26, 4.5);
+        ctx.quadraticCurveTo(-29, 0, -26, -4.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Rubber-faced Tournament Paddle Blade
+        const padGrad = ctx.createRadialGradient(-4, -5, 2, 2, 0, 22);
         padGrad.addColorStop(0, '#FFFFFF');
-        padGrad.addColorStop(0.35, p.color);
+        padGrad.addColorStop(0.32, p.color);
         padGrad.addColorStop(1, '#0F172A');
         ctx.fillStyle = padGrad;
         ctx.strokeStyle = '#090514';
         ctx.lineWidth = 2.6;
         ctx.beginPath();
-        ctx.ellipse(0, 0, 17, 22, 0, 0, Math.PI * 2);
+        ctx.moveTo(-11, -7);
+        ctx.quadraticCurveTo(-3, -24, 13, -18);
+        ctx.quadraticCurveTo(22, 0, 13, 18);
+        ctx.quadraticCurveTo(-3, 24, -11, 7);
+        ctx.closePath();
         ctx.fill();
+        ctx.stroke();
+
+        // Inner Gold Paddle Rim Accent
+        ctx.strokeStyle = 'rgba(254, 240, 138, 0.72)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(-7, -6);
+        ctx.quadraticCurveTo(0, -18, 11, -13);
+        ctx.quadraticCurveTo(17, 0, 11, 13);
+        ctx.quadraticCurveTo(0, 18, -7, 6);
         ctx.stroke();
 
         // Aim arrow chevron nose
@@ -1074,10 +1115,10 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
         ctx.strokeStyle = '#090514';
         ctx.lineWidth = 1.8;
         ctx.beginPath();
-        ctx.moveTo(26, 0);
-        ctx.lineTo(13, -7);
-        ctx.lineTo(16, 0);
-        ctx.lineTo(13, 7);
+        ctx.moveTo(28, 0);
+        ctx.lineTo(15, -7);
+        ctx.lineTo(18, 0);
+        ctx.lineTo(15, 7);
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
@@ -1170,7 +1211,7 @@ export const CupPongGame: React.FC<ActiveGameProps> = ({
     const origin = padOriginXRef.current[slotId];
     if (!origin || origin.pointerId !== e.pointerId) return;
     const dx = e.clientX - origin.x;
-    padSteerRef.current[slotId] = Math.abs(dx) > 8 ? Math.max(-1, Math.min(1, dx / 24)) : 0;
+    padSteerRef.current[slotId] = Math.abs(dx) > 12 ? Math.max(-1, Math.min(1, dx / 36)) : 0;
   };
 
   const endRoundPad = (slotId: 1 | 2 | 3 | 4) => {

@@ -64,9 +64,9 @@ interface ShockwaveRing {
 
 const LOGICAL_SIZE = 720;
 const CENTER = LOGICAL_SIZE / 2;
-const INITIAL_ARENA_RADIUS = 330;
-const MIN_ARENA_RADIUS = 215;
-const SPINNER_RADIUS = 48;
+const INITIAL_ARENA_RADIUS = 338;
+const MIN_ARENA_RADIUS = 224;
+const SPINNER_RADIUS = 60;
 
 export const SpinnerWarGame: React.FC<ActiveGameProps> = ({
   playerCount,
@@ -391,79 +391,97 @@ export const SpinnerWarGame: React.FC<ActiveGameProps> = ({
         ctx.restore();
       }
 
-      // Detailed 3D-shaded Combat Top
+      // Detailed Sculpted Multi-Blade Cyber Top (Distinct Per-Player Silhouette!)
       ctx.save();
       ctx.translate(s.x, s.y);
       ctx.rotate(s.spinAngle);
 
-      const teeth = 10;
+      const bladeCount = s.id === 1 ? 4 : s.id === 2 ? 5 : s.id === 3 ? 3 : 6;
+      const rimGrad = ctx.createRadialGradient(-6, -6, 4, 0, 0, r + 6);
+      rimGrad.addColorStop(0, '#F8FAFC');
+      rimGrad.addColorStop(0.5, s.giantTimer > 0 ? '#FBBF24' : '#94A3B8');
+      rimGrad.addColorStop(1, '#1E293B');
+      ctx.fillStyle = rimGrad;
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 3.2;
       ctx.beginPath();
-      for (let t = 0; t < teeth * 2; t++) {
-        const ang = (t * Math.PI) / teeth;
-        const rad = t % 2 === 0 ? r + 3.5 : r - 4;
-        const px = Math.cos(ang) * rad;
-        const py = Math.sin(ang) * rad;
-        if (t === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
+      for (let b = 0; b < bladeCount; b++) {
+        const a0 = (b / bladeCount) * Math.PI * 2;
+        const aMid = ((b + 0.52) / bladeCount) * Math.PI * 2;
+        const aNext = ((b + 1) / bladeCount) * Math.PI * 2;
+        if (b === 0) ctx.moveTo(Math.cos(a0) * (r * 0.72), Math.sin(a0) * (r * 0.72));
+        ctx.quadraticCurveTo(
+          Math.cos(aMid) * (r * 1.18),
+          Math.sin(aMid) * (r * 1.18),
+          Math.cos(aNext) * (r * 0.72),
+          Math.sin(aNext) * (r * 0.72)
+        );
       }
       ctx.closePath();
-      const rimGrad = ctx.createRadialGradient(-6, -6, 4, 0, 0, r + 4);
-      rimGrad.addColorStop(0, '#F8FAFC');
-      rimGrad.addColorStop(0.55, s.giantTimer > 0 ? '#FBBF24' : '#94A3B8');
-      rimGrad.addColorStop(1, '#334155');
-      ctx.fillStyle = rimGrad;
       ctx.fill();
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = '#0F172A';
       ctx.stroke();
 
-      // Colored Enamel Body
-      const bodyGrad = ctx.createRadialGradient(-5, -5, 3, 0, 0, r - 5);
+      // Colored Beveled Octagonal Enamel Armor Plate
+      const bodyGrad = ctx.createRadialGradient(-6, -6, 3, 0, 0, r * 0.78);
       bodyGrad.addColorStop(0, '#FFFFFF');
       bodyGrad.addColorStop(0.35, s.color);
       bodyGrad.addColorStop(1, '#0F172A');
       ctx.fillStyle = bodyGrad;
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.arc(0, 0, r - 5, 0, Math.PI * 2);
+      for (let i = 0; i < 8; i++) {
+        const ba = (i / 8) * Math.PI * 2;
+        const rad = r * 0.74;
+        if (i === 0) ctx.moveTo(Math.cos(ba) * rad, Math.sin(ba) * rad);
+        else ctx.lineTo(Math.cos(ba) * rad, Math.sin(ba) * rad);
+      }
+      ctx.closePath();
       ctx.fill();
+      ctx.stroke();
 
       // Counter-rotating Star Blades
-      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.fillStyle = 'rgba(255,255,255,0.88)';
       ctx.beginPath();
       for (let b = 0; b < 4; b++) {
         const ba = (b * Math.PI) / 2;
         ctx.moveTo(0, 0);
-        ctx.lineTo(Math.cos(ba - 0.18) * (r - 7), Math.sin(ba - 0.18) * (r - 7));
-        ctx.lineTo(Math.cos(ba + 0.18) * (r - 7), Math.sin(ba + 0.18) * (r - 7));
+        ctx.lineTo(Math.cos(ba - 0.2) * (r * 0.68), Math.sin(ba - 0.2) * (r * 0.68));
+        ctx.lineTo(Math.cos(ba + 0.2) * (r * 0.68), Math.sin(ba + 0.2) * (r * 0.68));
       }
       ctx.closePath();
       ctx.fill();
 
-      // Glowing Power Core Jewel
+      // Glowing Diamond Power Core Jewel
       ctx.fillStyle = '#090514';
       ctx.beginPath();
-      ctx.arc(0, 0, r * 0.35, 0, Math.PI * 2);
+      ctx.moveTo(0, -r * 0.34);
+      ctx.lineTo(r * 0.34, 0);
+      ctx.lineTo(0, r * 0.34);
+      ctx.lineTo(-r * 0.34, 0);
+      ctx.closePath();
       ctx.fill();
 
-      ctx.fillStyle = s.turboTimer > 0 ? '#22D3EE' : s.color;
+      ctx.fillStyle = s.turboTimer > 0 ? '#22D3EE' : '#FEF08A';
       ctx.beginPath();
-      ctx.arc(0, 0, r * 0.24, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = '#FFFFFF';
-      ctx.beginPath();
-      ctx.arc(-2, -2, 2.4, 0, Math.PI * 2);
+      ctx.moveTo(0, -r * 0.2);
+      ctx.lineTo(r * 0.2, 0);
+      ctx.lineTo(0, r * 0.2);
+      ctx.lineTo(-r * 0.2, 0);
+      ctx.closePath();
       ctx.fill();
       ctx.restore();
 
       // Upright Player Tag
       ctx.save();
-      ctx.font = '900 15px "Outfit", sans-serif';
+      ctx.font = '900 16px "Outfit", sans-serif';
       ctx.textAlign = 'center';
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 4.5;
+      const tag = s.isAi ? 'AI' : `P${s.id}`;
+      ctx.strokeText(tag, s.x, s.y - r - 18);
       ctx.fillStyle = '#FFFFFF';
-      ctx.shadowColor = 'rgba(0,0,0,0.85)';
-      ctx.shadowBlur = 4;
-      ctx.fillText(s.isAi ? 'AI' : `P${s.id}`, s.x, s.y - r - 14);
+      ctx.fillText(tag, s.x, s.y - r - 18);
       ctx.restore();
     };
 
@@ -783,12 +801,13 @@ export const SpinnerWarGame: React.FC<ActiveGameProps> = ({
       bgGrad.addColorStop(0.65, '#19081B');
       bgGrad.addColorStop(1, '#080412');
       ctx.fillStyle = bgGrad;
-      ctx.fillRect(
-        stage.visibleLeft - 20,
-        stage.visibleTop - 20,
-        stage.visibleW + 40,
-        stage.visibleH + 40
-      );
+      ctx.beginPath();
+      ctx.moveTo(stage.visibleLeft - 20, stage.visibleTop - 20);
+      ctx.lineTo(stage.visibleLeft + stage.visibleW + 20, stage.visibleTop - 20);
+      ctx.lineTo(stage.visibleLeft + stage.visibleW + 20, stage.visibleTop + stage.visibleH + 20);
+      ctx.lineTo(stage.visibleLeft - 20, stage.visibleTop + stage.visibleH + 20);
+      ctx.closePath();
+      ctx.fill();
 
       ctx.fillStyle = 'rgba(0,0,0,0.6)';
       ctx.beginPath();

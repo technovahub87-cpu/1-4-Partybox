@@ -241,13 +241,13 @@ export const HappyHipposGame: React.FC<ActiveGameProps> = ({
       ctx.stroke();
       ctx.restore();
 
-      // Thick Stretchy Cylindrical Neck Bridge
+      // Tapered Stretchy Muscular Neck Bridge
       const neckLen = Math.hypot(hx - h.baseX, hy - h.baseY);
       if (neckLen > 4) {
         ctx.save();
         ctx.translate(h.baseX, h.baseY);
         ctx.rotate(h.angleToCenter);
-        const neckGrad = ctx.createLinearGradient(0, -34, 0, 34);
+        const neckGrad = ctx.createLinearGradient(0, -36, 0, 36);
         neckGrad.addColorStop(0, '#FFFFFF');
         neckGrad.addColorStop(0.24, h.color);
         neckGrad.addColorStop(1, '#0F172A');
@@ -255,7 +255,11 @@ export const HappyHipposGame: React.FC<ActiveGameProps> = ({
         ctx.strokeStyle = '#090D16';
         ctx.lineWidth = 4.5;
         ctx.beginPath();
-        ctx.roundRect(-8, -32, neckLen + 20, 64, 28);
+        ctx.moveTo(-6, -34);
+        ctx.quadraticCurveTo(neckLen * 0.5, -24, neckLen + 8, -26);
+        ctx.quadraticCurveTo(neckLen + 16, 0, neckLen + 8, 26);
+        ctx.quadraticCurveTo(neckLen * 0.5, 24, -6, 34);
+        ctx.closePath();
         ctx.fill();
         ctx.stroke();
         ctx.restore();
@@ -265,7 +269,7 @@ export const HappyHipposGame: React.FC<ActiveGameProps> = ({
       ctx.save();
       ctx.translate(hx, hy);
       ctx.rotate(h.angleToCenter);
-      ctx.scale(2.05, 2.05);
+      ctx.scale(2.15, 2.15);
 
       ctx.fillStyle = 'rgba(0,0,0,0.42)';
       ctx.beginPath();
@@ -284,31 +288,46 @@ export const HappyHipposGame: React.FC<ActiveGameProps> = ({
 
       // Wide Open Chomping Lower Jaw + Gleaming Teeth
       const jawSlide = 12 + h.jawOpen * 22;
+      const jawTip = 32 + jawSlide * 0.45;
       ctx.fillStyle = '#FB7185';
       ctx.strokeStyle = '#090D16';
       ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.roundRect(4, -21, 28 + jawSlide * 0.45, 42, 15);
+      ctx.moveTo(4, -20);
+      ctx.quadraticCurveTo(jawTip * 0.68, -23, jawTip, -13);
+      ctx.quadraticCurveTo(jawTip + 6, 0, jawTip, 13);
+      ctx.quadraticCurveTo(jawTip * 0.68, 23, 4, 20);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
       // Inner dark mouth cavity
+      const cavTip = 26 + jawSlide * 0.35;
       ctx.fillStyle = '#4C0519';
       ctx.beginPath();
-      ctx.roundRect(8, -15, 18 + jawSlide * 0.35, 30, 10);
+      ctx.moveTo(8, -14);
+      ctx.quadraticCurveTo(cavTip * 0.65, -16, cavTip, -9);
+      ctx.quadraticCurveTo(cavTip + 4, 0, cavTip, 9);
+      ctx.quadraticCurveTo(cavTip * 0.65, 16, 8, 14);
+      ctx.closePath();
       ctx.fill();
 
-      // Big White Buck Teeth
+      // Big White Rounded Buck Teeth
+      const tx = 22 + jawSlide * 0.35;
       ctx.fillStyle = '#FFFFFF';
       ctx.strokeStyle = '#090D16';
       ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.roundRect(22 + jawSlide * 0.35, -16, 7, 8, 2.5);
-      ctx.roundRect(22 + jawSlide * 0.35, 8, 7, 8, 2.5);
-      ctx.fill();
-      ctx.stroke();
+      for (const ty of [-16, 8]) {
+        ctx.beginPath();
+        ctx.moveTo(tx, ty + 1);
+        ctx.quadraticCurveTo(tx + 7, ty - 0.5, tx + 7, ty + 4);
+        ctx.quadraticCurveTo(tx + 7, ty + 8.5, tx, ty + 7);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
 
-      // Sculpted Upper Snout & Head Dome
+      // Sculpted Wide Snout & Rounded Brow Dome
       const headGrad = ctx.createRadialGradient(-8, -10, 4, 0, 0, 38);
       headGrad.addColorStop(0, '#FFFFFF');
       headGrad.addColorStop(0.28, h.color);
@@ -317,7 +336,14 @@ export const HappyHipposGame: React.FC<ActiveGameProps> = ({
       ctx.strokeStyle = '#090D16';
       ctx.lineWidth = 2.8;
       ctx.beginPath();
-      ctx.roundRect(-29, -27, 54, 54, 22);
+      ctx.moveTo(-26, -18);
+      ctx.quadraticCurveTo(-14, -29, 2, -26);
+      ctx.quadraticCurveTo(22, -27, 26, -12);
+      ctx.quadraticCurveTo(29, 0, 26, 12);
+      ctx.quadraticCurveTo(22, 27, 2, 26);
+      ctx.quadraticCurveTo(-14, 29, -26, 18);
+      ctx.quadraticCurveTo(-32, 0, -26, -18);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
@@ -732,7 +758,13 @@ export const HappyHipposGame: React.FC<ActiveGameProps> = ({
       outerGrad.addColorStop(0.55, '#0F524C');
       outerGrad.addColorStop(1, '#051B1C');
       ctx.fillStyle = outerGrad;
-      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
+      ctx.beginPath();
+      ctx.moveTo(stage.visibleLeft, stage.visibleTop);
+      ctx.lineTo(stage.visibleRight, stage.visibleTop);
+      ctx.lineTo(stage.visibleRight, stage.visibleBottom);
+      ctx.lineTo(stage.visibleLeft, stage.visibleBottom);
+      ctx.closePath();
+      ctx.fill();
 
       // Lush Tropical Bank Lily Pads along Perimeter
       const lilyAngles = [0, 0.9, 1.85, 2.75, 3.65, 4.55, 5.45];

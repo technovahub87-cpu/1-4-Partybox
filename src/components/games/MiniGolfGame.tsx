@@ -791,6 +791,21 @@ export const MiniGolfGame: React.FC<ActiveGameProps> = ({
     };
 
     const renderScene = () => {
+      const traceSmoothCapsule = (x: number, y: number, w: number, h: number, r: number) => {
+        const cr = Math.min(r, w * 0.45, h * 0.45);
+        ctx.beginPath();
+        ctx.moveTo(x + cr, y);
+        ctx.lineTo(x + w - cr, y);
+        ctx.quadraticCurveTo(x + w, y, x + w, y + cr);
+        ctx.lineTo(x + w, y + h - cr);
+        ctx.quadraticCurveTo(x + w, y + h, x + w - cr, y + h);
+        ctx.lineTo(x + cr, y + h);
+        ctx.quadraticCurveTo(x, y + h, x, y + h - cr);
+        ctx.lineTo(x, y + cr);
+        ctx.quadraticCurveTo(x, y, x + cr, y);
+        ctx.closePath();
+      };
+
       const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, '#03150E');
       const c = orientedCourses[holeNumber % orientedCourses.length];
 
@@ -801,7 +816,13 @@ export const MiniGolfGame: React.FC<ActiveGameProps> = ({
       bg.addColorStop(0.55, '#064E3B');
       bg.addColorStop(1, '#022C22');
       ctx.fillStyle = bg;
-      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
+      ctx.beginPath();
+      ctx.moveTo(stage.visibleLeft, stage.visibleTop);
+      ctx.lineTo(stage.visibleRight, stage.visibleTop);
+      ctx.lineTo(stage.visibleRight, stage.visibleBottom);
+      ctx.lineTo(stage.visibleLeft, stage.visibleBottom);
+      ctx.closePath();
+      ctx.fill();
 
       // Ambient Meadow Botanical Tufts & Stepping Stones
       const floraSeeds: Array<[number, number, number]> = [
@@ -862,7 +883,13 @@ export const MiniGolfGame: React.FC<ActiveGameProps> = ({
       turfGrad.addColorStop(0.5, '#22C55E');
       turfGrad.addColorStop(1, '#15803D');
       ctx.fillStyle = turfGrad;
-      ctx.fillRect(0, 0, ARENA_W, ARENA_H);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(ARENA_W, 0);
+      ctx.lineTo(ARENA_W, ARENA_H);
+      ctx.lineTo(0, ARENA_H);
+      ctx.closePath();
+      ctx.fill();
 
       // Diagonal Mowed Stripes across Fairway
       ctx.fillStyle = 'rgba(255,255,255,0.065)';
@@ -917,23 +944,20 @@ export const MiniGolfGame: React.FC<ActiveGameProps> = ({
         ctx.fillStyle = sg;
         ctx.strokeStyle = sl.kind === 'boost' ? '#FDE047' : 'rgba(255,255,255,0.52)';
         ctx.lineWidth = 2.8;
-        ctx.beginPath();
-        ctx.roundRect(sl.x, sl.y, sl.w, sl.h, 28);
+        traceSmoothCapsule(sl.x, sl.y, sl.w, sl.h, 28);
         ctx.fill();
         ctx.stroke();
 
         ctx.save();
-        ctx.beginPath();
-        ctx.roundRect(sl.x, sl.y, sl.w, sl.h, 28);
+        traceSmoothCapsule(sl.x, sl.y, sl.w, sl.h, 28);
         ctx.clip();
         ctx.translate(sl.x + sl.w / 2, sl.y + sl.h / 2);
         ctx.rotate(slopeAng);
 
-        // Hilltop ridge contour bars
+        // Hilltop ridge contour ribbons
         ctx.fillStyle = 'rgba(255,255,255,0.1)';
         for (let rx = -105; rx <= 105; rx += 42) {
-          ctx.beginPath();
-          ctx.roundRect(rx - 4, -85, 8, 170, 4);
+          traceSmoothCapsule(rx - 4, -85, 8, 170, 4);
           ctx.fill();
         }
 
@@ -959,8 +983,7 @@ export const MiniGolfGame: React.FC<ActiveGameProps> = ({
         const elevTag =
           sl.kind === 'boost' ? 'TURBO' : sl.kind === 'up' ? 'HILL UP' : 'SLOPE DOWN';
         ctx.fillStyle = 'rgba(9, 13, 22, 0.72)';
-        ctx.beginPath();
-        ctx.roundRect(sl.x + sl.w / 2 - 34, sl.y + 8, 68, 16, 8);
+        traceSmoothCapsule(sl.x + sl.w / 2 - 34, sl.y + 8, 68, 16, 8);
         ctx.fill();
         ctx.fillStyle = sl.kind === 'boost' ? '#FDE047' : '#ECFDF5';
         ctx.fillText(elevTag, sl.x + sl.w / 2, sl.y + 16);
@@ -1114,14 +1137,19 @@ export const MiniGolfGame: React.FC<ActiveGameProps> = ({
         ctx.fillStyle = bladeGrad;
         ctx.strokeStyle = '#090D16';
         ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.roundRect(-8, -wm.bladeLen, 16, wm.bladeLen * 2, 8);
-        ctx.fill();
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.roundRect(-wm.bladeLen, -8, wm.bladeLen * 2, 16, 8);
-        ctx.fill();
-        ctx.stroke();
+        for (let b = 0; b < 4; b++) {
+          ctx.save();
+          ctx.rotate((b * Math.PI) / 2);
+          ctx.beginPath();
+          ctx.moveTo(-4, -10);
+          ctx.quadraticCurveTo(-11, -wm.bladeLen * 0.65, -7, -wm.bladeLen);
+          ctx.quadraticCurveTo(0, -wm.bladeLen - 6, 7, -wm.bladeLen);
+          ctx.quadraticCurveTo(11, -wm.bladeLen * 0.65, 4, -10);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
 
         const hubGrad = ctx.createRadialGradient(-4, -4, 2, 0, 0, 15);
         hubGrad.addColorStop(0, '#FCA5A5');
@@ -1187,8 +1215,7 @@ export const MiniGolfGame: React.FC<ActiveGameProps> = ({
       ctx.fillStyle = 'rgba(9, 13, 22, 0.82)';
       ctx.strokeStyle = 'rgba(250, 204, 21, 0.65)';
       ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.roundRect(ARENA_W / 2 - labelW / 2, labelY - 15, labelW, 30, 15);
+      traceSmoothCapsule(ARENA_W / 2 - labelW / 2, labelY - 15, labelW, 30, 15);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#FEF08A';
@@ -1220,8 +1247,7 @@ export const MiniGolfGame: React.FC<ActiveGameProps> = ({
             ctx.fillStyle = 'rgba(2, 6, 23, 0.86)';
             ctx.strokeStyle = '#090D16';
             ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.roundRect(p.x - 32, p.y + 23, 64, 12, 6);
+            traceSmoothCapsule(p.x - 32, p.y + 23, 64, 12, 6);
             ctx.fill();
             ctx.stroke();
 
@@ -1230,8 +1256,7 @@ export const MiniGolfGame: React.FC<ActiveGameProps> = ({
             gaugeGrad.addColorStop(0.55, '#FACC15');
             gaugeGrad.addColorStop(1, '#EF4444');
             ctx.fillStyle = gaugeGrad;
-            ctx.beginPath();
-            ctx.roundRect(p.x - 29, p.y + 25, Math.max(7, 58 * p.charge), 8, 4);
+            traceSmoothCapsule(p.x - 29, p.y + 25, Math.max(7, 58 * p.charge), 8, 4);
             ctx.fill();
             ctx.restore();
           }

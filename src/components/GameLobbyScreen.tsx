@@ -4,6 +4,7 @@ import {
   Bookmark,
   Check,
   Dices,
+  Globe,
   Lock,
   Maximize2,
   Play,
@@ -24,10 +25,12 @@ import {
   PlayerCount,
 } from '../data/games';
 import { GameIcon } from './GameIcons';
-import { PartyBoxLogo } from './PartyBoxLogo';
+import { PartyBoxAppIcon } from './PartyBoxLogo';
 import { CornerControlsDeck } from './CornerControlsDeck';
 import { PlayerAvatarDock } from './PlayerAvatarDock';
 import { soundEngine } from '../utils/sound';
+import { adController, useAdBannerState } from '../services/ads';
+import { useOnlineRoomState } from '../services/multiplayer';
 
 interface GameLobbyScreenProps {
   selectedMode: GameModeId;
@@ -59,6 +62,19 @@ function getModeLabel(mode: GameModeId, players: PlayerCount): string {
   }
 }
 
+function getCardPlayerBadge(
+  game: PartyGame,
+  selectedMode: GameModeId,
+  selectedPlayers: PlayerCount
+): string {
+  if (game.maxPlayers <= 2) {
+    if (selectedMode === '2v2') return '2v2 Duel';
+    if (selectedPlayers > 2) return '1–2P Duel';
+    return '1–2P';
+  }
+  return `${game.minPlayers}–${game.maxPlayers}P`;
+}
+
 export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
   selectedMode,
   selectedPlayers,
@@ -80,6 +96,16 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
   const [isRolling, setIsRolling] = useState(false);
   const timersRef = useRef<number[]>([]);
   const toastTimerRef = useRef<number | null>(null);
+  const bannerState = useAdBannerState();
+  const onlineRoom = useOnlineRoomState();
+  const topBannerClearance =
+    bannerState.visible && bannerState.screen === 'LOBBY' && bannerState.position === 'top'
+      ? bannerState.heightPx
+      : 0;
+
+  useEffect(() => {
+    adController.setBannerPlacement('LOBBY', !cornerTestOpen);
+  }, [cornerTestOpen]);
 
   const activeSlots = PLAYER_SLOTS.slice(0, selectedPlayers);
   const totalWins = Object.values(stats.wins).reduce((sum, v) => sum + v, 0);
@@ -176,33 +202,44 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
   const modeBadgeLabel = getModeLabel(selectedMode, selectedPlayers);
 
   return (
-    <div className="relative z-10 flex h-[100dvh] w-full flex-col overflow-hidden text-[#141824]">
-      {/* Compact Pinned Header */}
-      <header className="relative z-20 shrink-0 border-b border-stone-900/12 bg-[#FAF7F0]/92 shadow-[0_4px_18px_rgba(20,24,36,0.06)] backdrop-blur-md">
+    <div className="relative z-10 flex h-[100dvh] w-full flex-col overflow-hidden text-slate-100">
+      {/* Compact Pinned Metallic Header */}
+      <header
+        style={topBannerClearance > 0 ? { paddingTop: `${topBannerClearance}px` } : undefined}
+        className="relative z-20 shrink-0 border-b border-amber-200/15 bg-[#190B2A]/82 shadow-[0_10px_30px_rgba(8,2,18,0.58)] backdrop-blur-md"
+      >
         <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-2 sm:gap-3 px-3 py-2.5 sm:px-6">
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
               onClick={onBackToPlayers}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-stone-900/15 bg-white px-3 py-2 text-xs sm:text-sm font-bold text-[#141824] shadow-xs transition-colors hover:border-amber-500 hover:bg-amber-50/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-500 whitespace-nowrap shrink-0 cursor-pointer"
+              className="btn-crystal-glass inline-flex min-h-[42px] items-center gap-1.5 rounded-xl px-3 py-2 text-xs sm:text-sm font-bold text-slate-100 transition-colors hover:border-amber-400/70 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-              <span>Modes</span>
+              <ArrowLeft className="h-4 w-4 text-amber-300" aria-hidden="true" />
+              <span>{onlineRoom.active ? 'Leave' : 'Modes'}</span>
             </button>
 
             <div className="hidden md:flex items-center gap-2 pl-2">
-              <PartyBoxLogo size="sm" showWordmark={false} />
-              <span className="font-display text-base font-extrabold text-[#141824] whitespace-nowrap shrink-0">
+              <PartyBoxAppIcon size={36} />
+              <span className="title-gold-chrome font-display text-base font-extrabold tracking-tight whitespace-nowrap shrink-0">
                 Party Box 1-4
               </span>
             </div>
           </div>
 
           {/* Active Mode & Player Roster */}
-          <div className="flex items-center gap-1.5 sm:gap-2 overflow-hidden">
-            <span className="hidden sm:inline rounded-full border border-stone-900/12 bg-white px-2.5 py-0.5 text-xs font-extrabold text-[#141824] shadow-xs whitespace-nowrap">
-              {modeBadgeLabel}
-            </span>
+          <div className="flex items-center gap-2 overflow-hidden">
+            {onlineRoom.active ? (
+              <span className="inline-flex items-center gap-1.5 text-xs font-extrabold tracking-wide text-cyan-200 whitespace-nowrap font-mono tabular-nums">
+                <Globe className="h-3.5 w-3.5 text-cyan-300" aria-hidden="true" />
+                <span>{onlineRoom.roomCode}</span>
+                <span className="hidden sm:inline text-slate-300">· P{onlineRoom.localSlotId}</span>
+              </span>
+            ) : (
+              <span className="hidden sm:inline text-xs font-extrabold tracking-wide text-amber-200 whitespace-nowrap">
+                {modeBadgeLabel}
+              </span>
+            )}
             {selectedMode === '2v2' ? (
               <div className="flex items-center gap-1">
                 {[PLAYER_SLOTS[0], PLAYER_SLOTS[2]].map((slot) => (
@@ -216,7 +253,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                     {slot.label}
                   </span>
                 ))}
-                <span className="px-0.5 font-display text-[10px] font-extrabold text-slate-700">
+                <span className="px-0.5 font-display text-[10px] font-extrabold text-sky-300">
                   vs
                 </span>
                 {[PLAYER_SLOTS[1], PLAYER_SLOTS[3]].map((slot) => (
@@ -254,10 +291,10 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
               type="button"
               onClick={onToggleSound}
               aria-label={soundEnabled ? 'Mute sound effects' : 'Enable sound effects'}
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-stone-900/15 bg-white px-3 py-2 text-sm font-semibold text-[#141824] shadow-xs transition-colors hover:border-amber-500 hover:bg-amber-50/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-500 whitespace-nowrap shrink-0 cursor-pointer"
+              className="btn-crystal-glass inline-flex min-h-[42px] min-w-[42px] items-center justify-center rounded-xl px-3 py-2 text-sm font-semibold text-slate-100 transition-colors hover:border-amber-400/70 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 whitespace-nowrap shrink-0 cursor-pointer"
             >
               {soundEnabled ? (
-                <Volume2 className="h-4 w-4 text-amber-600" aria-hidden="true" />
+                <Volume2 className="h-4 w-4 text-amber-300" aria-hidden="true" />
               ) : (
                 <VolumeX className="h-4 w-4 text-slate-400" aria-hidden="true" />
               )}
@@ -267,9 +304,9 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
               type="button"
               onClick={onOpenStats}
               aria-label="Open trophies and stats"
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-amber-500/45 bg-amber-50 px-3 py-2 text-xs sm:text-sm font-bold text-amber-900 shadow-xs transition-colors hover:border-amber-600 hover:bg-amber-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-500 whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-amber-400/45 bg-gradient-to-b from-amber-500/20 to-amber-600/10 px-3 py-2 text-xs sm:text-sm font-bold text-amber-200 shadow-[inset_0_1px_0_rgba(254,240,138,0.22)] transition-colors hover:border-amber-300 hover:bg-amber-500/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Trophy className="h-4 w-4 text-amber-600" aria-hidden="true" />
+              <Trophy className="h-4 w-4 text-amber-300" aria-hidden="true" />
               <span className="font-mono tabular-nums">{totalWins}</span>
             </button>
           </div>
@@ -278,219 +315,230 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
 
       {/* Scrollable Game Lobby Content */}
       <main className="arcade-scroll w-full flex-1 overflow-y-auto">
-        <div className="animate-screen-enter mx-auto w-full max-w-5xl px-3 py-5 sm:px-6 sm:py-7">
-        <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-          <div>
-            <h1 className="font-display text-2xl sm:text-3xl md:text-4xl font-extrabold tracking-tight text-[#141824]">
-              Game Lobby
-            </h1>
-            <p className="mt-1 text-xs sm:text-sm font-medium text-slate-700">
-              {selectedMode === '2v2'
-                ? `Team Clash active (P1+P3 vs P2+P4) · ${totalPlayableCount} playable games ready!`
-                : selectedMode === 'party'
-                  ? `Party Mode ready · Pick any of ${totalPlayableCount} playable games or launch a 4-round cup!`
-                  : `${totalPlayableCount} playable games unlocked for ${modeBadgeLabel} · Tap any card to launch!`}
-            </p>
-          </div>
+        <div className="animate-screen-enter mx-auto w-full max-w-5xl px-3 pt-5 sm:px-6 sm:pt-7 pb-40 sm:pb-44">
+          <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+            <div className="min-w-0">
+              <h1 className="title-gold-chrome font-display text-2xl sm:text-3xl md:text-4xl font-extrabold tracking-tight text-balance">
+                Game Lobby
+              </h1>
+              <p className="mt-1 text-xs sm:text-sm font-medium text-slate-300 leading-relaxed">
+                {onlineRoom.active
+                  ? `Online Room ${onlineRoom.roomCode} (${onlineRoom.isHost ? 'Host' : `Player ${onlineRoom.localSlotId}`}) · ${onlineRoom.players.filter((p) => p.connected).length}/${onlineRoom.maxPlayers} Connected · Pick any of ${totalPlayableCount} games!`
+                  : selectedMode === '2v2'
+                    ? `Team Clash active (P1+P3 vs P2+P4) · ${totalPlayableCount} playable games ready!`
+                    : selectedMode === 'party'
+                      ? `Party Mode ready · Pick any of ${totalPlayableCount} playable games or launch a 4-round cup!`
+                      : `${totalPlayableCount} playable games unlocked for ${modeBadgeLabel} · Tap any card to launch!`}
+              </p>
+            </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {selectedMode === 'party' && (
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {selectedMode === 'party' && (
+                <button
+                  type="button"
+                  onClick={onStartPartyRun}
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-purple-300/40 bg-gradient-to-r from-[#7C3AED] to-[#DB2777] px-4 py-2 font-display text-xs sm:text-sm font-extrabold text-white shadow-[0_8px_24px_rgba(124,58,237,0.42)] transition-transform hover:scale-[1.03] active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Sparkles className="h-4 w-4" aria-hidden="true" />
+                  <span>Start 4-Round Party</span>
+                </button>
+              )}
+
               <button
                 type="button"
-                onClick={onStartPartyRun}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-purple-700/30 bg-gradient-to-r from-[#7C3AED] to-[#DB2777] px-4 py-2 font-display text-xs sm:text-sm font-extrabold text-white shadow-[0_8px_22px_rgba(124,58,237,0.32)] transition-transform hover:scale-[1.03] active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer"
+                onClick={handleSurprisePick}
+                disabled={isRolling}
+                className="btn-play-metallic inline-flex min-h-[44px] items-center gap-2 rounded-xl px-4 py-2 font-display text-xs sm:text-sm font-extrabold transition-all duration-150 hover:scale-[1.03] hover:brightness-105 active:scale-[0.98] disabled:opacity-75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <Sparkles className="h-4 w-4" aria-hidden="true" />
-                <span>Start 4-Round Party</span>
+                <Dices
+                  className={`h-4 w-4 ${isRolling ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>{isRolling ? 'Picking...' : 'Surprise Pick'}</span>
               </button>
-            )}
 
-            <button
-              type="button"
-              onClick={handleSurprisePick}
-              disabled={isRolling}
-              className="btn-play-metallic inline-flex min-h-[44px] items-center gap-2 rounded-xl px-4 py-2 font-display text-xs sm:text-sm font-extrabold transition-all duration-150 hover:scale-[1.03] hover:brightness-105 active:scale-[0.98] disabled:opacity-75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-500 whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Dices
-                className={`h-4 w-4 ${isRolling ? 'animate-spin' : ''}`}
-                aria-hidden="true"
-              />
-              <span>{isRolling ? 'Picking...' : 'Surprise Pick'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setCornerTestOpen(true)}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-stone-900/15 bg-white px-3.5 py-2 text-xs sm:text-sm font-bold text-[#141824] shadow-xs transition-colors hover:border-amber-500 hover:bg-amber-50/70 whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Maximize2 className="h-4 w-4 text-amber-600" aria-hidden="true" />
-              <span className="hidden sm:inline">Corner Controls</span>
-              <span className="sm:hidden">Pads</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => setCornerTestOpen(true)}
+                className="btn-crystal-glass inline-flex min-h-[44px] items-center gap-2 rounded-xl px-3.5 py-2 text-xs sm:text-sm font-bold text-slate-100 transition-colors hover:border-amber-400/70 hover:text-white whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Maximize2 className="h-4 w-4 text-amber-300" aria-hidden="true" />
+                <span className="hidden sm:inline">Corner Controls</span>
+                <span className="sm:hidden">Pads</span>
+              </button>
+            </div>
           </div>
-        </div>
 
-        {/* Category Filter Tabs */}
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-          <div
-            role="tablist"
-            aria-label="Filter games by category"
-            className="flex flex-wrap items-center gap-1 rounded-xl border border-stone-900/12 bg-[#EAE4D7] p-1 shadow-inner"
+          {/* Category Filter Tabs */}
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+            <div
+              role="tablist"
+              aria-label="Filter games by category"
+              className="flex flex-wrap items-center gap-1 rounded-xl border border-amber-200/18 bg-[#1A0D2E]/92 p-1 shadow-[inset_0_2px_8px_rgba(0,0,0,0.45)]"
+            >
+              {CATEGORIES.map((cat) => {
+                const active = category === cat;
+                return (
+                  <button
+                    key={cat}
+                    role="tab"
+                    type="button"
+                    aria-selected={active}
+                    onClick={() => setCategory(cat)}
+                    className={`min-h-[38px] rounded-lg px-3 sm:px-3.5 py-1.5 text-xs sm:text-sm font-bold transition-all whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-amber-400 ${
+                      active
+                        ? 'bg-gradient-to-b from-amber-300 via-amber-400 to-amber-500 text-[#140E04] font-extrabold shadow-[0_2px_10px_rgba(245,158,11,0.35)]'
+                        : 'text-slate-300 hover:bg-white/10 hover:text-white'
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="text-xs sm:text-sm font-bold text-slate-300 tabular-nums whitespace-nowrap">
+              {upcomingCount > 0
+                ? `${playableCount} Playable · ${upcomingCount} Coming Soon`
+                : `${playableCount} Playable Games Unlocked`}
+            </div>
+          </div>
+
+          {/* Strict 2-Column Side-by-Side Game Grid */}
+          <section
+            aria-label="Party games 2-column grid"
+            className="mt-5 grid grid-cols-2 gap-3 sm:gap-5"
           >
-            {CATEGORIES.map((cat) => {
-              const active = category === cat;
+            {visibleGames.map((game) => {
+              const isHighlighted = rouletteActiveId === game.id;
+              const isPlayable = game.status === 'playable';
+              const playerLabel = getCardPlayerBadge(game, selectedMode, selectedPlayers);
+
               return (
                 <button
-                  key={cat}
-                  role="tab"
+                  key={game.id}
                   type="button"
-                  aria-selected={active}
-                  onClick={() => setCategory(cat)}
-                  className={`min-h-[38px] rounded-lg px-3 sm:px-3.5 py-1.5 text-xs sm:text-sm font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-amber-500 ${
-                    active
-                      ? 'bg-[#141824] text-amber-300 font-extrabold shadow-sm'
-                      : 'text-slate-700 hover:bg-white/70 hover:text-[#141824]'
+                  onClick={() => handleCardClick(game)}
+                  style={{
+                    borderColor: isHighlighted
+                      ? '#FACC15'
+                      : isPlayable
+                        ? `${game.accentHex}CC`
+                        : 'rgba(255, 255, 255, 0.16)',
+                    boxShadow: isHighlighted
+                      ? '0 0 0 3px #FACC15, 0 18px 42px rgba(250, 204, 21, 0.4)'
+                      : isPlayable
+                        ? `0 14px 32px rgba(4, 6, 14, 0.72), 0 0 20px ${game.accentHex}24, inset 0 1px 0 rgba(255,255,255,0.22)`
+                        : '0 10px 24px rgba(4, 6, 14, 0.55)',
+                  }}
+                  className={`lobby-card-shell group relative flex flex-col overflow-hidden rounded-2xl border-2 text-left transition-transform duration-150 hover:-translate-y-1 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 cursor-pointer ${
+                    isHighlighted ? '-translate-y-1 scale-[1.02]' : ''
                   }`}
                 >
-                  {cat}
+                  {/* Custom 4A+ SVG Artwork Banner */}
+                  <div className="relative aspect-[16/9] w-full overflow-hidden bg-[#140A24]">
+                    <GameIcon
+                      id={game.id}
+                      className={`h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.05] ${
+                        !isPlayable ? 'opacity-80 saturate-[0.85]' : ''
+                      }`}
+                    />
+
+                    {/* Subtle Crystal Glass Specular & Metallic Edge */}
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 bg-gradient-to-b from-white/15 via-transparent to-black/32"
+                    />
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/45 to-transparent"
+                    />
+
+                    {/* Metallic Accent Divider Rim */}
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px]"
+                      style={{
+                        background: `linear-gradient(90deg, ${game.accentHex}66 0%, #FFFFFFCC 30%, ${game.accentHex} 55%, #FFFFFFAA 80%, ${game.accentHex}66 100%)`,
+                      }}
+                    />
+                  </div>
+
+                  {/* Dark Obsidian-Metallic Title Plate */}
+                  <div className="relative flex flex-1 flex-col justify-between gap-2.5 px-2.5 py-2.5 sm:px-4 sm:py-3.5">
+                    {/* Top Metallic Bevel Hairline */}
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-3 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/20 to-transparent"
+                    />
+
+                    <div className="flex items-start justify-between gap-1.5 sm:gap-2">
+                      <h2 className="font-display text-[13px] min-[390px]:text-sm sm:text-lg md:text-xl font-extrabold leading-snug text-white transition-colors group-hover:text-amber-200 drop-shadow-[0_2px_3px_rgba(0,0,0,0.9)]">
+                        {game.title}
+                      </h2>
+                      <span
+                        className="shrink-0 whitespace-nowrap font-mono text-[10px] sm:text-xs font-extrabold tracking-tight tabular-nums text-amber-200/95 pt-0.5"
+                      >
+                        {playerLabel}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-1.5 sm:gap-2">
+                      {isPlayable ? (
+                        <span className="btn-play-metallic inline-flex items-center gap-1 rounded-lg px-2.5 sm:px-3.5 py-1 font-display text-[10px] sm:text-xs whitespace-nowrap shrink-0 group-hover:brightness-105">
+                          <Play className="h-3 w-3 fill-current" aria-hidden="true" />
+                          <span>PLAY NOW</span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-lg border border-amber-400/30 bg-amber-950/60 px-2.5 py-1 text-[10px] sm:text-xs font-extrabold text-amber-200 whitespace-nowrap shrink-0">
+                          <Lock className="h-3 w-3 text-amber-300" aria-hidden="true" />
+                          <span>Soon</span>
+                        </span>
+                      )}
+
+                      <span
+                        className="whitespace-nowrap shrink-0 text-[10px] sm:text-xs font-extrabold uppercase tracking-wider"
+                        style={{ color: game.accentHex }}
+                      >
+                        {game.category}
+                      </span>
+                    </div>
+                  </div>
                 </button>
               );
             })}
-          </div>
 
-          <div className="rounded-lg border border-stone-900/10 bg-white/80 px-3 py-1.5 text-xs font-bold text-slate-700 tabular-nums shadow-xs">
-            {upcomingCount > 0
-              ? `${playableCount} Playable · ${upcomingCount} Coming Soon`
-              : `${playableCount} Playable Games Unlocked`}
-          </div>
-        </div>
+            {/* Bottom Banner Card Spanning 2 Columns — Cleared Cleanly Above Player Dock */}
+            <div className="col-span-2 mt-3 flex flex-col sm:flex-row items-center justify-between gap-4 rounded-2xl border-2 border-amber-400/55 bg-gradient-to-r from-[#2A1140] via-[#32123A] to-[#3B1D14] px-5 py-5 shadow-[0_18px_40px_rgba(8,2,18,0.78),inset_0_1px_0_rgba(255,255,255,0.26)]">
+              <div className="flex items-center gap-3.5 text-center sm:text-left">
+                <div className="hidden sm:flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-amber-300/45 bg-gradient-to-br from-amber-400/30 to-orange-500/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.25)]">
+                  <Sparkles className="h-6 w-6 text-amber-300" aria-hidden="true" />
+                </div>
+                <div>
+                  <h3 className="title-gold-chrome font-display text-lg sm:text-xl font-extrabold text-balance">
+                    {upcomingCount > 0
+                      ? 'More New Games Coming Soon!'
+                      : `All ${totalPlayableCount} Party Battles Unlocked — Shuffle & Play!`}
+                  </h3>
+                  <p className="mt-1 text-xs sm:text-sm font-medium text-slate-300">
+                    {upcomingCount > 0
+                      ? `${upcomingCount} more party battles are in the forge — tap any locked card to bookmark it for launch.`
+                      : `Every arcade showdown is ready for ${modeBadgeLabel} — spin the wheel to launch an instant battle!`}
+                  </p>
+                </div>
+              </div>
 
-        {/* Strict 2-Column Side-by-Side Game Grid */}
-        <section
-          aria-label="Party games 2-column grid"
-          className="mt-5 grid grid-cols-2 gap-3 sm:gap-5 pb-28 sm:pb-32"
-        >
-          {visibleGames.map((game) => {
-            const isHighlighted = rouletteActiveId === game.id;
-            const isPlayable = game.status === 'playable';
-
-            return (
               <button
-                key={game.id}
                 type="button"
-                onClick={() => handleCardClick(game)}
-                style={{
-                  backgroundColor: '#FCFBF8',
-                  borderColor: isHighlighted
-                    ? '#D97706'
-                    : isPlayable
-                      ? `${game.accentHex}`
-                      : 'rgba(20, 24, 36, 0.14)',
-                  boxShadow: isHighlighted
-                    ? '0 0 0 3px #F59E0B, 0 18px 40px rgba(217, 119, 6, 0.35)'
-                    : isPlayable
-                      ? `0 12px 28px rgba(20, 24, 36, 0.12), 0 4px 12px ${game.accentHex}22`
-                      : '0 8px 20px rgba(20, 24, 36, 0.08)',
-                }}
-                className={`group relative flex flex-col overflow-hidden rounded-2xl border-2 text-left transition-all duration-150 hover:-translate-y-1 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-500 cursor-pointer ${
-                  isHighlighted ? '-translate-y-1 scale-[1.02]' : ''
-                }`}
+                onClick={handleSurprisePick}
+                disabled={isRolling}
+                className="btn-play-metallic inline-flex min-h-[44px] items-center gap-2 rounded-xl px-5 py-2 font-display text-xs sm:text-sm font-extrabold transition-transform hover:scale-[1.03] active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer"
               >
-                {/* Custom SVG Artwork Banner */}
-                <div className="relative aspect-[16/9] w-full overflow-hidden border-b border-stone-900/10 bg-slate-900">
-                  <GameIcon
-                    id={game.id}
-                    className={`h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.05] ${
-                      !isPlayable ? 'opacity-85 saturate-[0.88]' : ''
-                    }`}
-                  />
-
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 bg-gradient-to-br from-white/12 via-transparent to-black/20"
-                  />
-
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-0 bottom-0 h-[4px]"
-                    style={{
-                      background: `linear-gradient(90deg, ${game.accentHex}80 0%, ${game.accentHex} 50%, ${game.accentHex}80 100%)`,
-                    }}
-                  />
-                </div>
-
-                {/* Crisp Warm-Pearl Game Title Plate */}
-                <div
-                  className="flex flex-1 flex-col justify-between gap-2.5 px-3 py-3 sm:px-4 sm:py-3.5"
-                  style={{
-                    background: 'linear-gradient(180deg, #FFFFFF 0%, #F5F0E6 100%)',
-                  }}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <h2 className="font-display text-sm sm:text-lg md:text-xl font-extrabold leading-tight text-[#141824] transition-colors group-hover:text-amber-800">
-                      {game.title}
-                    </h2>
-                    <span className="shrink-0 rounded-md border border-stone-900/12 bg-[#EAE4D7] px-1.5 py-0.5 font-mono text-[10px] sm:text-xs font-extrabold text-[#141824] tabular-nums">
-                      {game.minPlayers}–{game.maxPlayers}P
-                    </span>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2">
-                    {isPlayable ? (
-                      <span className="btn-play-metallic inline-flex items-center gap-1 rounded-lg px-3 py-1 font-display text-[10px] sm:text-xs whitespace-nowrap shrink-0 group-hover:brightness-105">
-                        <Play className="h-3 w-3 fill-current" aria-hidden="true" />
-                        <span>PLAY NOW</span>
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 rounded-lg border border-amber-700/25 bg-[#EDE6D6] px-2.5 py-1 text-[10px] sm:text-xs font-extrabold text-amber-950 whitespace-nowrap shrink-0">
-                        <Lock className="h-3 w-3 text-amber-700" aria-hidden="true" />
-                        <span>Coming Soon</span>
-                      </span>
-                    )}
-
-                    <span
-                      className="rounded-md bg-[#141824] px-2 py-0.5 text-[10px] sm:text-xs font-extrabold uppercase tracking-wider truncate shadow-xs"
-                      style={{ color: game.accentHex }}
-                    >
-                      {game.category}
-                    </span>
-                  </div>
-                </div>
+                <Dices className="h-4 w-4" aria-hidden="true" />
+                <span>{upcomingCount > 0 ? 'Play Random Unlocked Game' : 'Shuffle & Play Now'}</span>
               </button>
-            );
-          })}
-
-          {/* Bottom Banner Card Spanning 2 Columns */}
-          <div className="col-span-2 mt-2 flex flex-col sm:flex-row items-center justify-between gap-4 rounded-2xl border-2 border-amber-500/50 bg-gradient-to-r from-[#FFFDF7] via-[#F7EFE0] to-[#F3E9D4] px-5 py-5 shadow-[0_14px_34px_rgba(20,24,36,0.12)]">
-            <div className="flex items-center gap-3.5 text-center sm:text-left">
-              <div className="hidden sm:flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-amber-500/50 bg-gradient-to-br from-amber-300/55 to-orange-400/35">
-                <Sparkles className="h-6 w-6 text-amber-700" aria-hidden="true" />
-              </div>
-              <div>
-                <h3 className="font-display text-lg sm:text-xl font-extrabold text-[#141824]">
-                  {upcomingCount > 0
-                    ? 'More New Games Coming Soon!'
-                    : `All ${totalPlayableCount} Party Battles Unlocked — Shuffle & Play!`}
-                </h3>
-                <p className="mt-0.5 text-xs sm:text-sm font-medium text-slate-700">
-                  {upcomingCount > 0
-                    ? `${upcomingCount} more party battles are in the forge — tap any locked card to bookmark it for launch.`
-                    : `Every arcade showdown is ready for ${modeBadgeLabel} — spin the wheel to launch an instant battle!`}
-                </p>
-              </div>
             </div>
-
-            <button
-              type="button"
-              onClick={handleSurprisePick}
-              disabled={isRolling}
-              className="btn-play-metallic inline-flex min-h-[44px] items-center gap-2 rounded-xl px-5 py-2 font-display text-xs sm:text-sm font-extrabold transition-transform hover:scale-[1.03] active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Dices className="h-4 w-4" aria-hidden="true" />
-              <span>{upcomingCount > 0 ? 'Play Random Unlocked Game' : 'Shuffle & Play Now'}</span>
-            </button>
-          </div>
-        </section>
+          </section>
         </div>
       </main>
 
@@ -510,17 +558,17 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
         >
           <div
             style={{ borderColor: comingSoonToast.accentHex }}
-            className="animate-screen-enter flex items-center justify-between gap-3 rounded-2xl border-2 bg-[#FAF7F0] px-4 py-3 shadow-[0_18px_42px_rgba(20,24,36,0.24)]"
+            className="animate-screen-enter flex items-center justify-between gap-3 rounded-2xl border-2 bg-[#12162A] px-4 py-3 text-slate-100 shadow-[0_18px_42px_rgba(0,0,0,0.68)]"
           >
             <div className="flex items-center gap-3 min-w-0">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-500/40 bg-amber-100">
-                <Lock className="h-4 w-4 text-amber-800" aria-hidden="true" />
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-400/40 bg-amber-500/15">
+                <Lock className="h-4 w-4 text-amber-300" aria-hidden="true" />
               </div>
               <div className="min-w-0">
-                <div className="truncate font-display text-sm font-extrabold text-[#141824]">
+                <div className="truncate font-display text-sm font-extrabold text-white">
                   {comingSoonToast.title}
                 </div>
-                <div className="text-xs font-bold text-amber-800">
+                <div className="text-xs font-bold text-amber-300">
                   Coming Soon in Next Update
                 </div>
               </div>
@@ -533,13 +581,13 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                 aria-label="Save game for launch"
                 className={`inline-flex min-h-[38px] items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
                   stats.bookmarkedGames.includes(comingSoonToast.id)
-                    ? 'border-sky-600 bg-sky-100 text-sky-900'
-                    : 'border-stone-900/15 bg-white text-[#141824] hover:border-sky-500'
+                    ? 'border-sky-400 bg-sky-500/20 text-sky-200'
+                    : 'border-white/18 bg-white/5 text-slate-100 hover:border-sky-400'
                 }`}
               >
                 {stats.bookmarkedGames.includes(comingSoonToast.id) ? (
                   <>
-                    <Check className="h-3.5 w-3.5 text-sky-700" aria-hidden="true" />
+                    <Check className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />
                     <span>Saved</span>
                   </>
                 ) : (
@@ -554,7 +602,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                 type="button"
                 onClick={() => setComingSoonToast(null)}
                 aria-label="Dismiss notification"
-                className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-stone-900/10 hover:text-[#141824] cursor-pointer"
+                className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-white/10 hover:text-white cursor-pointer"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>

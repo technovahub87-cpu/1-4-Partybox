@@ -322,7 +322,13 @@ export const ArcheryGame: React.FC<ActiveGameProps> = ({
       sky.addColorStop(0.88, '#7DD3FC');
       sky.addColorStop(1, '#FEF08A');
       ctx.fillStyle = sky;
-      ctx.fillRect(vl, vt, vw, horizonY + 35 - vt);
+      ctx.beginPath();
+      ctx.moveTo(vl, vt);
+      ctx.lineTo(vl + vw, vt);
+      ctx.lineTo(vl + vw, horizonY + 35);
+      ctx.lineTo(vl, horizonY + 35);
+      ctx.closePath();
+      ctx.fill();
 
       // Warm Glowing Sun
       const sunX = ARENA_W * 0.82;
@@ -364,13 +370,25 @@ export const ArcheryGame: React.FC<ActiveGameProps> = ({
       turfGrad.addColorStop(0.45, '#15803D');
       turfGrad.addColorStop(1, '#0F4D26');
       ctx.fillStyle = turfGrad;
-      ctx.fillRect(vl, horizonY - 4, vw, vb - horizonY + 4);
+      ctx.beginPath();
+      ctx.moveTo(vl, horizonY - 4);
+      ctx.lineTo(vl + vw, horizonY - 4);
+      ctx.lineTo(vl + vw, vb);
+      ctx.lineTo(vl, vb);
+      ctx.closePath();
+      ctx.fill();
 
       ctx.fillStyle = 'rgba(255, 255, 255, 0.055)';
       const stripeW = ARENA_W / 8;
       const startStripe = Math.floor(vl / (stripeW * 2)) * (stripeW * 2);
       for (let sx = startStripe; sx < vr; sx += stripeW * 2) {
-        ctx.fillRect(sx, horizonY - 4, stripeW, vb - horizonY + 4);
+        ctx.beginPath();
+        ctx.moveTo(sx, horizonY - 4);
+        ctx.lineTo(sx + stripeW, horizonY - 4);
+        ctx.lineTo(sx + stripeW, vb);
+        ctx.lineTo(sx, vb);
+        ctx.closePath();
+        ctx.fill();
       }
 
       // Sculpted Grooved Turf & Timber Target Track Beds (curved embankments, no flat bar sticks)
@@ -485,7 +503,7 @@ export const ArcheryGame: React.FC<ActiveGameProps> = ({
         ctx.ellipse(0, 34, 24, 8, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        // Pedestal Cushion
+        // Curved Velvet Pedestal Cushion
         const pedGrad = ctx.createLinearGradient(-16, 20, 16, 34);
         pedGrad.addColorStop(0, '#B45309');
         pedGrad.addColorStop(1, '#451A03');
@@ -493,7 +511,7 @@ export const ArcheryGame: React.FC<ActiveGameProps> = ({
         ctx.strokeStyle = '#090514';
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.roundRect(-16, 20, 32, 12, 6);
+        ctx.ellipse(0, 26, 17, 6.5, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
 
@@ -642,7 +660,7 @@ export const ArcheryGame: React.FC<ActiveGameProps> = ({
 
       ctx.save();
       ctx.translate(a.x, a.y);
-      ctx.scale(1.44, 1.44);
+      ctx.scale(1.74, 1.74);
 
       if (isTeamMode) {
         ctx.strokeStyle = a.team === 'A' ? 'rgba(56,189,248,0.88)' : 'rgba(251,113,133,0.88)';
@@ -675,7 +693,7 @@ export const ArcheryGame: React.FC<ActiveGameProps> = ({
       ctx.save();
       ctx.rotate(a.aimAngle + Math.PI / 2);
 
-      // Back Quiver with Feathered Arrows
+      // Back Leather Quiver with Feathered Arrows
       ctx.save();
       ctx.translate(10, 17);
       ctx.rotate(0.45);
@@ -683,7 +701,11 @@ export const ArcheryGame: React.FC<ActiveGameProps> = ({
       ctx.strokeStyle = '#090514';
       ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.roundRect(-4, -9, 8, 18, 3);
+      ctx.moveTo(-4.5, -8.5);
+      ctx.quadraticCurveTo(0, -10.5, 4.5, -8.5);
+      ctx.lineTo(3.2, 8.5);
+      ctx.quadraticCurveTo(0, 10, -3.2, 8.5);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
       [-2, 2].forEach((fx) => {
@@ -717,8 +739,8 @@ export const ArcheryGame: React.FC<ActiveGameProps> = ({
       ctx.lineTo(2, 10 + pull);
       ctx.stroke();
 
-      // Hooded Ranger Head with Specular Highlight
-      const hoodGrad = ctx.createRadialGradient(-4, 9, 2, -2, 12, 11);
+      // Sculpted Pointed Ranger Hood with Feather Plume
+      const hoodGrad = ctx.createRadialGradient(-4, 9, 2, -2, 12, 13);
       hoodGrad.addColorStop(0, a.color);
       hoodGrad.addColorStop(0.55, '#1E293B');
       hoodGrad.addColorStop(1, '#090514');
@@ -726,7 +748,12 @@ export const ArcheryGame: React.FC<ActiveGameProps> = ({
       ctx.strokeStyle = '#090514';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(-2, 12, 10.5, 0, Math.PI * 2);
+      ctx.moveTo(-12, 13);
+      ctx.quadraticCurveTo(-11, 2, -2, 1);
+      ctx.quadraticCurveTo(7, 2, 8, 13);
+      ctx.quadraticCurveTo(4, 21, -2, 25);
+      ctx.quadraticCurveTo(-9, 20, -12, 13);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 

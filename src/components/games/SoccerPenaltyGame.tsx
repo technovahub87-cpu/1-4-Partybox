@@ -347,7 +347,13 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
       sky.addColorStop(0.65, '#0D2342');
       sky.addColorStop(1, '#163A5F');
       ctx.fillStyle = sky;
-      ctx.fillRect(stage.visibleLeft, skyTop, stage.visibleW, skyEnd - skyTop);
+      ctx.beginPath();
+      ctx.moveTo(stage.visibleLeft, skyTop);
+      ctx.lineTo(stage.visibleRight, skyTop);
+      ctx.lineTo(stage.visibleRight, skyEnd);
+      ctx.lineTo(stage.visibleLeft, skyEnd);
+      ctx.closePath();
+      ctx.fill();
 
       // Stadium Floodlight Beams
       const beamAlpha = 0.24 + goalFlash * 0.36;
@@ -381,7 +387,13 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
       const standTop = GOAL_T - 20;
       const standBot = GOAL_B - 48;
       ctx.fillStyle = '#091529';
-      ctx.fillRect(stage.visibleLeft, standTop, stage.visibleW, standBot - standTop);
+      ctx.beginPath();
+      ctx.moveTo(stage.visibleLeft, standTop);
+      ctx.lineTo(stage.visibleRight, standTop);
+      ctx.lineTo(stage.visibleRight, standBot);
+      ctx.lineTo(stage.visibleLeft, standBot);
+      ctx.closePath();
+      ctx.fill();
       const waveSpeed = goalFlash > 0 ? 18 : 5;
       const waveAmp = goalFlash > 0 ? 7.5 : 2.5;
       const crowdCount = Math.ceil(stage.visibleW / 14);
@@ -401,7 +413,13 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
       railGrad.addColorStop(0, '#1E293B');
       railGrad.addColorStop(1, '#090F1E');
       ctx.fillStyle = railGrad;
-      ctx.fillRect(stage.visibleLeft, railY, stage.visibleW, 24);
+      ctx.beginPath();
+      ctx.moveTo(stage.visibleLeft, railY);
+      ctx.lineTo(stage.visibleRight, railY);
+      ctx.lineTo(stage.visibleRight, railY + 24);
+      ctx.lineTo(stage.visibleLeft, railY + 24);
+      ctx.closePath();
+      ctx.fill();
 
       const studColor = goalFlash > 0 ? '#FACC15' : '#22C55E';
       for (let lx = Math.floor(stage.visibleLeft / 34) * 34; lx <= stage.visibleRight; lx += 34) {
@@ -418,7 +436,13 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
       turf.addColorStop(0.5, '#15803D');
       turf.addColorStop(1, '#0F4D26');
       ctx.fillStyle = turf;
-      ctx.fillRect(stage.visibleLeft, turfTop, stage.visibleW, stage.visibleBottom - turfTop);
+      ctx.beginPath();
+      ctx.moveTo(stage.visibleLeft, turfTop);
+      ctx.lineTo(stage.visibleRight, turfTop);
+      ctx.lineTo(stage.visibleRight, stage.visibleBottom);
+      ctx.lineTo(stage.visibleLeft, stage.visibleBottom);
+      ctx.closePath();
+      ctx.fill();
 
       // Perspective Alternating Grass Stripes
       ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
@@ -474,7 +498,14 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
 
       ctx.fillStyle = 'rgba(4, 11, 24, 0.56)';
       ctx.beginPath();
-      ctx.roundRect(GOAL_L, GOAL_T, GOAL_W, GOAL_H, 10);
+      ctx.moveTo(GOAL_L + 10, GOAL_T);
+      ctx.lineTo(GOAL_R - 10, GOAL_T);
+      ctx.quadraticCurveTo(GOAL_R, GOAL_T, GOAL_R, GOAL_T + 10);
+      ctx.lineTo(GOAL_R, GOAL_B);
+      ctx.lineTo(GOAL_L, GOAL_B);
+      ctx.lineTo(GOAL_L, GOAL_T + 10);
+      ctx.quadraticCurveTo(GOAL_L, GOAL_T, GOAL_L + 10, GOAL_T);
+      ctx.closePath();
       ctx.fill();
 
       // Perspective Nylon Net Mesh with Billowing Ripple
@@ -588,7 +619,12 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
       ctx.strokeStyle = '#090F1E';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.roundRect(-6.5, 4, 13, 7.5, 3);
+      ctx.moveTo(-6.5, 4);
+      ctx.lineTo(6.5, 4);
+      ctx.quadraticCurveTo(7.5, 11.5, 4, 11.5);
+      ctx.lineTo(-4, 11.5);
+      ctx.quadraticCurveTo(-7.5, 11.5, -6.5, 4);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
@@ -598,7 +634,12 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
       palmGrad.addColorStop(1, '#94A3B8');
       ctx.fillStyle = palmGrad;
       ctx.beginPath();
-      ctx.roundRect(-9, -12, 18, 17, 6);
+      ctx.moveTo(-6, -12);
+      ctx.quadraticCurveTo(0, -14, 6, -12);
+      ctx.quadraticCurveTo(10, -3, 7, 5);
+      ctx.lineTo(-7, 5);
+      ctx.quadraticCurveTo(-10, -3, -6, -12);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
@@ -651,7 +692,7 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
 
       ctx.save();
       ctx.translate(keeperX, keeperY - keeperAirY + bounceY);
-      const kScale = isPortrait ? 1.38 : 1.28;
+      const kScale = isPortrait ? 1.62 : 1.54;
       ctx.scale(kScale, kScale);
       ctx.rotate(keeperTilt + readyLean);
 
@@ -712,7 +753,11 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
       ctx.strokeStyle = '#090F1E';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.roundRect(-14, -4, 28, 10, 4);
+      ctx.moveTo(-14, -4);
+      ctx.quadraticCurveTo(0, -2, 14, -4);
+      ctx.lineTo(13, 6);
+      ctx.quadraticCurveTo(0, 8, -13, 6);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
@@ -843,7 +888,7 @@ export const SoccerPenaltyGame: React.FC<ActiveGameProps> = ({
 
       ctx.save();
       ctx.translate(PENALTY_X - 58, PENALTY_Y + 6);
-      ctx.scale(isPortrait ? 1.24 : 1.14, isPortrait ? 1.24 : 1.14);
+      ctx.scale(isPortrait ? 1.52 : 1.44, isPortrait ? 1.52 : 1.44);
 
       ctx.fillStyle = 'rgba(0,0,0,0.36)';
       ctx.beginPath();

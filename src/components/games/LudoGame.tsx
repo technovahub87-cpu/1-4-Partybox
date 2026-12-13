@@ -317,6 +317,21 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
       }
     };
 
+    const traceRBox = (x: number, y: number, w: number, h: number, r: number) => {
+      const cr = Math.min(r, w * 0.45, h * 0.45);
+      ctx.beginPath();
+      ctx.moveTo(x + cr, y);
+      ctx.lineTo(x + w - cr, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + cr);
+      ctx.lineTo(x + w, y + h - cr);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - cr, y + h);
+      ctx.lineTo(x + cr, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - cr);
+      ctx.lineTo(x, y + cr);
+      ctx.quadraticCurveTo(x, y, x + cr, y);
+      ctx.closePath();
+    };
+
     const drawTableAndBoard = (stage: StageFrame) => {
       const activeId = players[turnIdx].id;
 
@@ -333,7 +348,13 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
       desk.addColorStop(0.55, '#2A1409');
       desk.addColorStop(1, '#100703');
       ctx.fillStyle = desk;
-      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
+      ctx.beginPath();
+      ctx.moveTo(stage.visibleLeft, stage.visibleTop);
+      ctx.lineTo(stage.visibleRight, stage.visibleTop);
+      ctx.lineTo(stage.visibleRight, stage.visibleBottom);
+      ctx.lineTo(stage.visibleLeft, stage.visibleBottom);
+      ctx.closePath();
+      ctx.fill();
 
       // Polished Wood Grain & Gold Marquetry Corner Studs
       ctx.strokeStyle = 'rgba(0,0,0,0.22)';
@@ -354,8 +375,7 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
 
       // Carved Mahogany + Brushed Brass Frame
       ctx.fillStyle = 'rgba(0,0,0,0.65)';
-      ctx.beginPath();
-      ctx.roundRect(BOARD_X0 - 22, BOARD_Y0 - 12, BOARD_PX + 44, BOARD_PX + 44, 28);
+      traceRBox(BOARD_X0 - 22, BOARD_Y0 - 12, BOARD_PX + 44, BOARD_PX + 44, 28);
       ctx.fill();
 
       const oak = ctx.createLinearGradient(BOARD_X0, BOARD_Y0, BOARD_X0 + BOARD_PX, BOARD_Y0 + BOARD_PX);
@@ -366,15 +386,13 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
       ctx.fillStyle = oak;
       ctx.strokeStyle = '#090D16';
       ctx.lineWidth = 5;
-      ctx.beginPath();
-      ctx.roundRect(BOARD_X0 - 19, BOARD_Y0 - 19, BOARD_PX + 38, BOARD_PX + 38, 24);
+      traceRBox(BOARD_X0 - 19, BOARD_Y0 - 19, BOARD_PX + 38, BOARD_PX + 38, 24);
       ctx.fill();
       ctx.stroke();
 
       ctx.strokeStyle = '#FDE047';
       ctx.lineWidth = 2.6;
-      ctx.beginPath();
-      ctx.roundRect(BOARD_X0 - 11, BOARD_Y0 - 11, BOARD_PX + 22, BOARD_PX + 22, 18);
+      traceRBox(BOARD_X0 - 11, BOARD_Y0 - 11, BOARD_PX + 22, BOARD_PX + 22, 18);
       ctx.stroke();
 
       // Inlaid Warm Marble Interior
@@ -382,8 +400,7 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
       marbleBg.addColorStop(0, '#FFFDF7');
       marbleBg.addColorStop(1, '#F1E8D6');
       ctx.fillStyle = marbleBg;
-      ctx.beginPath();
-      ctx.roundRect(BOARD_X0, BOARD_Y0, BOARD_PX, BOARD_PX, 12);
+      traceRBox(BOARD_X0, BOARD_Y0, BOARD_PX, BOARD_PX, 12);
       ctx.fill();
 
       // Sculpted Beveled Marquetry Track Tiles
@@ -405,8 +422,7 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
         ctx.fillStyle = tg;
         ctx.strokeStyle = '#1E293B';
         ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        ctx.roundRect(x + 1.5, y + 1.5, CELL - 3, CELL - 3, 7);
+        traceRBox(x + 1.5, y + 1.5, CELL - 3, CELL - 3, 7);
         ctx.fill();
         ctx.stroke();
 
@@ -446,8 +462,7 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
           ctx.fillStyle = lg;
           ctx.strokeStyle = '#090D16';
           ctx.lineWidth = 1.8;
-          ctx.beginPath();
-          ctx.roundRect(x + 1.5, y + 1.5, CELL - 3, CELL - 3, 7);
+          traceRBox(x + 1.5, y + 1.5, CELL - 3, CELL - 3, 7);
           ctx.fill();
           ctx.stroke();
         }
@@ -472,8 +487,7 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
         ctx.fillStyle = yg;
         ctx.strokeStyle = isActive ? '#FEF08A' : '#090D16';
         ctx.lineWidth = isActive ? 4.8 : 2.8;
-        ctx.beginPath();
-        ctx.roundRect(yx + 1.5, yy + 1.5, CELL * 6 - 3, CELL * 6 - 3, 15);
+        traceRBox(yx + 1.5, yy + 1.5, CELL * 6 - 3, CELL * 6 - 3, 15);
         ctx.fill();
         ctx.stroke();
 
@@ -481,8 +495,7 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
           ctx.save();
           ctx.strokeStyle = `rgba(254, 240, 138, ${0.48 + 0.48 * Math.sin(elapsed * 7)})`;
           ctx.lineWidth = 4.2;
-          ctx.beginPath();
-          ctx.roundRect(yx + 7, yy + 7, CELL * 6 - 14, CELL * 6 - 14, 13);
+          traceRBox(yx + 7, yy + 7, CELL * 6 - 14, CELL * 6 - 14, 13);
           ctx.stroke();
           ctx.restore();
         }
@@ -501,8 +514,7 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
         ctx.fillStyle = courtGrad;
         ctx.strokeStyle = '#090D16';
         ctx.lineWidth = 2.4;
-        ctx.beginPath();
-        ctx.roundRect(yx + 18, yy + 18, CELL * 6 - 36, CELL * 6 - 36, 18);
+        traceRBox(yx + 18, yy + 18, CELL * 6 - 36, CELL * 6 - 36, 18);
         ctx.fill();
         ctx.stroke();
 
@@ -623,7 +635,7 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
       isSelected: boolean,
       hopLift: number
     ) => {
-      const pawnScale = isPortrait ? 1.62 : 1.58;
+      const pawnScale = isPortrait ? 1.82 : 1.78;
       const squashX = 1 + pw.squash * 0.22;
       const squashY = 1 - pw.squash * 0.16;
 
@@ -664,33 +676,41 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
       ctx.fillStyle = bodyGrad;
       ctx.beginPath();
       ctx.moveTo(-9.5, 4);
-      ctx.lineTo(-5.2, -10.5);
+      ctx.quadraticCurveTo(-7.2, -3, -5.2, -10.5);
       ctx.lineTo(5.2, -10.5);
-      ctx.lineTo(9.5, 4);
+      ctx.quadraticCurveTo(7.2, -3, 9.5, 4);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
+      // Curved gold collar ring
       ctx.fillStyle = '#FACC15';
-      ctx.beginPath();
-      ctx.roundRect(-6, -11.5, 12, 3.2, 1.5);
+      traceRBox(-6.5, -12, 13, 3.6, 1.8);
       ctx.fill();
       ctx.stroke();
 
-      const headGrad = ctx.createRadialGradient(-2.5, -17, 1.2, 0, -15, 8);
+      // Sculpted Royal Crowned Pawn Finial (replacing plain circular head)
+      const headGrad = ctx.createRadialGradient(-2.5, -18, 1.2, 0, -16, 10);
       headGrad.addColorStop(0, '#FFFFFF');
       headGrad.addColorStop(0.35, p.color);
       headGrad.addColorStop(1, p.darkColor);
       ctx.fillStyle = headGrad;
       ctx.beginPath();
-      ctx.arc(0, -15, 7.6, 0, Math.PI * 2);
+      ctx.moveTo(-6.8, -11.8);
+      ctx.quadraticCurveTo(-8.8, -17.5, -6.2, -21.5);
+      ctx.lineTo(-3, -19.2);
+      ctx.lineTo(0, -24.5);
+      ctx.lineTo(3, -19.2);
+      ctx.lineTo(6.2, -21.5);
+      ctx.quadraticCurveTo(8.8, -17.5, 6.8, -11.8);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
-      // Glossy specular sheen on crown head & pedestal
+      // Glossy specular sheen on crown finial & pedestal
       ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
       ctx.beginPath();
-      ctx.ellipse(-2.6, -17.8, 2.5, 1.4, -0.5, 0, Math.PI * 2);
+      ctx.ellipse(-2.4, -18.5, 2.2, 1.3, -0.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
       ctx.beginPath();
@@ -730,8 +750,7 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
 
       if (isPortrait) {
         ctx.fillStyle = 'rgba(0,0,0,0.48)';
-        ctx.beginPath();
-        ctx.roundRect(-116, -46, 232, 102, 24);
+        traceRBox(-116, -46, 232, 102, 24);
         ctx.fill();
 
         const podGrad = ctx.createLinearGradient(-116, -50, 116, 50);
@@ -740,8 +759,7 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
         ctx.fillStyle = podGrad;
         ctx.strokeStyle = activeP.color;
         ctx.lineWidth = 4;
-        ctx.beginPath();
-        ctx.roundRect(-116, -50, 232, 100, 24);
+        traceRBox(-116, -50, 232, 100, 24);
         ctx.fill();
         ctx.stroke();
 
@@ -788,15 +806,13 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
         ctx.fillStyle = dieGrad;
         ctx.strokeStyle = phase === 'WAIT_ROLL' || diceFlash > 0 ? '#FDE047' : '#090D16';
         ctx.lineWidth = 3.5;
-        ctx.beginPath();
-        ctx.roundRect(-34, -34, 68, 68, 15);
+        traceRBox(-34, -34, 68, 68, 15);
         ctx.fill();
         ctx.stroke();
 
         ctx.strokeStyle = 'rgba(255,255,255,0.85)';
         ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.roundRect(-29, -29, 58, 58, 12);
+        traceRBox(-29, -29, 58, 58, 12);
         ctx.stroke();
 
         const shownVal = phase === 'ROLLING' ? 1 + (Math.floor(elapsed * 22) % 6) : diceValue;
@@ -817,8 +833,7 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
         ctx.restore();
       } else {
         ctx.fillStyle = 'rgba(0,0,0,0.48)';
-        ctx.beginPath();
-        ctx.roundRect(-94, -124, 188, 256, 26);
+        traceRBox(-94, -124, 188, 256, 26);
         ctx.fill();
 
         const cupGrad = ctx.createLinearGradient(-92, -126, 92, 126);
@@ -827,8 +842,7 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
         ctx.fillStyle = cupGrad;
         ctx.strokeStyle = activeP.color;
         ctx.lineWidth = 4.5;
-        ctx.beginPath();
-        ctx.roundRect(-92, -126, 184, 252, 26);
+        traceRBox(-92, -126, 184, 252, 26);
         ctx.fill();
         ctx.stroke();
 
@@ -877,21 +891,18 @@ export const LudoGame: React.FC<ActiveGameProps> = ({
         ctx.fillStyle = dieGrad;
         ctx.strokeStyle = phase === 'WAIT_ROLL' || diceFlash > 0 ? '#FDE047' : '#090D16';
         ctx.lineWidth = 4;
-        ctx.beginPath();
-        ctx.roundRect(-46, -46, 92, 92, 18);
+        traceRBox(-46, -46, 92, 92, 18);
         ctx.fill();
         ctx.stroke();
 
         ctx.strokeStyle = 'rgba(255,255,255,0.9)';
         ctx.lineWidth = 2.4;
-        ctx.beginPath();
-        ctx.roundRect(-40, -40, 80, 80, 14);
+        traceRBox(-40, -40, 80, 80, 14);
         ctx.stroke();
 
         // Top-left glossy beveled specular highlight
         ctx.fillStyle = 'rgba(255,255,255,0.42)';
-        ctx.beginPath();
-        ctx.roundRect(-38, -38, 76, 22, 10);
+        traceRBox(-38, -38, 76, 22, 10);
         ctx.fill();
 
         const shownVal = phase === 'ROLLING' ? 1 + (Math.floor(elapsed * 22) % 6) : diceValue;

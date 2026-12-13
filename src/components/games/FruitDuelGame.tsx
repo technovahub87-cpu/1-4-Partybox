@@ -65,23 +65,23 @@ const MATCH_DURATION = 45;
 const SURGE_THRESHOLD = 12;
 
 function computeSafeStage(cssW: number, cssH: number, playerCount: number) {
-  let padSide = 12;
-  let padTop = 10;
-  let padBot = cssW >= 640 ? 132 : 122;
+  let padSide = 10;
+  let padTop = 8;
+  let padBot = cssW >= 640 ? 116 : 106;
   if (playerCount >= 2) {
-    const wingW = Math.max(1, cssW - 268);
-    const wingH = Math.max(1, cssH - 20);
+    const wingW = Math.max(1, cssW - 236);
+    const wingH = Math.max(1, cssH - 16);
     const sWing = Math.min(wingW / ARENA_W, wingH / ARENA_H);
-    const bandTop = cssW >= 640 ? 128 : 120;
-    const bandW = Math.max(1, cssW - 24);
+    const bandTop = cssW >= 640 ? 114 : 104;
+    const bandW = Math.max(1, cssW - 20);
     const bandH = Math.max(1, cssH - bandTop * 2);
     const sBand = Math.min(bandW / ARENA_W, bandH / ARENA_H);
-    if (wingW >= 340 && sWing >= sBand) {
-      padSide = 134;
-      padTop = 10;
-      padBot = 10;
+    if (wingW >= 320 && sWing >= sBand) {
+      padSide = 118;
+      padTop = 8;
+      padBot = 8;
     } else {
-      padSide = 12;
+      padSide = 10;
       padTop = bandTop;
       padBot = bandTop;
     }
@@ -288,27 +288,27 @@ export const FruitDuelGame: React.FC<ActiveGameProps> = ({
       for (let i = 0; i < count; i++) {
         const roll = Math.random();
         let kind: FruitKind = 'watermelon';
-        let radius = 42;
+        let radius = 48;
         let points = 12;
         if (roll < 0.14) {
           kind = 'bomb';
-          radius = 35;
+          radius = 40;
           points = -18;
         } else if (roll < (isFinalSurge ? 0.36 : 0.25)) {
           kind = 'starfruit';
-          radius = 37;
+          radius = 44;
           points = 22;
         } else if (roll < 0.52) {
           kind = 'pineapple';
-          radius = 40;
+          radius = 46;
           points = 15;
         } else if (roll < 0.72) {
           kind = 'orange';
-          radius = 35;
+          radius = 42;
           points = 10;
         } else if (roll < 0.86) {
           kind = 'strawberry';
-          radius = 33;
+          radius = 39;
           points = 11;
         }
 
@@ -347,7 +347,7 @@ export const FruitDuelGame: React.FC<ActiveGameProps> = ({
       for (const item of items) {
         if (item.sliced) continue;
         const d = Math.hypot(item.x - p.x, item.y - p.y);
-        if (d <= item.radius + 58) {
+        if (d <= item.radius + 64) {
           item.sliced = true;
           if (item.kind === 'bomb') {
             p.score = Math.max(0, p.score + item.points);
@@ -752,17 +752,17 @@ export const FruitDuelGame: React.FC<ActiveGameProps> = ({
         ctx.lineWidth = 9;
         ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.arc(0, 0, 72, -1.15, 1.15);
+        ctx.arc(0, 0, 86, -1.15, 1.15);
         ctx.stroke();
         ctx.strokeStyle = p.color;
         ctx.lineWidth = 4.5;
         ctx.beginPath();
-        ctx.arc(0, 0, 78, -1.0, 1.0);
+        ctx.arc(0, 0, 92, -1.0, 1.0);
         ctx.stroke();
         ctx.restore();
       }
 
-      ctx.scale(1.26, 1.26);
+      ctx.scale(1.68, 1.68);
 
       // Ground shadow
       ctx.fillStyle = 'rgba(0,0,0,0.38)';
@@ -828,14 +828,14 @@ export const FruitDuelGame: React.FC<ActiveGameProps> = ({
 
       // Crisp outlined tag
       ctx.save();
-      ctx.font = '900 13px "Outfit", sans-serif';
+      ctx.font = '900 14px "Outfit", sans-serif';
       ctx.textAlign = 'center';
       ctx.strokeStyle = '#090514';
       ctx.lineWidth = 4;
       const tag = p.isAi ? 'AI' : `P${p.id}`;
-      ctx.strokeText(tag, p.x, p.y + 42);
+      ctx.strokeText(tag, p.x, p.y + 52);
       ctx.fillStyle = p.color;
-      ctx.fillText(tag, p.x, p.y + 42);
+      ctx.fillText(tag, p.x, p.y + 52);
       ctx.restore();
     };
 
@@ -878,7 +878,13 @@ export const FruitDuelGame: React.FC<ActiveGameProps> = ({
       sky.addColorStop(0.55, surge ? '#7C2D12' : '#6F4518');
       sky.addColorStop(1, '#2B180B');
       ctx.fillStyle = sky;
-      ctx.fillRect(vl, vt, vr - vl, vb - vt);
+      ctx.beginPath();
+      ctx.moveTo(vl, vt);
+      ctx.lineTo(vr, vt);
+      ctx.lineTo(vr, vb);
+      ctx.lineTo(vl, vb);
+      ctx.closePath();
+      ctx.fill();
 
       // Curved Bamboo Pagoda Archway Eaves along top edge
       ctx.fillStyle = 'rgba(254, 243, 199, 0.08)';

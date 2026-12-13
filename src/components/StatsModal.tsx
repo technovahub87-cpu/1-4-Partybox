@@ -29,7 +29,7 @@ export const StatsModal: React.FC<StatsModalProps> = ({ stats, onClose, onResetS
     {
       id: 'scout',
       title: 'Arcade Explorer',
-      description: 'Checked out 3+ titles across the 55-game Party Box lineup.',
+      description: `Checked out 3+ titles across the ${GAMES_CATALOG.length}-game Party Box lineup.`,
       unlocked: stats.inspectedGames.length >= 3 || totalWins >= 3,
     },
     {
@@ -51,16 +51,16 @@ export const StatsModal: React.FC<StatsModalProps> = ({ stats, onClose, onResetS
       onClick={onClose}
     >
       <div
-        className="arcade-scroll max-h-[88dvh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-amber-400/35 bg-[#14141D] p-6 shadow-[0_24px_64px_rgba(0,0,0,0.9)]"
+        className="arcade-scroll glass-crystal-panel max-h-[88dvh] w-full max-w-2xl overflow-y-auto rounded-2xl border-amber-400/40 p-6 shadow-[0_24px_64px_rgba(0,0,0,0.9)]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-amber-400/35 bg-amber-500/15">
-              <Trophy className="h-5 w-5 text-amber-400" aria-hidden="true" />
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-amber-300/45 bg-gradient-to-b from-amber-400/25 to-amber-600/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.28)]">
+              <Trophy className="h-5 w-5 text-amber-300" aria-hidden="true" />
             </div>
             <div>
-              <h2 id="stats-modal-title" className="font-display text-2xl font-extrabold text-white">
+              <h2 id="stats-modal-title" className="title-crystal-chrome font-display text-2xl font-extrabold">
                 Trophies &amp; Stats
               </h2>
               <p className="text-xs sm:text-sm text-slate-300">

@@ -663,7 +663,13 @@ export const CrashItGame: React.FC<ActiveGameProps> = ({
         }
 
         ctx.fillStyle = '#161210';
-        ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
+        ctx.beginPath();
+        ctx.moveTo(stage.visibleLeft, stage.visibleTop);
+        ctx.lineTo(stage.visibleRight, stage.visibleTop);
+        ctx.lineTo(stage.visibleRight, stage.visibleBottom);
+        ctx.lineTo(stage.visibleLeft, stage.visibleBottom);
+        ctx.closePath();
+        ctx.fill();
 
         // Beveled Hazard Rail
         ctx.save();
@@ -826,7 +832,7 @@ export const CrashItGame: React.FC<ActiveGameProps> = ({
           }
 
           ctx.translate(pod.x, pod.y);
-          ctx.scale(1.48, 1.48);
+          ctx.scale(1.78, 1.78);
 
           // Ground drop shadow
           ctx.fillStyle = 'rgba(0,0,0,0.48)';

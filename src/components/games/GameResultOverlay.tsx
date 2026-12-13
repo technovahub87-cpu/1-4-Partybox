@@ -1,7 +1,8 @@
-import React from 'react';
-import { ArrowLeft, Crown, Dices, RotateCcw, Sparkles, Swords, Trophy } from 'lucide-react';
+import React, { useState } from 'react';
+import { ArrowLeft, Crown, Dices, Gift, RotateCcw, Sparkles, Swords, Trophy } from 'lucide-react';
 import { GAMES_CATALOG, PLAYER_SLOTS } from '../../data/games';
 import { useGameModeContext } from './modeContext';
+import { adController } from '../../services/ads';
 import { MatchResult } from './types';
 
 interface GameResultOverlayProps {
@@ -19,7 +20,17 @@ export const GameResultOverlay: React.FC<GameResultOverlayProps> = ({
   onSurpriseNext,
   onBackToLobby,
 }) => {
-  const { selectedMode, partyRun, onRestartPartyRun, winStreaks, lastWinCallout } = useGameModeContext();
+  const {
+    selectedMode,
+    partyRun,
+    onRestartPartyRun,
+    winStreaks,
+    lastWinCallout,
+    canClaimRewardedBonus,
+    onClaimRewardedBonus,
+  } = useGameModeContext();
+  const [rewardState, setRewardState] = useState<'idle' | 'loading' | 'claimed' | 'unavailable'>('idle');
+  const rewardedAvailable = canClaimRewardedBonus || adController.canShowRewarded();
   const sorted = [...result.entries].sort((a, b) => b.numericScore - a.numericScore);
 
   const is2v2 = selectedMode === '2v2';
@@ -240,7 +251,10 @@ export const GameResultOverlay: React.FC<GameResultOverlayProps> = ({
           {!isPartyFinal ? (
             <button
               type="button"
-              onClick={onPlayAgain}
+              onClick={() => {
+                adController.markMatchStarted();
+                onPlayAgain();
+              }}
               className="btn-play-metallic inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl px-4 py-2.5 font-display text-sm cursor-pointer"
             >
               <RotateCcw className="h-4 w-4" aria-hidden="true" />
@@ -286,6 +300,36 @@ export const GameResultOverlay: React.FC<GameResultOverlayProps> = ({
             </button>
           )}
         </div>
+
+        {rewardedAvailable && (
+          <button
+            type="button"
+            disabled={rewardState === 'loading' || rewardState === 'claimed'}
+            onClick={() => {
+              if (rewardState === 'loading' || rewardState === 'claimed') return;
+              setRewardState('loading');
+              void onClaimRewardedBonus('bonus_trophy', () => {
+                setRewardState('claimed');
+              }).then((outcome) => {
+                if (outcome.status !== 'rewarded') {
+                  setRewardState('unavailable');
+                }
+              });
+            }}
+            className="mt-2.5 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-amber-500/45 bg-amber-100/75 px-4 py-2 text-xs sm:text-sm font-extrabold text-amber-950 transition-colors hover:bg-amber-200/80 disabled:opacity-70 cursor-pointer"
+          >
+            <Gift className="h-4 w-4 text-amber-700" aria-hidden="true" />
+            <span>
+              {rewardState === 'claimed'
+                ? 'Bonus Trophy Granted!'
+                : rewardState === 'loading'
+                  ? 'Loading Bonus...'
+                  : rewardState === 'unavailable'
+                    ? 'No Bonus Available Right Now'
+                    : 'Claim +1 Bonus Trophy'}
+            </span>
+          </button>
+        )}
 
         <button
           type="button"

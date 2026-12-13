@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Flame, Hand, Sparkles, Timer } from 'lucide-react';
+import { Flame, Hand, Sparkles, Timer, Zap } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
+import { syncCanvasBitmap } from '../../utils/canvasStage';
 import { soundEngine } from '../../utils/sound';
-import { beginFullStage, endFullStage } from '../../utils/canvasStage';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
 import { GameTopBar } from './GameTopBar';
@@ -22,12 +22,12 @@ interface PondFrog {
   hopTimer: number;
   tongueTimer: number;
   tongueCooldown: number;
-  tongueReach: number;
   respawnTimer: number;
   score: number;
   fliesCaught: number;
   knockouts: number;
   streak: number;
+  maxStreak: number;
 }
 
 interface PondFly {
@@ -45,10 +45,57 @@ interface LilyPad {
   notchAngle: number;
 }
 
-const ARENA_W = 1040;
-const ARENA_H = 600;
+const ARENA_W = 880;
+const ARENA_H = 560;
 const MATCH_DURATION = 45;
-const POND_R = 258;
+const FEVER_THRESHOLD = 10;
+const POND_RX = 392;
+const POND_RY = 244;
+
+function computeSafeStage(cssW: number, cssH: number, playerCount: number) {
+  let padSide = 10;
+  let padTop = 8;
+  let padBot = cssW >= 640 ? 124 : 114;
+  if (playerCount >= 2) {
+    const wingW = Math.max(1, cssW - 244);
+    const wingH = Math.max(1, cssH - 16);
+    const sWing = Math.min(wingW / ARENA_W, wingH / ARENA_H);
+    const bandTop = cssW >= 640 ? 122 : 114;
+    const bandW = Math.max(1, cssW - 20);
+    const bandH = Math.max(1, cssH - bandTop * 2);
+    const sBand = Math.min(bandW / ARENA_W, bandH / ARENA_H);
+    if (wingW >= 320 && sWing >= sBand) {
+      padSide = cssW >= 640 ? 124 : 114;
+      padTop = 8;
+      padBot = 8;
+    } else {
+      padSide = 10;
+      padTop = bandTop;
+      padBot = bandTop;
+    }
+  }
+  const availW = Math.max(1, cssW - padSide * 2);
+  const availH = Math.max(1, cssH - padTop - padBot);
+  const scaleView = Math.min(availW / ARENA_W, availH / ARENA_H);
+  const offsetX = padSide + (availW - ARENA_W * scaleView) * 0.5;
+  const offsetY = padTop + (availH - ARENA_H * scaleView) * 0.5;
+  return { scaleView, offsetX, offsetY };
+}
+
+function tracePolygonPath(
+  ctx: CanvasRenderingContext2D,
+  left: number,
+  top: number,
+  right: number,
+  bottom: number
+) {
+  ctx.beginPath();
+  ctx.moveTo(left, top);
+  ctx.lineTo(right, top);
+  ctx.lineTo(right, bottom);
+  ctx.lineTo(left, bottom);
+  ctx.closePath();
+}
 
 export const FrogsFightGame: React.FC<ActiveGameProps> = ({
   playerCount,
@@ -63,6 +110,7 @@ export const FrogsFightGame: React.FC<ActiveGameProps> = ({
   const [matchSeed, setMatchSeed] = useState(0);
   const [countdownText, setCountdownText] = useState<string>('3');
   const [timeLeft, setTimeLeft] = useState<number>(MATCH_DURATION);
+  const [isFeverHud, setIsFeverHud] = useState(false);
   const [hudPlayers, setHudPlayers] = useState<PondFrog[]>([]);
   const [result, setResult] = useState<MatchResult | null>(null);
   const [isPaused, setIsPaused] = useState(false);
@@ -98,6 +146,7 @@ export const FrogsFightGame: React.FC<ActiveGameProps> = ({
     isPausedRef.current = false;
     setIsPaused(false);
     setResult(null);
+    setIsFeverHud(false);
     setCountdownText('3');
     setTimeLeft(MATCH_DURATION);
     setMatchSeed((s) => s + 1);
@@ -110,22 +159,29 @@ export const FrogsFightGame: React.FC<ActiveGameProps> = ({
     if (!ctx) return;
 
     const cx0 = ARENA_W / 2;
-    const cy0 = ARENA_H / 2 + 8;
+    const cy0 = ARENA_H / 2 + 6;
 
     const lilyPads: LilyPad[] = [
-      { cx: cx0, cy: cy0, r: 108, notchAngle: 0.4 },
-      { cx: cx0 - 135, cy: cy0 - 68, r: 84, notchAngle: 2.3 },
-      { cx: cx0 + 135, cy: cy0 - 68, r: 84, notchAngle: -0.9 },
-      { cx: cx0 - 135, cy: cy0 + 78, r: 84, notchAngle: 1.5 },
-      { cx: cx0 + 135, cy: cy0 + 78, r: 84, notchAngle: -2.1 },
+      { cx: cx0, cy: cy0, r: 146, notchAngle: 0.4 },
+      { cx: cx0 - 210, cy: cy0 - 94, r: 124, notchAngle: 2.3 },
+      { cx: cx0 + 210, cy: cy0 - 94, r: 124, notchAngle: -0.9 },
+      { cx: cx0 - 210, cy: cy0 + 96, r: 124, notchAngle: 1.5 },
+      { cx: cx0 + 210, cy: cy0 + 96, r: 124, notchAngle: -2.1 },
+    ];
+
+    const decoLotuses = [
+      { x: 64, y: 82, scale: 1.18, phase: 0.2 },
+      { x: ARENA_W - 64, y: 84, scale: 1.12, phase: 1.4 },
+      { x: 68, y: ARENA_H - 72, scale: 1.14, phase: 2.3 },
+      { x: ARENA_W - 68, y: ARENA_H - 74, scale: 1.2, phase: 3.1 },
     ];
 
     const total = playerCount === 1 ? 2 : playerCount;
     const spawns = [
-      { x: cx0 - 125, y: cy0 + 70, face: -0.6 },
-      { x: cx0 + 125, y: cy0 - 65, face: 2.5 },
-      { x: cx0 - 125, y: cy0 - 65, face: 0.6 },
-      { x: cx0 + 125, y: cy0 + 70, face: -2.5 },
+      { x: cx0 - 185, y: cy0 + 88, face: -0.5 },
+      { x: cx0 + 185, y: cy0 - 82, face: 2.6 },
+      { x: cx0 - 185, y: cy0 - 82, face: 0.5 },
+      { x: cx0 + 185, y: cy0 + 88, face: -2.6 },
     ];
 
     const players: PondFrog[] = PLAYER_SLOTS.slice(0, total).map((slot, idx) => {
@@ -144,12 +200,12 @@ export const FrogsFightGame: React.FC<ActiveGameProps> = ({
         hopTimer: 0,
         tongueTimer: 0,
         tongueCooldown: 0,
-        tongueReach: 0,
         respawnTimer: 0,
         score: 0,
         fliesCaught: 0,
         knockouts: 0,
         streak: 0,
+        maxStreak: 1,
       };
     });
 
@@ -160,9 +216,11 @@ export const FrogsFightGame: React.FC<ActiveGameProps> = ({
 
     const flies: PondFly[] = [];
     let nextFlyId = 1;
-    let flySpawnTimer = 0.6;
+    let flySpawnTimer = 0.45;
+    let feverTriggered = false;
+    let screenShake = 0;
 
-    const ripples: Array<{ x: number; y: number; r: number; color: string; life: number }> = [];
+    const ripples: Array<{ x: number; y: number; r: number; maxR: number; color: string; life: number }> = [];
     const particles: Array<{
       x: number;
       y: number;
@@ -170,9 +228,10 @@ export const FrogsFightGame: React.FC<ActiveGameProps> = ({
       vy: number;
       color: string;
       life: number;
+      maxLife: number;
       size: number;
     }> = [];
-    const callouts: Array<{ x: number; y: number; text: string; color: string; life: number }> = [];
+    const callouts: Array<{ x: number; y: number; text: string; color: string; life: number; scale: number }> = [];
 
     let countdownTimer = 1.9;
     let lastCountdown = 3;
@@ -188,59 +247,74 @@ export const FrogsFightGame: React.FC<ActiveGameProps> = ({
     syncHud();
     soundEngine.playCountdownTick(false);
 
-    const spawnBurst = (x: number, y: number, color: string, count = 16) => {
+    const spawnBurst = (x: number, y: number, color: string, count = 18) => {
       for (let i = 0; i < count; i++) {
-        if (particles.length >= 90) particles.shift();
+        if (particles.length >= 120) particles.shift();
         const a = Math.random() * Math.PI * 2;
-        const spd = 60 + Math.random() * 195;
+        const spd = 75 + Math.random() * 230;
+        const life = 0.42 + Math.random() * 0.36;
         particles.push({
           x,
           y,
           vx: Math.cos(a) * spd,
           vy: Math.sin(a) * spd,
           color: i % 3 === 0 ? '#FFFFFF' : color,
-          life: 0.4 + Math.random() * 0.35,
-          size: 3 + Math.random() * 4,
+          life,
+          maxLife: life,
+          size: 3.5 + Math.random() * 4.8,
         });
       }
+    };
+
+    const spawnRipple = (x: number, y: number, color: string, maxR = 96) => {
+      if (ripples.length >= 24) ripples.shift();
+      ripples.push({ x, y, r: 18, maxR, color, life: 0.45 });
     };
 
     const snapTongue = (p: PondFrog, isFinalTen: boolean) => {
       if (p.tongueCooldown > 0 || p.respawnTimer > 0) return;
       p.tongueTimer = 0.24;
-      p.tongueCooldown = 0.46;
-      p.tongueReach = 0;
-      const mult = isFinalTen ? 2 : 1;
+      p.tongueCooldown = isFinalTen ? 0.36 : 0.42;
+      const feverMult = isFinalTen ? 2 : 1;
 
       soundEngine.playFrogTongue();
-      if (ripples.length >= 18) ripples.shift();
-      ripples.push({ x: p.x, y: p.y, r: 22, color: 'rgba(134, 239, 172, 0.7)', life: 0.4 });
+      spawnRipple(p.x, p.y, 'rgba(134, 239, 172, 0.72)', 74);
 
-      const tipMax = 148;
+      const tipMax = 186;
       const ux = Math.cos(p.facing);
       const uy = Math.sin(p.facing);
 
-      // Check catching dragonflies along tongue ray
       for (let fi = flies.length - 1; fi >= 0; fi--) {
         const f = flies[fi];
         const dx = f.x - p.x;
         const dy = f.y - p.y;
         const proj = dx * ux + dy * uy;
         const perp = Math.abs(dx * -uy + dy * ux);
-        if (proj > 10 && proj < tipMax + 18 && perp < 32) {
-          const pts = (f.golden ? 22 : 12) * mult;
-          p.score += pts;
+        if (proj > 6 && proj < tipMax + 24 && perp < 40) {
           p.fliesCaught += 1;
           p.streak += 1;
+          const streakMult = Math.min(4, Math.max(1, p.streak));
+          if (streakMult > p.maxStreak) p.maxStreak = streakMult;
+
+          const base = f.golden ? 20 : 10;
+          const pts = base * streakMult * feverMult;
+          p.score += pts;
+
           soundEngine.playOrbEat(f.golden ? 'gold' : 'pearl');
-          spawnBurst(f.x, f.y, f.golden ? '#FACC15' : '#4ADE80', 14);
-          if (callouts.length >= 14) callouts.shift();
+          if (streakMult >= 2) soundEngine.playStreakChime(streakMult);
+          if (f.golden) screenShake = Math.max(screenShake, 0.24);
+
+          spawnBurst(f.x, f.y, f.golden ? '#FACC15' : '#4ADE80', f.golden ? 22 : 16);
+          spawnRipple(f.x, f.y, f.golden ? '#FDE047' : '#86EFAC', f.golden ? 96 : 72);
+          if (callouts.length >= 16) callouts.shift();
+          const multTag = streakMult >= 2 ? ` · x${streakMult}` : '';
           callouts.push({
             x: f.x,
-            y: f.y - 20,
-            text: f.golden ? `+${pts} GOLDEN FLY!` : `+${pts}`,
+            y: f.y - 24,
+            text: f.golden ? `+${pts} GOLD FLY${multTag}!` : `+${pts}${multTag}`,
             color: f.golden ? '#FEF08A' : '#86EFAC',
-            life: 0.9,
+            life: 0.95,
+            scale: f.golden ? 1.24 : streakMult >= 3 ? 1.14 : 1.05,
           });
           flies.splice(fi, 1);
           syncHud();
@@ -248,48 +322,56 @@ export const FrogsFightGame: React.FC<ActiveGameProps> = ({
         }
       }
 
-      // Check tongue-shoving rival frogs
       for (const other of players) {
         if (other.id === p.id || other.respawnTimer > 0 || isTeammate(p, other)) continue;
         const dx = other.x - p.x;
         const dy = other.y - p.y;
         const proj = dx * ux + dy * uy;
         const perp = Math.abs(dx * -uy + dy * ux);
-        if (proj > 12 && proj < tipMax + 16 && perp < 34) {
-          const shove = 420;
+        if (proj > 10 && proj < tipMax + 24 && perp < 44) {
+          const shove = 480;
           other.vx += ux * shove;
           other.vy += uy * shove;
-          const pts = 10 * mult;
+          const pts = 10 * feverMult;
           p.score += pts;
-          soundEngine.playClash(1.1);
-          if (ripples.length >= 18) ripples.shift();
-          ripples.push({ x: other.x, y: other.y, r: 18, color: '#FB7185', life: 0.45 });
-          spawnBurst(other.x, other.y, '#FB7185', 14);
-          if (callouts.length >= 14) callouts.shift();
+          screenShake = Math.max(screenShake, 0.26);
+          soundEngine.playClash(1.2);
+          spawnRipple(other.x, other.y, '#FB7185', 86);
+          spawnBurst(other.x, other.y, '#FB7185', 16);
+          if (callouts.length >= 16) callouts.shift();
           callouts.push({
             x: other.x,
-            y: other.y - 26,
-            text: `TONGUE SLAP! +${pts}`,
+            y: other.y - 28,
+            text: `SLAP! +${pts}`,
             color: '#FDE047',
             life: 0.85,
+            scale: 1.12,
           });
 
-          // If pushed beyond pond edge -> instant knockout!
-          if (Math.hypot(other.x + ux * 28 - cx0, other.y + uy * 28 - cy0) > POND_R - 10) {
-            const koPts = 25 * mult;
-            p.score += koPts;
+          const edgeCheck = Math.hypot((other.x + ux * 34 - cx0) / POND_RX, (other.y + uy * 34 - cy0) / POND_RY);
+          if (edgeCheck > 0.96) {
             p.knockouts += 1;
             p.streak += 1;
+            const streakMult = Math.min(4, Math.max(1, p.streak));
+            if (streakMult > p.maxStreak) p.maxStreak = streakMult;
+
+            const koPts = 25 * streakMult * feverMult;
+            p.score += koPts;
             other.respawnTimer = 1.25;
+            other.streak = 0;
+            screenShake = Math.max(screenShake, 0.48);
             soundEngine.playFrogSplash();
-            spawnBurst(other.x, other.y, '#38BDF8', 22);
-            if (callouts.length >= 14) callouts.shift();
+            soundEngine.playStreakChime(streakMult);
+            spawnRipple(other.x, other.y, '#38BDF8', 120);
+            spawnBurst(other.x, other.y, '#38BDF8', 26);
+            if (callouts.length >= 16) callouts.shift();
             callouts.push({
               x: other.x,
-              y: other.y - 44,
-              text: `SPLASH KO! +${koPts}`,
+              y: other.y - 48,
+              text: streakMult >= 2 ? `SPLASH KO x${streakMult}! +${koPts}` : `SPLASH KO! +${koPts}`,
               color: '#38BDF8',
               life: 1.15,
+              scale: 1.28,
             });
           }
           syncHud();
@@ -299,9 +381,14 @@ export const FrogsFightGame: React.FC<ActiveGameProps> = ({
     };
 
     const keyDown = (e: KeyboardEvent) => {
+      const low = e.key.toLowerCase();
+      if ((low === 'escape' || low === 'p') && !e.repeat) {
+        togglePause();
+        return;
+      }
       keysHeldRef.current.add(e.code);
       if (e.repeat || isPausedRef.current || finished || countdownTimer > 0) return;
-      const isFinalTen = remaining <= 10;
+      const isFinalTen = remaining <= FEVER_THRESHOLD;
       const code = e.code;
       if (code === 'Space') {
         e.preventDefault();
@@ -327,237 +414,367 @@ export const FrogsFightGame: React.FC<ActiveGameProps> = ({
     window.addEventListener('keydown', keyDown);
     window.addEventListener('keyup', keyUp);
 
+    const drawLotus = (x: number, y: number, sc: number, phase: number) => {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(sc, sc);
+      ctx.rotate(Math.sin(elapsed * 0.9 + phase) * 0.08);
+
+      ctx.fillStyle = '#16A34A';
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, 36, 0.25, Math.PI * 2 - 0.25);
+      ctx.lineTo(0, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      for (let i = 0; i < 6; i++) {
+        ctx.save();
+        ctx.rotate((i * Math.PI) / 3);
+        const pg = ctx.createRadialGradient(0, -10, 2, 0, -10, 15);
+        pg.addColorStop(0, '#FDF2F8');
+        pg.addColorStop(0.55, '#F472B6');
+        pg.addColorStop(1, '#BE185D');
+        ctx.fillStyle = pg;
+        ctx.beginPath();
+        ctx.ellipse(0, -13, 6.5, 11.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.fillStyle = '#FDE047';
+      ctx.beginPath();
+      ctx.arc(0, 0, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.restore();
+    };
+
     const drawFrog = (p: PondFrog) => {
       if (p.respawnTimer > 0) return;
       ctx.save();
 
-      // Elastic Pink Tongue Snap
       if (p.tongueTimer > 0) {
         const prog = Math.sin((p.tongueTimer / 0.24) * Math.PI);
-        const reach = prog * 145;
+        const reach = prog * 182;
         const tx = p.x + Math.cos(p.facing) * reach;
         const ty = p.y + Math.sin(p.facing) * reach;
+        const sx = p.x + Math.cos(p.facing) * 18;
+        const sy = p.y + Math.sin(p.facing) * 18;
 
-        ctx.strokeStyle = '#FB7185';
-        ctx.lineWidth = 7;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 13.5;
         ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.moveTo(p.x + Math.cos(p.facing) * 14, p.y + Math.sin(p.facing) * 14);
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(tx, ty);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#FB7185';
+        ctx.lineWidth = 8.2;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
         ctx.lineTo(tx, ty);
         ctx.stroke();
 
         ctx.fillStyle = '#F43F5E';
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 2.6;
         ctx.beginPath();
-        ctx.arc(tx, ty, 7.5, 0, Math.PI * 2);
+        ctx.arc(tx, ty, 10, 0, Math.PI * 2);
         ctx.fill();
+        ctx.stroke();
       }
 
       ctx.translate(p.x, p.y);
       ctx.rotate(p.facing);
 
-      const hopStretch = 1 + Math.sin(p.hopTimer) * 0.08;
-      ctx.scale(hopStretch * 1.32, (2 - hopStretch) * 1.32);
+      const hopStretch = 1 + Math.sin(p.hopTimer) * 0.09;
+      ctx.scale(hopStretch * 1.88, (2 - hopStretch) * 1.88);
 
-      // Shadow
-      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      ctx.fillStyle = 'rgba(2, 44, 34, 0.44)';
       ctx.beginPath();
-      ctx.ellipse(-2, 5, 23, 19, 0, 0, Math.PI * 2);
+      ctx.ellipse(-2, 5, 24, 19.5, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Articulated hind legs
       ctx.fillStyle = p.color;
-      ctx.strokeStyle = '#052E16';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2.4;
       for (const side of [-1, 1]) {
         ctx.beginPath();
-        ctx.ellipse(-10, side * 16, 11, 6.5, side * 0.5, 0, Math.PI * 2);
+        ctx.moveTo(-6, side * 12);
+        ctx.bezierCurveTo(-19, side * 25, -25, side * 14, -14, side * 8);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.ellipse(9, side * 16, 7.5, 4.5, side * 0.4, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
       }
 
-      // Glossy Frog Body
       const fg = ctx.createRadialGradient(-4, -5, 3, 0, 0, 22);
       fg.addColorStop(0, '#FFFFFF');
       fg.addColorStop(0.28, p.color);
       fg.addColorStop(1, '#0F172A');
       ctx.fillStyle = fg;
       ctx.beginPath();
-      ctx.ellipse(0, 0, 21, 18, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, 21.5, 18.5, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2.6;
       ctx.stroke();
 
-      // Rosy cheeks
-      ctx.fillStyle = 'rgba(251, 113, 133, 0.55)';
+      ctx.fillStyle = 'rgba(255,255,255,0.24)';
       ctx.beginPath();
-      ctx.arc(8, -11, 3.5, 0, Math.PI * 2);
-      ctx.arc(8, 11, 3.5, 0, Math.PI * 2);
+      ctx.ellipse(-4, 0, 10, 4.5, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Bulging Frog Eyes
+      ctx.fillStyle = 'rgba(251, 113, 133, 0.65)';
+      ctx.beginPath();
+      ctx.arc(8, -11.5, 3.8, 0, Math.PI * 2);
+      ctx.arc(8, 11.5, 3.8, 0, Math.PI * 2);
+      ctx.fill();
+
       for (const ey of [-8.5, 8.5]) {
         ctx.fillStyle = '#FFFFFF';
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 2.2;
         ctx.beginPath();
-        ctx.arc(10, ey, 6.2, 0, Math.PI * 2);
+        ctx.arc(10, ey, 6.8, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = '#0F172A';
-        ctx.lineWidth = 1.6;
         ctx.stroke();
 
-        ctx.fillStyle = '#0F172A';
+        ctx.fillStyle = '#090514';
         ctx.beginPath();
-        ctx.arc(11.8, ey, 2.8, 0, Math.PI * 2);
+        ctx.arc(11.8, ey, 3, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.arc(10.8, ey - 1.2, 1.1, 0, Math.PI * 2);
         ctx.fill();
       }
 
       ctx.restore();
 
-      // Player Tag
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = '800 12px sans-serif';
+      ctx.save();
+      ctx.font = '900 14px "Outfit", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(p.isAi ? 'AI' : `P${p.id}`, p.x, p.y + 42);
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 4.5;
+      const label = p.isAi ? 'AI' : `P${p.id}`;
+      ctx.strokeText(label, p.x, p.y + 60);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillText(label, p.x, p.y + 60);
+      ctx.restore();
     };
 
     const renderScene = () => {
-      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, {
-        top: '#0D9488',
-        mid: '#0F766E',
-        bottom: '#042F2E',
-      });
-      // Deep Emerald Pond Water across full visible stage
+      const { cssW, cssH, dpr } = syncCanvasBitmap(canvas);
+      const { scaleView, offsetX, offsetY } = computeSafeStage(cssW, cssH, playerCount);
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = '#042F2E';
+      tracePolygonPath(ctx, 0, 0, cssW, cssH);
+      ctx.fill();
+
+      ctx.save();
+      ctx.translate(offsetX, offsetY);
+      ctx.scale(scaleView, scaleView);
+      if (screenShake > 0) {
+        const mag = screenShake * 11;
+        ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
+      }
+
+      const vl = -offsetX / scaleView;
+      const vt = -offsetY / scaleView;
+      const vr = (cssW - offsetX) / scaleView;
+      const vb = (cssH - offsetY) / scaleView;
+      const isFinalTen = remaining <= FEVER_THRESHOLD && countdownTimer <= 0;
+
       const pondBg = ctx.createRadialGradient(
         cx0,
         cy0,
         60,
         cx0,
         cy0,
-        Math.max(stage.visibleW, stage.visibleH) * 0.65
+        Math.max(vr - vl, vb - vt) * 0.65
       );
-      pondBg.addColorStop(0, '#0D9488');
+      pondBg.addColorStop(0, isFinalTen ? '#14B8A6' : '#0D9488');
       pondBg.addColorStop(0.55, '#0F766E');
       pondBg.addColorStop(1, '#042F2E');
       ctx.fillStyle = pondBg;
-      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
+      tracePolygonPath(ctx, vl - 40, vt - 40, vr + 40, vb + 40);
+      ctx.fill();
 
-      // Pond Safe Zone Water Ring
-      ctx.strokeStyle = 'rgba(153, 246, 228, 0.25)';
-      ctx.lineWidth = 4;
-      ctx.setLineDash([12, 10]);
+      ctx.strokeStyle = isFinalTen ? 'rgba(253, 224, 71, 0.16)' : 'rgba(153, 246, 228, 0.12)';
+      ctx.lineWidth = 2.8;
+      for (let k = 0.4; k <= 1.15; k += 0.25) {
+        const wave = Math.sin(elapsed * 2 + k * 4) * 5;
+        ctx.beginPath();
+        ctx.ellipse(cx0, cy0, POND_RX * k + wave, POND_RY * k + wave, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      for (const dl of decoLotuses) {
+        drawLotus(dl.x, dl.y, dl.scale, dl.phase);
+      }
+
+      ctx.strokeStyle = isFinalTen ? 'rgba(253, 224, 71, 0.65)' : 'rgba(153, 246, 228, 0.42)';
+      ctx.lineWidth = 5;
+      ctx.setLineDash([16, 10]);
       ctx.beginPath();
-      ctx.arc(cx0, cy0, POND_R, 0, Math.PI * 2);
+      ctx.ellipse(cx0, cy0, POND_RX, POND_RY, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Animated Water Ripples
       for (const rp of ripples) {
         ctx.save();
-        ctx.globalAlpha = Math.max(0, rp.life * 1.8);
+        ctx.globalAlpha = Math.max(0, rp.life * 2);
         ctx.strokeStyle = rp.color;
-        ctx.lineWidth = 3;
+        ctx.lineWidth = 3.8;
         ctx.beginPath();
         ctx.arc(rp.x, rp.y, rp.r, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
 
-      // Lush Overlapping Lily Pads
       for (const pad of lilyPads) {
         ctx.save();
         ctx.translate(pad.cx, pad.cy);
         ctx.rotate(pad.notchAngle + Math.sin(elapsed * 1.2 + pad.cx) * 0.04);
 
-        // Soft shadow under pad
         ctx.fillStyle = 'rgba(2, 44, 34, 0.45)';
         ctx.beginPath();
-        ctx.arc(3, 6, pad.r, 0.24, Math.PI * 2 - 0.24);
+        ctx.arc(5, 8, pad.r, 0.22, Math.PI * 2 - 0.22);
         ctx.lineTo(0, 0);
         ctx.closePath();
         ctx.fill();
 
-        const lg = ctx.createRadialGradient(-18, -18, 12, 0, 0, pad.r);
+        const lg = ctx.createRadialGradient(-22, -22, 16, 0, 0, pad.r);
         lg.addColorStop(0, '#4ADE80');
         lg.addColorStop(0.65, '#16A34A');
         lg.addColorStop(1, '#14532D');
         ctx.fillStyle = lg;
         ctx.beginPath();
-        ctx.arc(0, 0, pad.r, 0.24, Math.PI * 2 - 0.24);
+        ctx.arc(0, 0, pad.r, 0.22, Math.PI * 2 - 0.22);
         ctx.lineTo(0, 0);
         ctx.closePath();
         ctx.fill();
 
-        ctx.strokeStyle = '#86EFAC';
-        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 3;
         ctx.stroke();
 
-        // Radial lily veins
-        ctx.strokeStyle = 'rgba(187, 247, 208, 0.26)';
-        ctx.lineWidth = 1.4;
-        for (let a = 0.6; a < Math.PI * 2 - 0.5; a += 0.78) {
+        ctx.strokeStyle = 'rgba(187, 247, 208, 0.36)';
+        ctx.lineWidth = 1.8;
+        for (let a = 0.55; a < Math.PI * 2 - 0.45; a += 0.72) {
           ctx.beginPath();
           ctx.moveTo(0, 0);
-          ctx.lineTo(Math.cos(a) * (pad.r * 0.8), Math.sin(a) * (pad.r * 0.8));
+          ctx.lineTo(Math.cos(a) * (pad.r * 0.84), Math.sin(a) * (pad.r * 0.84));
           ctx.stroke();
         }
         ctx.restore();
       }
 
-      // Hovering Dragonflies
+      if (isFinalTen) {
+        ctx.save();
+        ctx.font = '900 18px "Outfit", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 5;
+        const fText = 'POND FRENZY · 2X POINTS!';
+        ctx.strokeText(fText, cx0, 28);
+        ctx.fillStyle = '#FEF08A';
+        ctx.fillText(fText, cx0, 28);
+        ctx.restore();
+      }
+
       for (const f of flies) {
-        const bobX = f.x + Math.sin(elapsed * 5 + f.phase) * 6;
-        const bobY = f.y + Math.cos(elapsed * 6 + f.phase) * 5;
-        const wingBeat = Math.sin(elapsed * 32) * 3;
+        const bobX = f.x + Math.sin(elapsed * 5 + f.phase) * 7;
+        const bobY = f.y + Math.cos(elapsed * 6 + f.phase) * 6;
+        const wingBeat = Math.sin(elapsed * 32) * 3.5;
 
         ctx.save();
         ctx.translate(bobX, bobY);
-        ctx.scale(1.32, 1.32);
-        // Translucent wings
-        ctx.fillStyle = 'rgba(224, 242, 254, 0.82)';
-        ctx.beginPath();
-        ctx.ellipse(-6, -5 + wingBeat * 0.3, 8, 3.5, -0.5, 0, Math.PI * 2);
-        ctx.ellipse(6, -5 - wingBeat * 0.3, 8, 3.5, 0.5, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.scale(1.58, 1.58);
 
-        ctx.fillStyle = f.golden ? '#FACC15' : '#4ADE80';
-        ctx.shadowColor = f.golden ? '#FDE047' : '#4ADE80';
-        ctx.shadowBlur = 12;
+        if (f.golden) {
+          const aura = ctx.createRadialGradient(0, 0, 2, 0, 0, 22);
+          aura.addColorStop(0, 'rgba(250, 204, 21, 0.6)');
+          aura.addColorStop(1, 'rgba(250, 204, 21, 0)');
+          ctx.fillStyle = aura;
+          ctx.beginPath();
+          ctx.arc(0, 0, 22, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        ctx.fillStyle = f.golden ? '#D97706' : '#0284C7';
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 1.6;
         ctx.beginPath();
-        ctx.ellipse(0, 0, 7.5, 5, 0, 0, Math.PI * 2);
+        ctx.ellipse(-9, 1, 7.5, 2.8, 0.15, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 1.4;
+        ctx.stroke();
+
+        ctx.fillStyle = 'rgba(224, 242, 254, 0.9)';
+        ctx.beginPath();
+        ctx.ellipse(-4, -6 + wingBeat * 0.3, 9.5, 4, -0.5, 0, Math.PI * 2);
+        ctx.ellipse(5, -6 - wingBeat * 0.3, 9.5, 4, 0.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        const fg = ctx.createRadialGradient(-2, -2, 1, 0, 0, 8);
+        fg.addColorStop(0, '#FFFFFF');
+        fg.addColorStop(0.45, f.golden ? '#FACC15' : '#4ADE80');
+        fg.addColorStop(1, f.golden ? '#A16207' : '#15803D');
+        ctx.fillStyle = fg;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 8.5, 5.6, 0, 0, Math.PI * 2);
+        ctx.fill();
         ctx.stroke();
         ctx.restore();
       }
 
-      // Frogs
       players.forEach(drawFrog);
 
-      // Droplets & bursts
       for (const pt of particles) {
-        ctx.globalAlpha = Math.max(0, pt.life * 1.4);
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
         ctx.fillStyle = pt.color;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 1.2;
         ctx.beginPath();
         ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
         ctx.fill();
-      }
-      ctx.globalAlpha = 1;
-
-      // Callouts
-      for (const c of callouts) {
-        ctx.save();
-        ctx.globalAlpha = Math.min(1, c.life * 1.4);
-        ctx.fillStyle = c.color;
-        ctx.font = '900 16px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.shadowColor = 'rgba(0,0,0,0.85)';
-        ctx.shadowBlur = 8;
-        ctx.fillText(c.text, c.x, c.y);
+        ctx.stroke();
         ctx.restore();
       }
 
-      endFullStage(ctx);
+      for (const c of callouts) {
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, c.life * 1.5);
+        ctx.translate(c.x, c.y);
+        ctx.scale(c.scale, c.scale);
+        ctx.font = '900 18px "Outfit", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 5;
+        ctx.strokeText(c.text, 0, 0);
+        ctx.fillStyle = c.color;
+        ctx.fillText(c.text, 0, 0);
+        ctx.restore();
+      }
+
+      ctx.restore();
     };
 
     const finalizeMatch = () => {
@@ -607,7 +824,7 @@ export const FrogsFightGame: React.FC<ActiveGameProps> = ({
 
       const totalFlies = players.reduce((acc, p) => acc + p.fliesCaught, 0);
       const totalKos = players.reduce((acc, p) => acc + p.knockouts, 0);
-      const bestStreak = Math.max(...players.map((p) => p.streak), 0);
+      const bestStreak = Math.max(...players.map((p) => p.maxStreak), 1);
 
       soundEngine.playVictory();
       const matchResult: MatchResult = {
@@ -616,7 +833,7 @@ export const FrogsFightGame: React.FC<ActiveGameProps> = ({
         highlights: [
           `Flies Snagged: ${totalFlies}`,
           `Splash KOs: ${totalKos}`,
-          `Top Streak: ${bestStreak}x`,
+          `Peak Multiplier: x${bestStreak}`,
         ],
         winningHumanIds,
         entries,
@@ -631,6 +848,7 @@ export const FrogsFightGame: React.FC<ActiveGameProps> = ({
 
       if (!isPausedRef.current && !finished) {
         elapsed += dt;
+        if (screenShake > 0) screenShake = Math.max(0, screenShake - dt * 2.4);
 
         for (let i = particles.length - 1; i >= 0; i--) {
           const pt = particles[i];
@@ -641,13 +859,14 @@ export const FrogsFightGame: React.FC<ActiveGameProps> = ({
         }
 
         for (let i = ripples.length - 1; i >= 0; i--) {
-          ripples[i].r += 160 * dt;
-          ripples[i].life -= dt;
-          if (ripples[i].life <= 0) ripples.splice(i, 1);
+          const rp = ripples[i];
+          rp.r += (rp.maxR - rp.r) * Math.min(1, dt * 10);
+          rp.life -= dt;
+          if (rp.life <= 0) ripples.splice(i, 1);
         }
 
         for (let i = callouts.length - 1; i >= 0; i--) {
-          callouts[i].y -= 28 * dt;
+          callouts[i].y -= 30 * dt;
           callouts[i].life -= dt;
           if (callouts[i].life <= 0) callouts.splice(i, 1);
         }
@@ -668,18 +887,35 @@ export const FrogsFightGame: React.FC<ActiveGameProps> = ({
           }
         } else {
           remaining = Math.max(0, remaining - dt);
-          const isFinalTen = remaining <= 10;
+          const isFinalTen = remaining <= FEVER_THRESHOLD;
+
+          if (isFinalTen && !feverTriggered) {
+            feverTriggered = true;
+            setIsFeverHud(true);
+            screenShake = 0.52;
+            soundEngine.playFrenzyAlert();
+            spawnRipple(cx0, cy0, '#FACC15', 340);
+            callouts.push({
+              x: cx0,
+              y: cy0 - 65,
+              text: 'POND FRENZY · 2X!',
+              color: '#FDE047',
+              life: 1.5,
+              scale: 1.42,
+            });
+          }
 
           flySpawnTimer -= dt;
-          if (flySpawnTimer <= 0 && flies.length < 4) {
-            flySpawnTimer = isFinalTen ? 0.95 : 1.35;
+          const maxFlies = isFinalTen ? 7 : 5;
+          if (flySpawnTimer <= 0 && flies.length < maxFlies) {
+            flySpawnTimer = isFinalTen ? 0.55 : 1.0;
             const ang = Math.random() * Math.PI * 2;
-            const rad = 25 + Math.random() * (POND_R - 75);
+            const rad = 0.12 + Math.random() * 0.72;
             flies.push({
               id: nextFlyId++,
-              x: cx0 + Math.cos(ang) * rad,
-              y: cy0 + Math.sin(ang) * rad,
-              golden: Math.random() < 0.34,
+              x: cx0 + Math.cos(ang) * POND_RX * rad,
+              y: cy0 + Math.sin(ang) * POND_RY * rad,
+              golden: Math.random() < (isFinalTen ? 0.48 : 0.34),
               phase: Math.random() * Math.PI * 2,
             });
           }
@@ -699,8 +935,7 @@ export const FrogsFightGame: React.FC<ActiveGameProps> = ({
                 p.y = sp.y;
                 p.vx = 0;
                 p.vy = 0;
-                if (ripples.length >= 18) ripples.shift();
-                ripples.push({ x: p.x, y: p.y, r: 16, color: p.color, life: 0.45 });
+                spawnRipple(p.x, p.y, p.color, 82);
               }
               return;
             }
@@ -714,31 +949,38 @@ export const FrogsFightGame: React.FC<ActiveGameProps> = ({
             let iy = 0;
 
             if (p.isAi) {
-              // Smart Frog AI: hunt nearest fly or push edge opponent
-              let targetX = cx0;
-              let targetY = cy0;
-              let bestDist = Infinity;
-              for (const f of flies) {
-                const d = Math.hypot(f.x - p.x, f.y - p.y) - (f.golden ? 65 : 0);
-                if (d < bestDist) {
-                  bestDist = d;
-                  targetX = f.x;
-                  targetY = f.y;
+              const normEdge = Math.hypot((p.x - cx0) / POND_RX, (p.y - cy0) / POND_RY);
+              if (normEdge > 0.82) {
+                ix = cx0 - p.x;
+                iy = cy0 - p.y;
+              } else {
+                let targetX = cx0;
+                let targetY = cy0;
+                let bestScore = Infinity;
+                for (const f of flies) {
+                  const d = Math.hypot(f.x - p.x, f.y - p.y) - (f.golden ? 85 : 0);
+                  if (d < bestScore) {
+                    bestScore = d;
+                    targetX = f.x;
+                    targetY = f.y;
+                  }
                 }
-              }
-              if (flies.length === 0) {
-                const foe = players.find((o) => o.id !== p.id && o.respawnTimer <= 0);
-                if (foe) {
+                const foe = players.find((o) => o.id !== p.id && o.respawnTimer <= 0 && !isTeammate(p, o));
+                if (
+                  foe &&
+                  (flies.length === 0 ||
+                    Math.hypot((foe.x - cx0) / POND_RX, (foe.y - cy0) / POND_RY) > 0.72)
+                ) {
                   targetX = foe.x;
                   targetY = foe.y;
                 }
-              }
-              ix = targetX - p.x;
-              iy = targetY - p.y;
-              const d = Math.hypot(ix, iy);
-              if (d < 138 && p.tongueCooldown <= 0) {
-                p.facing = Math.atan2(iy, ix);
-                snapTongue(p, isFinalTen);
+                ix = targetX - p.x;
+                iy = targetY - p.y;
+                const d = Math.hypot(ix, iy);
+                if (d < 175 && p.tongueCooldown <= 0) {
+                  p.facing = Math.atan2(iy, ix);
+                  snapTongue(p, isFinalTen);
+                }
               }
             } else {
               const pad = padSteerRef.current[p.id] ?? { x: 0, y: 0 };
@@ -771,10 +1013,11 @@ export const FrogsFightGame: React.FC<ActiveGameProps> = ({
             if (mag > 0.08) {
               const nx = ix / mag;
               const ny = iy / mag;
-              p.vx += nx * 820 * dt;
-              p.vy += ny * 820 * dt;
+              const accel = isFinalTen ? 960 : 880;
+              p.vx += nx * accel * dt;
+              p.vy += ny * accel * dt;
               p.facing = Math.atan2(ny, nx);
-              p.hopTimer += dt * 14;
+              p.hopTimer += dt * 15;
             }
 
             p.vx *= Math.pow(0.06, dt);
@@ -782,26 +1025,26 @@ export const FrogsFightGame: React.FC<ActiveGameProps> = ({
             p.x += p.vx * dt;
             p.y += p.vy * dt;
 
-            // Check pond ring boundary knockout
-            if (Math.hypot(p.x - cx0, p.y - cy0) > POND_R) {
+            if (Math.hypot((p.x - cx0) / POND_RX, (p.y - cy0) / POND_RY) > 1.02) {
               p.respawnTimer = 1.2;
+              p.streak = 0;
               p.score = Math.max(0, p.score - 10);
+              screenShake = Math.max(screenShake, 0.32);
               soundEngine.playFrogSplash();
-              if (ripples.length >= 18) ripples.shift();
-              ripples.push({ x: p.x, y: p.y, r: 20, color: '#38BDF8', life: 0.5 });
-              spawnBurst(p.x, p.y, '#38BDF8', 18);
-              if (callouts.length >= 14) callouts.shift();
+              spawnRipple(p.x, p.y, '#38BDF8', 105);
+              spawnBurst(p.x, p.y, '#38BDF8', 20);
+              if (callouts.length >= 16) callouts.shift();
               callouts.push({
                 x: p.x,
                 y: p.y - 24,
                 text: 'SPLASH! -10',
                 color: '#7DD3FC',
                 life: 0.9,
+                scale: 1.12,
               });
             }
           });
 
-          // Frog-to-frog elastic bump
           for (let i = 0; i < players.length; i++) {
             for (let j = i + 1; j < players.length; j++) {
               const a = players[i];
@@ -810,18 +1053,18 @@ export const FrogsFightGame: React.FC<ActiveGameProps> = ({
               const dx = b.x - a.x;
               const dy = b.y - a.y;
               const dist = Math.hypot(dx, dy);
-              if (dist < 42 && dist > 0.01) {
+              if (dist < 54 && dist > 0.01) {
                 const nx = dx / dist;
                 const ny = dy / dist;
-                const push = (42 - dist) * 0.5;
+                const push = (54 - dist) * 0.5;
                 a.x -= nx * push;
                 a.y -= ny * push;
                 b.x += nx * push;
                 b.y += ny * push;
-                a.vx -= nx * 130;
-                a.vy -= ny * 130;
-                b.vx += nx * 130;
-                b.vy += ny * 130;
+                a.vx -= nx * 155;
+                a.vy -= ny * 155;
+                b.vx += nx * 155;
+                b.vy += ny * 155;
               }
             }
           }
@@ -852,9 +1095,10 @@ export const FrogsFightGame: React.FC<ActiveGameProps> = ({
       window.removeEventListener('keydown', keyDown);
       window.removeEventListener('keyup', keyUp);
     };
-  }, [matchSeed, onMatchComplete, playerCount, selectedMode]);
+  }, [matchSeed, onMatchComplete, playerCount, selectedMode, togglePause]);
 
   const startRoundPad = (slotId: 1 | 2 | 3 | 4, e: React.PointerEvent<HTMLButtonElement>) => {
+    soundEngine.unlockNow();
     e.currentTarget.setPointerCapture(e.pointerId);
     padOriginRef.current[slotId] = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
     padSteerRef.current[slotId] = { x: 0, y: 0 };
@@ -882,6 +1126,7 @@ export const FrogsFightGame: React.FC<ActiveGameProps> = ({
     if (!hud || hud.isAi) return null;
     const slot = PLAYER_SLOTS.find((s) => s.id === slotId)!;
     const pressed = Boolean(pressedPads[slotId]);
+    const mult = Math.min(4, Math.max(1, hud.streak));
 
     return (
       <button
@@ -907,6 +1152,11 @@ export const FrogsFightGame: React.FC<ActiveGameProps> = ({
         <div className="flex items-center gap-1 text-sm sm:text-base">
           <Sparkles className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
+          {mult >= 2 && (
+            <span className="rounded-full bg-amber-300 px-1.5 text-[10px] font-black text-slate-950">
+              x{mult}
+            </span>
+          )}
         </div>
         <span className="mt-0.5 text-[11px] sm:text-xs font-bold opacity-95 inline-flex items-center gap-0.5">
           <Hand className="h-3 w-3" aria-hidden="true" />
@@ -931,7 +1181,7 @@ export const FrogsFightGame: React.FC<ActiveGameProps> = ({
           <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
             <span
               className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-xs font-extrabold tabular-nums shadow-xs ${
-                timeLeft <= 10
+                isFeverHud
                   ? 'border-amber-400 bg-rose-950 text-amber-300 animate-pulse'
                   : 'border-emerald-400/50 bg-[#141824] text-emerald-200'
               }`}
@@ -939,33 +1189,43 @@ export const FrogsFightGame: React.FC<ActiveGameProps> = ({
               <Timer className="h-3 w-3 text-emerald-300" />
               {timeLeft}s
             </span>
-            {hudPlayers.map((p) => (
-              <div
-                key={p.id}
-                className="flex items-center gap-1.5 rounded-full border bg-[#141824] px-2 py-0.5 font-mono text-xs font-extrabold tabular-nums text-white shadow-xs"
-                style={{ borderColor: p.color }}
-              >
-                <span
-                  className={`player-badge-round p${p.id} flex h-5 w-5 items-center justify-center text-[10px] font-extrabold`}
-                  style={{
-                    color: p.id === 4 ? '#422006' : p.id === 3 ? '#052E16' : '#FFFFFF',
-                  }}
+            {isFeverHud && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-500/20 px-2 py-0.5 font-display text-[11px] font-extrabold text-amber-200 animate-pulse">
+                <Zap className="h-3 w-3 text-amber-300" />
+                FEVER 2X
+              </span>
+            )}
+            {hudPlayers.map((p) => {
+              const mult = Math.min(4, Math.max(1, p.streak));
+              return (
+                <div
+                  key={p.id}
+                  className="flex items-center gap-1.5 rounded-full border bg-[#141824] px-2 py-0.5 font-mono text-xs font-extrabold tabular-nums text-white shadow-xs"
+                  style={{ borderColor: p.color }}
                 >
-                  {p.isAi ? 'AI' : `P${p.id}`}
-                </span>
-                <span>{p.score}</span>
-                {p.knockouts >= 1 && <Flame className="h-3 w-3 text-amber-300" />}
-              </div>
-            ))}
+                  <span
+                    className={`player-badge-round p${p.id} flex h-5 w-5 items-center justify-center text-[10px] font-extrabold`}
+                    style={{
+                      color: p.id === 4 ? '#422006' : p.id === 3 ? '#052E16' : '#FFFFFF',
+                    }}
+                  >
+                    {p.isAi ? 'AI' : `P${p.id}`}
+                  </span>
+                  <span>{p.score}</span>
+                  {mult >= 2 && (
+                    <span className="inline-flex items-center gap-0.5 text-[10px] text-amber-300">
+                      <Flame className="h-3 w-3" />x{mult}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
           </div>
         }
       />
 
       <div className="relative flex flex-1 w-full h-full overflow-hidden">
-        <canvas
-          ref={canvasRef}
-          className="block h-full w-full"
-        />
+        <canvas ref={canvasRef} className="block h-full w-full" />
 
         {countdownText && (
           <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">

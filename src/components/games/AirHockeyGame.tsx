@@ -143,10 +143,10 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
     const RINK_H = RINK_B - RINK_T;
     const CX = ARENA_W / 2;
     const CY = ARENA_H / 2;
-    const GOAL_HALF_V = 128;
-    const GOAL_HALF_H = 124;
+    const GOAL_HALF_V = 132;
+    const GOAL_HALF_H = 128;
     const CORNER_R = 46;
-    const MALLET_R = isFourWay ? 44 : 50;
+    const MALLET_R = isFourWay ? 52 : 58;
 
     const totalParticipants = playerCount === 1 ? 2 : playerCount;
     const sides: Array<'left' | 'right' | 'top' | 'bottom'> = portraitTwoSide
@@ -369,10 +369,24 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
       onMatchComplete(matchResult);
     };
 
+    const traceRoundedPath = (x: number, y: number, w: number, h: number, r: number) => {
+      const rr = Math.min(r, w * 0.5, h * 0.5);
+      ctx.beginPath();
+      ctx.moveTo(x + rr, y);
+      ctx.lineTo(x + w - rr, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
+      ctx.lineTo(x + w, y + h - rr);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+      ctx.lineTo(x + rr, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
+      ctx.lineTo(x, y + rr);
+      ctx.quadraticCurveTo(x, y, x + rr, y);
+      ctx.closePath();
+    };
+
     const drawGoalNetting = (x0: number, y0: number, w: number, h: number, color: string, vertical: boolean) => {
       ctx.save();
-      ctx.beginPath();
-      ctx.roundRect(x0, y0, w, h, 8);
+      traceRoundedPath(x0, y0, w, h, 8);
       ctx.fillStyle = '#040914';
       ctx.fill();
       ctx.clip();
@@ -392,8 +406,7 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
       ctx.save();
       ctx.strokeStyle = color;
       ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.roundRect(x0, y0, w, h, 8);
+      traceRoundedPath(x0, y0, w, h, 8);
       ctx.stroke();
 
       // Glowing laser goal-mouth posts
@@ -413,7 +426,13 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
 
     const drawRink = (vLeft: number, vTop: number, vRight: number, vBottom: number) => {
       ctx.fillStyle = '#040B18';
-      ctx.fillRect(vLeft, vTop, vRight - vLeft, vBottom - vTop);
+      ctx.beginPath();
+      ctx.moveTo(vLeft, vTop);
+      ctx.lineTo(vRight, vTop);
+      ctx.lineTo(vRight, vBottom);
+      ctx.lineTo(vLeft, vBottom);
+      ctx.closePath();
+      ctx.fill();
 
       // Sculpted Stadium Aluminum Frame
       const frameGrad = ctx.createLinearGradient(0, 0, ARENA_W, ARENA_H);
@@ -421,8 +440,7 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
       frameGrad.addColorStop(0.5, '#0F172A');
       frameGrad.addColorStop(1, '#1E293B');
       ctx.fillStyle = frameGrad;
-      ctx.beginPath();
-      ctx.roundRect(RINK_L - 16, RINK_T - 16, RINK_W + 32, RINK_H + 32, CORNER_R + 12);
+      traceRoundedPath(RINK_L - 16, RINK_T - 16, RINK_W + 32, RINK_H + 32, CORNER_R + 12);
       ctx.fill();
       ctx.lineWidth = 4;
       ctx.strokeStyle = goalStrobeTimer > 0 ? goalStrobeColor : '#38BDF8';
@@ -451,8 +469,7 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
 
       // Glossy Electric Ice Sheet
       ctx.save();
-      ctx.beginPath();
-      ctx.roundRect(RINK_L, RINK_T, RINK_W, RINK_H, CORNER_R);
+      traceRoundedPath(RINK_L, RINK_T, RINK_W, RINK_H, CORNER_R);
       ctx.clip();
 
       const iceGrad = ctx.createRadialGradient(CX, CY - 40, 30, CX, CY, Math.max(RINK_W, RINK_H) * 0.68);
@@ -460,7 +477,8 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
       iceGrad.addColorStop(0.52, '#CFEFFF');
       iceGrad.addColorStop(1, '#92C7EE');
       ctx.fillStyle = iceGrad;
-      ctx.fillRect(RINK_L, RINK_T, RINK_W, RINK_H);
+      traceRoundedPath(RINK_L, RINK_T, RINK_W, RINK_H, CORNER_R);
+      ctx.fill();
 
       // Diagonal Ice Sheen Bands
       ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
@@ -572,8 +590,7 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
       // Crisp Ice Rim Bevel
       ctx.strokeStyle = 'rgba(14, 165, 233, 0.72)';
       ctx.lineWidth = 4.5;
-      ctx.beginPath();
-      ctx.roundRect(RINK_L, RINK_T, RINK_W, RINK_H, CORNER_R);
+      traceRoundedPath(RINK_L, RINK_T, RINK_W, RINK_H, CORNER_R);
       ctx.stroke();
 
       // Recessed Braided-Net Goal Cages
@@ -593,22 +610,23 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
 
     const drawMallet = (m: MalletEntity) => {
       const r = m.radius;
+      const aimA = Math.hypot(m.vx, m.vy) > 18 ? Math.atan2(m.vy, m.vx) : m.homeSide === 'left' ? 0 : m.homeSide === 'right' ? Math.PI : m.homeSide === 'top' ? Math.PI * 0.5 : -Math.PI * 0.5;
 
       // Ice Contact Shadow
       ctx.save();
       ctx.fillStyle = 'rgba(15, 23, 42, 0.36)';
       ctx.beginPath();
-      ctx.arc(m.x + 4, m.y + 8, r + 2, 0, Math.PI * 2);
+      ctx.ellipse(m.x + 5, m.y + 9, r + 4, r * 0.94, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
 
       if (isTeamMode) {
         ctx.save();
         ctx.strokeStyle = m.team === 'A' ? 'rgba(56,189,248,0.88)' : 'rgba(251,113,133,0.88)';
-        ctx.lineWidth = 3;
+        ctx.lineWidth = 3.5;
         ctx.setLineDash([7, 5]);
         ctx.beginPath();
-        ctx.arc(m.x, m.y, r + 8, 0, Math.PI * 2);
+        ctx.arc(m.x, m.y, r + 9, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
@@ -616,66 +634,99 @@ export const AirHockeyGame: React.FC<ActiveGameProps> = ({
       if (m.dashTimer > 0) {
         ctx.save();
         ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 4;
+        ctx.lineWidth = 4.5;
         ctx.beginPath();
-        ctx.arc(m.x, m.y, r + 6 + (0.24 - m.dashTimer) * 28, 0, Math.PI * 2);
+        ctx.arc(m.x, m.y, r + 7 + (0.24 - m.dashTimer) * 32, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
 
-      // Chrome Outer Bumper Rim
-      const rimGrad = ctx.createRadialGradient(m.x - r * 0.25, m.y - r * 0.25, 4, m.x, m.y, r);
+      ctx.save();
+      ctx.translate(m.x, m.y);
+      ctx.rotate(aimA);
+
+      // Sculpted Side Aero Thruster Fins (Non-Circular Silhouette!)
+      ctx.fillStyle = '#1E293B';
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 3.2;
+      for (const dir of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(-r * 0.45, dir * (r * 0.72));
+        ctx.lineTo(r * 0.12, dir * (r * 1.12));
+        ctx.lineTo(r * 0.48, dir * (r * 0.85));
+        ctx.lineTo(r * 0.2, dir * (r * 0.65));
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Beveled Octagonal Striker Bumper Plate
+      const rimGrad = ctx.createRadialGradient(-r * 0.25, -r * 0.25, 4, 0, 0, r);
       rimGrad.addColorStop(0, '#FFFFFF');
       rimGrad.addColorStop(0.28, m.color);
       rimGrad.addColorStop(0.84, m.color);
       rimGrad.addColorStop(1, '#0F172A');
       ctx.fillStyle = rimGrad;
-      ctx.beginPath();
-      ctx.arc(m.x, m.y, r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.lineWidth = 3;
       ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 3.6;
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+        const rad = r * (i % 2 === 0 ? 1.02 : 0.94);
+        if (i === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+        else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+      }
+      ctx.closePath();
+      ctx.fill();
       ctx.stroke();
 
-      // Specular Rim Accent
-      ctx.strokeStyle = 'rgba(255,255,255,0.65)';
-      ctx.lineWidth = 2;
+      // Luminous Ice-Striker Crest Chevrons
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+      ctx.lineWidth = 3.2;
       ctx.beginPath();
-      ctx.arc(m.x, m.y, r - 4, -Math.PI * 0.85, -Math.PI * 0.15);
+      ctx.moveTo(r * 0.56, -r * 0.34);
+      ctx.lineTo(r * 0.86, 0);
+      ctx.lineTo(r * 0.56, r * 0.34);
       ctx.stroke();
 
-      // Recessed Dark Grip Trough
-      ctx.fillStyle = 'rgba(9, 5, 20, 0.36)';
+      // Recessed Armor Trough
+      ctx.fillStyle = 'rgba(9, 5, 20, 0.42)';
       ctx.beginPath();
-      ctx.arc(m.x, m.y, r * 0.64, 0, Math.PI * 2);
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+        const rad = r * 0.64;
+        if (i === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+        else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+      }
+      ctx.closePath();
       ctx.fill();
 
-      // Raised 3D Handle Dome
-      const knobGrad = ctx.createRadialGradient(
-        m.x - r * 0.18,
-        m.y - r * 0.18,
-        2,
-        m.x,
-        m.y,
-        r * 0.46
-      );
+      // Raised Sculpted Octagonal Handle Grip
+      const knobGrad = ctx.createRadialGradient(-r * 0.16, -r * 0.16, 2, 0, 0, r * 0.48);
       knobGrad.addColorStop(0, '#FFFFFF');
       knobGrad.addColorStop(0.45, m.color);
       knobGrad.addColorStop(1, '#1E293B');
       ctx.fillStyle = knobGrad;
-      ctx.beginPath();
-      ctx.arc(m.x, m.y, r * 0.45, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.lineWidth = 2;
       ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const rad = r * 0.46;
+        if (i === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+        else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+      }
+      ctx.closePath();
+      ctx.fill();
       ctx.stroke();
+      ctx.restore();
 
       ctx.save();
-      ctx.font = '900 15px "Outfit", sans-serif';
+      ctx.font = '900 16px "Outfit", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.strokeStyle = '#090514';
-      ctx.lineWidth = 3.5;
+      ctx.lineWidth = 4;
       const tag = m.isAi ? 'AI' : isTeamMode ? `P${m.id}·${m.team}` : `P${m.id}`;
       ctx.strokeText(tag, m.x, m.y + 0.5);
       ctx.fillStyle = '#FFFFFF';

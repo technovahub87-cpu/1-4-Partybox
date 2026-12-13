@@ -444,7 +444,7 @@ export const SnakesArenaGame: React.FC<ActiveGameProps> = ({
       for (let i = s.trail.length - 1; i >= 1; i -= 1) {
         const pt = s.trail[i];
         const t = 1 - i / s.trail.length;
-        const radius = 8.5 + t * 11.5;
+        const radius = 10 + t * 14;
         const isStripe = Math.floor(i / 4) % 2 === 0;
 
         ctx.save();
@@ -494,7 +494,7 @@ export const SnakesArenaGame: React.FC<ActiveGameProps> = ({
       }
 
       ctx.rotate(s.angle);
-      ctx.scale(1.62, 1.62);
+      ctx.scale(1.85, 1.85);
 
       // Flicking Crimson Forked Tongue
       if (Math.sin(s.tonguePhase) > 0.05) {
@@ -904,7 +904,13 @@ export const SnakesArenaGame: React.FC<ActiveGameProps> = ({
       bgGrad.addColorStop(0.65, '#0B241B');
       bgGrad.addColorStop(1, '#061510');
       ctx.fillStyle = bgGrad;
-      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
+      ctx.beginPath();
+      ctx.moveTo(stage.visibleLeft, stage.visibleTop);
+      ctx.lineTo(stage.visibleRight, stage.visibleTop);
+      ctx.lineTo(stage.visibleRight, stage.visibleBottom);
+      ctx.lineTo(stage.visibleLeft, stage.visibleBottom);
+      ctx.closePath();
+      ctx.fill();
 
       // Organic Rounded Jungle Moss Patches
       for (const mp of mossPatches) {
@@ -934,16 +940,28 @@ export const SnakesArenaGame: React.FC<ActiveGameProps> = ({
       drawFernAccent(26, ARENA_H - 26, -Math.PI * 0.25, 1.35);
       drawFernAccent(ARENA_W - 26, ARENA_H - 26, -Math.PI * 0.75, 1.35);
 
+      const traceCurvedRim = (x: number, y: number, w: number, h: number, r: number) => {
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.lineTo(x + w - r, y);
+        ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+        ctx.lineTo(x + w, y + h - r);
+        ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+        ctx.lineTo(x + r, y + h);
+        ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+        ctx.lineTo(x, y + r);
+        ctx.quadraticCurveTo(x, y, x + r, y);
+        ctx.closePath();
+      };
+
       ctx.strokeStyle = '#14532D';
       ctx.lineWidth = 18;
-      ctx.beginPath();
-      ctx.roundRect(14, 14, ARENA_W - 28, ARENA_H - 28, 28);
+      traceCurvedRim(14, 14, ARENA_W - 28, ARENA_H - 28, 28);
       ctx.stroke();
 
       ctx.strokeStyle = '#4ADE80';
       ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.roundRect(21, 21, ARENA_W - 42, ARENA_H - 42, 22);
+      traceCurvedRim(21, 21, ARENA_W - 42, ARENA_H - 42, 22);
       ctx.stroke();
 
       for (const f of fruits) drawFruit(f);

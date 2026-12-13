@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Fish, Hand, Timer, Zap } from 'lucide-react';
+import { Fish, Flame, Hand, Timer, Zap } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
-import { beginFullStage, clientToArena, endFullStage } from '../../utils/canvasStage';
+import { syncCanvasBitmap } from '../../utils/canvasStage';
 import { soundEngine } from '../../utils/sound';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
@@ -27,8 +27,11 @@ interface PiranhaEntity {
   stunTimer: number;
   invulnTimer: number;
   score: number;
+  combo: number;
+  maxCombo: number;
   chomps: number;
   pearls: number;
+  trail: Array<{ x: number; y: number }>;
 }
 
 interface RiverLoot {
@@ -71,11 +74,58 @@ interface FloatingText {
   text: string;
   color: string;
   life: number;
+  scale: number;
 }
 
-const ARENA_W = 1040;
-const ARENA_H = 600;
+const ARENA_W = 880;
+const ARENA_H = 560;
 const MATCH_DURATION = 45;
+const FEVER_THRESHOLD = 10;
+
+function computeSafeStage(cssW: number, cssH: number, playerCount: number) {
+  let padSide = 10;
+  let padTop = 8;
+  let padBot = cssW >= 640 ? 124 : 114;
+  if (playerCount >= 2) {
+    const wingW = Math.max(1, cssW - 244);
+    const wingH = Math.max(1, cssH - 16);
+    const sWing = Math.min(wingW / ARENA_W, wingH / ARENA_H);
+    const bandTop = cssW >= 640 ? 122 : 114;
+    const bandW = Math.max(1, cssW - 20);
+    const bandH = Math.max(1, cssH - bandTop * 2);
+    const sBand = Math.min(bandW / ARENA_W, bandH / ARENA_H);
+    if (wingW >= 320 && sWing >= sBand) {
+      padSide = cssW >= 640 ? 124 : 114;
+      padTop = 8;
+      padBot = 8;
+    } else {
+      padSide = 10;
+      padTop = bandTop;
+      padBot = bandTop;
+    }
+  }
+  const availW = Math.max(1, cssW - padSide * 2);
+  const availH = Math.max(1, cssH - padTop - padBot);
+  const scaleView = Math.min(availW / ARENA_W, availH / ARENA_H);
+  const offsetX = padSide + (availW - ARENA_W * scaleView) * 0.5;
+  const offsetY = padTop + (availH - ARENA_H * scaleView) * 0.5;
+  return { scaleView, offsetX, offsetY };
+}
+
+function tracePolygonPath(
+  ctx: CanvasRenderingContext2D,
+  left: number,
+  top: number,
+  right: number,
+  bottom: number
+) {
+  ctx.beginPath();
+  ctx.moveTo(left, top);
+  ctx.lineTo(right, top);
+  ctx.lineTo(right, bottom);
+  ctx.lineTo(left, bottom);
+  ctx.closePath();
+}
 
 export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
   playerCount,
@@ -90,6 +140,7 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
   const [matchSeed, setMatchSeed] = useState(0);
   const [countdownText, setCountdownText] = useState<string>('3');
   const [timeLeft, setTimeLeft] = useState<number>(MATCH_DURATION);
+  const [isFeverHud, setIsFeverHud] = useState(false);
   const [hudPlayers, setHudPlayers] = useState<PiranhaEntity[]>([]);
   const [result, setResult] = useState<MatchResult | null>(null);
   const [isPaused, setIsPaused] = useState(false);
@@ -131,6 +182,7 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
     isPausedRef.current = false;
     setIsPaused(false);
     setResult(null);
+    setIsFeverHud(false);
     setCountdownText('3');
     setTimeLeft(MATCH_DURATION);
     setMatchSeed((s) => s + 1);
@@ -144,11 +196,14 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
 
     const total = playerCount === 1 ? 2 : playerCount;
     const spawns = [
-      { x: 240, y: 410, angle: -0.35 },
-      { x: 800, y: 410, angle: -2.75 },
-      { x: 240, y: 190, angle: 0.35 },
-      { x: 800, y: 190, angle: 2.75 },
+      { x: 205, y: 390, angle: -0.35 },
+      { x: 675, y: 390, angle: -2.75 },
+      { x: 205, y: 170, angle: 0.35 },
+      { x: 675, y: 170, angle: 2.75 },
     ];
+
+    const isTeammate = (aId: number, bId: number) =>
+      selectedMode === '2v2' && aId % 2 === bId % 2;
 
     const players: PiranhaEntity[] = PLAYER_SLOTS.slice(0, total).map((slot, idx) => {
       const isAi = playerCount === 1 && slot.id > 1;
@@ -171,56 +226,59 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
         stunTimer: 0,
         invulnTimer: 0,
         score: 0,
+        combo: 0,
+        maxCombo: 1,
         chomps: 0,
         pearls: 0,
+        trail: [],
       };
     });
 
     let lootIdCounter = 1;
     const loots: RiverLoot[] = [];
     const whirlpools: Whirlpool[] = [
-      { x: 380, y: 235, vx: 32, vy: 22, radius: 46, rot: 0 },
-      { x: 660, y: 370, vx: -28, vy: -24, radius: 46, rot: 1.7 },
+      { x: 315, y: 215, vx: 34, vy: 24, radius: 46, rot: 0 },
+      { x: 565, y: 345, vx: -30, vy: -26, radius: 46, rot: 1.7 },
     ];
     const particles: WaterParticle[] = [];
     const floatingTexts: FloatingText[] = [];
-    const ambientBubbles = Array.from({ length: 28 }, (_, i) => ({
-      x: ((i * 97) % (ARENA_W - 80)) + 40,
-      y: ((i * 61) % (ARENA_H - 80)) + 40,
-      r: 2 + (i % 4) * 1.4,
+    const ambientBubbles = Array.from({ length: 30 }, (_, i) => ({
+      x: ((i * 89) % (ARENA_W - 60)) + 30,
+      y: ((i * 59) % (ARENA_H - 60)) + 30,
+      r: 2.2 + (i % 4) * 1.5,
       spd: 18 + (i % 5) * 9,
       phase: i * 0.7,
     }));
 
     const spawnLoot = (forcePearl = false) => {
       if (loots.length >= 16) loots.shift();
-      const isPearl = forcePearl || Math.random() < 0.16;
-      const padX = 110;
-      const padY = 95;
+      const isPearl = forcePearl || Math.random() < 0.18;
+      const padX = 82;
+      const padY = 78;
       loots.push({
         id: lootIdCounter++,
         kind: isPearl ? 'pearl' : 'bait',
         x: padX + Math.random() * (ARENA_W - padX * 2),
         y: padY + Math.random() * (ARENA_H - padY * 2),
-        vx: (Math.random() - 0.5) * (isPearl ? 48 : 88),
-        vy: (Math.random() - 0.5) * (isPearl ? 36 : 56),
+        vx: (Math.random() - 0.5) * (isPearl ? 48 : 92),
+        vy: (Math.random() - 0.5) * (isPearl ? 36 : 60),
         wobble: Math.random() * Math.PI * 2,
-        radius: isPearl ? 21 : 17,
-        points: isPearl ? 40 : 15,
+        radius: isPearl ? 23 : 19,
+        points: isPearl ? 32 : 12,
       });
     };
 
     for (let i = 0; i < 8; i++) spawnLoot(i === 0);
 
-    const addBurst = (x: number, y: number, color: string, count = 12, ring = false) => {
+    const addBurst = (x: number, y: number, color: string, count = 14, ring = false) => {
       if (ring) {
-        if (particles.length >= 90) particles.shift();
+        if (particles.length >= 100) particles.shift();
         particles.push({
           x,
           y,
           vx: 0,
           vy: 0,
-          radius: 16,
+          radius: 18,
           color,
           life: 0.42,
           maxLife: 0.42,
@@ -228,15 +286,15 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
         });
       }
       for (let i = 0; i < count; i++) {
-        if (particles.length >= 90) particles.shift();
+        if (particles.length >= 100) particles.shift();
         const a = (Math.PI * 2 * i) / count + Math.random() * 0.35;
-        const spd = 65 + Math.random() * 160;
+        const spd = 70 + Math.random() * 175;
         particles.push({
           x,
           y,
           vx: Math.cos(a) * spd,
           vy: Math.sin(a) * spd,
-          radius: 2.8 + Math.random() * 4.2,
+          radius: 3 + Math.random() * 4.4,
           color,
           life: 0.38 + Math.random() * 0.28,
           maxLife: 0.66,
@@ -247,18 +305,18 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
 
     const triggerDash = (p: PiranhaEntity) => {
       if (p.dashCooldown > 0 || p.stunTimer > 0) return;
-      p.dashTimer = 0.24;
-      p.dashCooldown = 0.85;
-      p.chompTimer = 0.26;
-      const spd = p.frenzyTimer > 0 ? 640 : 540;
+      p.dashTimer = 0.25;
+      p.dashCooldown = 0.82;
+      p.chompTimer = 0.28;
+      const spd = p.frenzyTimer > 0 ? 645 : 545;
       p.vx = Math.cos(p.angle) * spd;
       p.vy = Math.sin(p.angle) * spd;
       soundEngine.playPiranhaChomp();
       addBurst(
-        p.x - Math.cos(p.angle) * 24,
-        p.y - Math.sin(p.angle) * 24,
+        p.x - Math.cos(p.angle) * 26,
+        p.y - Math.sin(p.angle) * 26,
         '#BAE6FD',
-        10,
+        12,
         true
       );
     };
@@ -267,6 +325,7 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
       setHudPlayers(players.map((p) => ({ ...p })));
     };
     syncHud();
+    soundEngine.playCountdownTick(false);
 
     let lastCountdown = 3;
     let countdownRemaining = 2.6;
@@ -274,6 +333,7 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
     let lootSpawnTimer = 0.55;
     let hudTimer = 0;
     let frenzyAnnounced = false;
+    let screenShake = 0;
     let finished = false;
     let rafId = 0;
     let prevTime = performance.now();
@@ -290,7 +350,6 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
           .filter((p) => p.id === 2 || p.id === 4)
           .reduce((acc, p) => acc + p.score, 0);
         const teamAWins = teamA > teamB;
-        const teamBWins = teamB > teamA;
         const tie = teamA === teamB;
         const winningHumanIds = tie
           ? players.filter((p) => !p.isAi).map((p) => p.id)
@@ -298,10 +357,14 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
               .filter((p) => !p.isAi && (teamAWins ? p.id === 1 || p.id === 3 : p.id === 2 || p.id === 4))
               .map((p) => p.id);
 
+        const peakMult = Math.max(...players.map((p) => p.maxCombo), 1);
         const matchRes: MatchResult = {
           headline: tie ? 'River Current Tie!' : teamAWins ? 'Team P1 & P3 Rule the Reef!' : 'Team P2 & P4 Rule the Reef!',
           subline: `Team A: ${teamA} pts · Team B: ${teamB} pts`,
-          highlights: players.map((p) => `${p.name}: ${p.chomps} chomps, ${p.pearls} pearls`),
+          highlights: [
+            ...players.map((p) => `${p.name}: ${p.chomps} chomps, ${p.pearls} pearls`),
+            `Peak Multiplier: x${peakMult}`,
+          ],
           winningHumanIds,
           entries: players.map((p) => ({
             slotId: p.id,
@@ -324,13 +387,17 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
       const winners = sorted.filter((p) => p.score === topScore);
       const tie = winners.length > 1;
       const winningHumanIds = winners.filter((w) => !w.isAi).map((w) => w.id);
+      const peakMult = Math.max(...players.map((p) => p.maxCombo), 1);
 
       const matchRes: MatchResult = {
         headline: tie ? 'Photo Finish Tie!' : `${winners[0].name} Rules the River!`,
         subline: tie
           ? `${winners.map((w) => w.name).join(' & ')} tied at ${topScore} pts!`
           : `Chomped ${winners[0].chomps} catches for ${topScore} pts!`,
-        highlights: sorted.map((p) => `${p.name}: ${p.score} pts (${p.pearls} pearls)`),
+        highlights: [
+          ...sorted.map((p) => `${p.name}: ${p.score} pts (${p.pearls} pearls)`),
+          `Peak Multiplier: x${peakMult}`,
+        ],
         winningHumanIds,
         entries: sorted.map((p) => ({
           slotId: p.id,
@@ -349,6 +416,10 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
 
     const keyDown = (e: KeyboardEvent) => {
       if (e.repeat) return;
+      if (e.code === 'Escape' || e.code === 'KeyP') {
+        togglePause();
+        return;
+      }
       keysHeldRef.current.add(e.code);
       if (e.code === 'Space') {
         e.preventDefault();
@@ -360,8 +431,6 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
         padDashQueueRef.current[3] = true;
       } else if (e.code === 'KeyR') {
         padDashQueueRef.current[4] = true;
-      } else if (e.code === 'Escape') {
-        togglePause();
       }
     };
 
@@ -369,11 +438,18 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
       keysHeldRef.current.delete(e.code);
     };
 
-    const toArenaPos = (clientX: number, clientY: number) =>
-      clientToArena(canvas, clientX, clientY, ARENA_W, ARENA_H);
+    const toArenaPos = (clientX: number, clientY: number) => {
+      const rect = canvas.getBoundingClientRect();
+      const { scaleView, offsetX, offsetY } = computeSafeStage(rect.width, rect.height, playerCount);
+      return {
+        x: (clientX - rect.left - offsetX) / scaleView,
+        y: (clientY - rect.top - offsetY) / scaleView,
+      };
+    };
 
     const onCanvasDown = (e: PointerEvent) => {
-      if (playerCount !== 1) return;
+      soundEngine.unlockNow();
+      if (playerCount !== 1 || isPausedRef.current || resultRef.current) return;
       const pt = toArenaPos(e.clientX, e.clientY);
       canvasTargetRef.current = { active: true, x: pt.x, y: pt.y, dash: true };
     };
@@ -397,20 +473,20 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
     const drawBaitFish = (l: RiverLoot, nowSec: number) => {
       ctx.save();
       ctx.translate(l.x, l.y);
-      ctx.scale(1.24, 1.24);
+      ctx.scale(1.38, 1.38);
       const bob = Math.sin(nowSec * 5 + l.wobble) * 3;
       ctx.translate(0, bob);
 
       if (l.kind === 'pearl') {
-        const pulse = 1 + Math.sin(nowSec * 7 + l.wobble) * 0.1;
+        const pulse = 1 + Math.sin(nowSec * 7 + l.wobble) * 0.12;
         ctx.scale(pulse, pulse);
-        const halo = ctx.createRadialGradient(0, 0, 4, 0, 0, 30);
-        halo.addColorStop(0, 'rgba(244,114,182,0.58)');
-        halo.addColorStop(0.5, 'rgba(56,189,248,0.28)');
+        const halo = ctx.createRadialGradient(0, 0, 4, 0, 0, 32);
+        halo.addColorStop(0, 'rgba(244,114,182,0.62)');
+        halo.addColorStop(0.5, 'rgba(56,189,248,0.3)');
         halo.addColorStop(1, 'rgba(56,189,248,0)');
         ctx.fillStyle = halo;
         ctx.beginPath();
-        ctx.arc(0, 0, 30, 0, Math.PI * 2);
+        ctx.arc(0, 0, 32, 0, Math.PI * 2);
         ctx.fill();
 
         const pearlGrad = ctx.createRadialGradient(-5, -6, 2, 0, 0, 17);
@@ -419,18 +495,16 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
         pearlGrad.addColorStop(0.7, '#F472B6');
         pearlGrad.addColorStop(1, '#7C3AED');
         ctx.fillStyle = pearlGrad;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 2.4;
         ctx.beginPath();
         ctx.arc(0, 0, 16, 0, Math.PI * 2);
         ctx.fill();
-
-        ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-        ctx.lineWidth = 2;
         ctx.stroke();
 
-        // Sparkle star highlight
         ctx.fillStyle = '#FFFFFF';
         ctx.beginPath();
-        ctx.arc(-5, -5, 3.6, 0, Math.PI * 2);
+        ctx.arc(-5, -5, 3.8, 0, Math.PI * 2);
         ctx.fill();
       } else {
         const facing = Math.atan2(l.vy, l.vx || 1);
@@ -442,6 +516,8 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
         ctx.translate(-12, 0);
         ctx.rotate(wag);
         ctx.fillStyle = '#F59E0B';
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 1.6;
         ctx.beginPath();
         ctx.moveTo(0, 0);
         ctx.lineTo(-10, -7);
@@ -449,19 +525,20 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
         ctx.lineTo(-10, 7);
         ctx.closePath();
         ctx.fill();
+        ctx.stroke();
         ctx.restore();
 
-        // Shimmering baitfish body
+        // Shimmering baitfish body with #090514 outline
         const bodyGrad = ctx.createLinearGradient(-12, -8, 14, 8);
-        bodyGrad.addColorStop(0, '#FDE047');
+        bodyGrad.addColorStop(0, '#FEF08A');
         bodyGrad.addColorStop(0.55, '#F59E0B');
         bodyGrad.addColorStop(1, '#B45309');
         ctx.fillStyle = bodyGrad;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 2.2;
         ctx.beginPath();
-        ctx.ellipse(0, 0, 13, 8.2, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, 0, 13.5, 8.5, 0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = '#FEF9C3';
-        ctx.lineWidth = 1.4;
         ctx.stroke();
 
         // Belly highlight
@@ -471,13 +548,13 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
         ctx.fill();
 
         // Eye
-        ctx.fillStyle = '#0F172A';
+        ctx.fillStyle = '#090514';
         ctx.beginPath();
-        ctx.arc(7, -2, 2.2, 0, Math.PI * 2);
+        ctx.arc(7, -2, 2.3, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = '#FFFFFF';
         ctx.beginPath();
-        ctx.arc(7.6, -2.6, 0.8, 0, Math.PI * 2);
+        ctx.arc(7.6, -2.6, 0.9, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
@@ -486,7 +563,7 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
     const drawPiranha = (p: PiranhaEntity, nowSec: number) => {
       ctx.save();
       ctx.translate(p.x, p.y);
-      ctx.scale(1.28, 1.28);
+      ctx.scale(1.82, 1.82);
 
       if (p.invulnTimer > 0 && Math.floor(nowSec * 18) % 2 === 0) {
         ctx.globalAlpha = 0.55;
@@ -495,7 +572,7 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
       // Frenzy aura
       if (p.frenzyTimer > 0) {
         const aura = ctx.createRadialGradient(0, 0, 18, 0, 0, 48);
-        aura.addColorStop(0, 'rgba(250,204,21,0.55)');
+        aura.addColorStop(0, 'rgba(250,204,21,0.58)');
         aura.addColorStop(1, 'rgba(250,204,21,0)');
         ctx.fillStyle = aura;
         ctx.beginPath();
@@ -504,7 +581,7 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
       }
 
       // Soft water shadow
-      ctx.fillStyle = 'rgba(2, 12, 28, 0.42)';
+      ctx.fillStyle = 'rgba(2, 12, 28, 0.44)';
       ctx.beginPath();
       ctx.ellipse(3, 12, 30, 16, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -527,6 +604,8 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
       tailGrad.addColorStop(0, p.color);
       tailGrad.addColorStop(1, '#0F172A');
       ctx.fillStyle = tailGrad;
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
       ctx.moveTo(2, 0);
       ctx.quadraticCurveTo(-10, -16, -20, -14);
@@ -535,13 +614,13 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
       ctx.quadraticCurveTo(-10, 16, 2, 0);
       ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.45)';
-      ctx.lineWidth = 1.4;
       ctx.stroke();
       ctx.restore();
 
       // Spiky dorsal fin
       ctx.fillStyle = p.color;
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
       ctx.moveTo(-14, -18);
       ctx.lineTo(-6, -30);
@@ -550,8 +629,6 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
       ctx.lineTo(12, -16);
       ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.45)';
-      ctx.lineWidth = 1.4;
       ctx.stroke();
 
       // Lower fin
@@ -562,8 +639,9 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
       ctx.lineTo(-2, 20);
       ctx.closePath();
       ctx.fill();
+      ctx.stroke();
 
-      // Main sculpted piranha body
+      // Main sculpted piranha body with bold #090514 ink outline
       const bodyGrad = ctx.createRadialGradient(-4, -8, 4, 0, 0, 32);
       bodyGrad.addColorStop(0, '#FFFFFF');
       bodyGrad.addColorStop(0.28, p.color);
@@ -578,22 +656,22 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
       ctx.closePath();
       ctx.fill();
 
-      ctx.strokeStyle = 'rgba(255,255,255,0.65)';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2.6;
       ctx.stroke();
 
       // Silver-rose belly sheen
-      ctx.fillStyle = 'rgba(255,245,235,0.36)';
+      ctx.fillStyle = 'rgba(255,245,235,0.38)';
       ctx.beginPath();
       ctx.ellipse(0, 9, 18, 9, 0.08, 0, Math.PI * 2);
       ctx.fill();
 
       // Chomp jaw + sharp teeth
-      const jawOpen = p.chompTimer > 0 ? 0.42 + Math.sin(nowSec * 38) * 0.25 : 0.08;
+      const jawOpen = p.chompTimer > 0 ? 0.44 + Math.sin(nowSec * 38) * 0.25 : 0.09;
       ctx.save();
       ctx.translate(18, 5);
       ctx.rotate(jawOpen);
-      ctx.fillStyle = '#0F172A';
+      ctx.fillStyle = '#090514';
       ctx.beginPath();
       ctx.moveTo(-6, -4);
       ctx.lineTo(11, -1);
@@ -601,12 +679,11 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
       ctx.lineTo(-7, 6);
       ctx.closePath();
       ctx.fill();
-      // Razor teeth
       ctx.fillStyle = '#F8FAFC';
       for (let t = -3; t <= 7; t += 4) {
         ctx.beginPath();
         ctx.moveTo(t, -2);
-        ctx.lineTo(t + 2, 3);
+        ctx.lineTo(t + 2, 3.2);
         ctx.lineTo(t + 4, -2);
         ctx.closePath();
         ctx.fill();
@@ -618,24 +695,27 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
       ctx.save();
       ctx.translate(-2, 7);
       ctx.rotate(pec);
-      ctx.fillStyle = 'rgba(255,255,255,0.4)';
+      ctx.fillStyle = 'rgba(255,255,255,0.44)';
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 1.4;
       ctx.beginPath();
       ctx.ellipse(-4, 4, 8, 4.5, -0.4, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
       ctx.restore();
 
       // Expressive fierce eye
       ctx.fillStyle = '#FFFBEB';
       ctx.beginPath();
-      ctx.arc(12, -7, 6.2, 0, Math.PI * 2);
+      ctx.arc(12, -7, 6.4, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = '#0F172A';
-      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 1.8;
       ctx.stroke();
 
-      ctx.fillStyle = '#0F172A';
+      ctx.fillStyle = '#090514';
       ctx.beginPath();
-      ctx.arc(13.8, -6.8, 3.1, 0, Math.PI * 2);
+      ctx.arc(13.8, -6.8, 3.2, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.fillStyle = '#FFFFFF';
@@ -644,8 +724,8 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
       ctx.fill();
 
       // Angry brow accent
-      ctx.strokeStyle = '#0F172A';
-      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2.6;
       ctx.beginPath();
       ctx.moveTo(6, -13);
       ctx.lineTo(18, -10.5);
@@ -653,55 +733,77 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
 
       ctx.restore();
 
-      // Crisp player badge above fish
+      // Crisp Curved Player Crest above fish (zero roundRect!)
+      const mult = Math.min(4, Math.max(1, p.combo + (p.combo > 0 ? 1 : 0)));
+      const badgeLabel = mult >= 2 ? `${p.isAi ? 'AI' : `P${p.id}`} x${mult}` : p.isAi ? 'AI' : `P${p.id}`;
+      const bw = mult >= 2 ? 27 : 18;
       ctx.fillStyle = p.color;
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.roundRect(-16, -42, 32, 16, 8);
+      ctx.moveTo(-bw, -42);
+      ctx.quadraticCurveTo(0, -46, bw, -42);
+      ctx.quadraticCurveTo(bw + 4, -35, bw, -28);
+      ctx.quadraticCurveTo(0, -25, -bw, -28);
+      ctx.quadraticCurveTo(-bw - 4, -35, -bw, -42);
+      ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 1.4;
       ctx.stroke();
+
       ctx.fillStyle = p.id === 4 ? '#422006' : p.id === 3 ? '#052E16' : '#FFFFFF';
-      ctx.font = '800 10px ui-sans-serif, system-ui, sans-serif';
+      ctx.font = '900 10px "Outfit", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(p.isAi ? 'AI' : `P${p.id}`, 0, -34);
+      ctx.fillText(badgeLabel, 0, -35);
 
       ctx.restore();
     };
 
     const renderScene = (nowSec: number) => {
-      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, {
-        top: '#052946',
-        mid: '#0B5176',
-        bottom: '#042540',
-      });
-      const vl = stage.visibleLeft;
-      const vt = stage.visibleTop;
-      const vr = stage.visibleRight;
-      const vb = stage.visibleBottom;
-      const vw = stage.visibleW;
-      const vh = stage.visibleH;
+      const { cssW, cssH, dpr } = syncCanvasBitmap(canvas);
+      const { scaleView, offsetX, offsetY } = computeSafeStage(cssW, cssH, playerCount);
 
-      // Riverbed Lagoon Gradient
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = '#042540';
+      tracePolygonPath(ctx, 0, 0, cssW, cssH);
+      ctx.fill();
+
+      ctx.save();
+      ctx.translate(offsetX, offsetY);
+      ctx.scale(scaleView, scaleView);
+      if (screenShake > 0) {
+        const mag = screenShake * 11;
+        ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
+      }
+
+      const vl = -offsetX / scaleView - 40;
+      const vt = -offsetY / scaleView - 40;
+      const vr = (cssW - offsetX) / scaleView + 40;
+      const vb = (cssH - offsetY) / scaleView + 40;
+      const vw = vr - vl;
+      const vh = vb - vt;
+      const isFinalTen = timeRemaining <= FEVER_THRESHOLD && countdownRemaining <= 0;
+
+      // Riverbed Lagoon Gradient edge-to-edge (zero fillRect!)
       const bg = ctx.createLinearGradient(0, vt, 0, vb);
-      bg.addColorStop(0, '#052946');
-      bg.addColorStop(0.5, '#0B5176');
+      bg.addColorStop(0, isFinalTen ? '#083344' : '#052946');
+      bg.addColorStop(0.5, isFinalTen ? '#0E7490' : '#0B5176');
       bg.addColorStop(1, '#042540');
       ctx.fillStyle = bg;
-      ctx.fillRect(vl, vt, vw, vh);
+      tracePolygonPath(ctx, vl, vt, vr, vb);
+      ctx.fill();
 
       // Sunlit River Current Ribbons
       ctx.save();
       for (let i = 0; i < 6; i++) {
-        const yBase = 85 + i * 86;
-        ctx.strokeStyle = i % 2 === 0 ? 'rgba(125,211,252,0.11)' : 'rgba(56,189,248,0.08)';
+        const yBase = 78 + i * 82;
+        ctx.strokeStyle = i % 2 === 0 ? 'rgba(125,211,252,0.12)' : 'rgba(56,189,248,0.08)';
         ctx.lineWidth = 18;
         ctx.lineCap = 'round';
         ctx.beginPath();
-        for (let x = vl - 40; x <= vr + 40; x += 40) {
-          const y = yBase + Math.sin(x * 0.012 + nowSec * 2.2 + i) * 18;
-          if (x === vl - 40) ctx.moveTo(x, y);
+        for (let x = vl; x <= vr; x += 40) {
+          const y = yBase + Math.sin(x * 0.012 + nowSec * (isFinalTen ? 3.0 : 2.2) + i) * 18;
+          if (x === vl) ctx.moveTo(x, y);
           else ctx.lineTo(x, y);
         }
         ctx.stroke();
@@ -713,7 +815,7 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
         ctx.save();
         const yEdge = isTop ? vt : vb;
         const dir = isTop ? 1 : -1;
-        const bankGrad = ctx.createLinearGradient(0, yEdge, 0, yEdge + dir * 36);
+        const bankGrad = ctx.createLinearGradient(0, yEdge, 0, yEdge + dir * 48);
         bankGrad.addColorStop(0, '#14532D');
         bankGrad.addColorStop(1, '#1E3A2F');
         ctx.fillStyle = bankGrad;
@@ -721,18 +823,31 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
         ctx.moveTo(vl, yEdge);
         for (let x = vl; x <= vr + 52; x += 52) {
           const wave = Math.sin(x * 0.04 + (isTop ? 0 : 2.1)) * 7;
-          ctx.lineTo(x, yEdge + dir * (26 + wave));
+          ctx.lineTo(x, yEdge + dir * (40 + wave));
         }
         ctx.lineTo(vr, yEdge);
         ctx.closePath();
         ctx.fill();
-        ctx.strokeStyle = 'rgba(134,239,172,0.35)';
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 3;
         ctx.stroke();
         ctx.restore();
       };
       drawBank(true);
       drawBank(false);
+
+      if (isFinalTen) {
+        ctx.save();
+        ctx.font = '900 18px "Outfit", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 5;
+        const fText = 'FRENZY CURRENT · 2X POINTS!';
+        ctx.strokeText(fText, ARENA_W * 0.5, 42);
+        ctx.fillStyle = '#FDE047';
+        ctx.fillText(fText, ARENA_W * 0.5, 42);
+        ctx.restore();
+      }
 
       // Ambient Rising Bubbles
       ambientBubbles.forEach((b) => {
@@ -751,21 +866,21 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
       whirlpools.forEach((w) => {
         ctx.save();
         ctx.translate(w.x, w.y);
-        const wGrad = ctx.createRadialGradient(0, 0, 4, 0, 0, w.radius + 14);
+        const wGrad = ctx.createRadialGradient(0, 0, 4, 0, 0, w.radius + 16);
         wGrad.addColorStop(0, '#020617');
-        wGrad.addColorStop(0.55, 'rgba(30,64,175,0.55)');
+        wGrad.addColorStop(0.55, 'rgba(30,64,175,0.58)');
         wGrad.addColorStop(1, 'rgba(56,189,248,0)');
         ctx.fillStyle = wGrad;
         ctx.beginPath();
-        ctx.arc(0, 0, w.radius + 14, 0, Math.PI * 2);
+        ctx.arc(0, 0, w.radius + 16, 0, Math.PI * 2);
         ctx.fill();
 
         ctx.rotate(w.rot);
         for (let arm = 0; arm < 3; arm++) {
           ctx.save();
           ctx.rotate((Math.PI * 2 * arm) / 3);
-          ctx.strokeStyle = 'rgba(186,230,253,0.65)';
-          ctx.lineWidth = 3;
+          ctx.strokeStyle = 'rgba(186,230,253,0.72)';
+          ctx.lineWidth = 3.2;
           ctx.lineCap = 'round';
           ctx.beginPath();
           for (let t = 0.2; t <= 1; t += 0.1) {
@@ -785,6 +900,26 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
       // Loot
       loots.forEach((l) => drawBaitFish(l, nowSec));
 
+      // Dash wake trails
+      players.forEach((p) => {
+        if (p.trail.length >= 2) {
+          ctx.save();
+          for (let i = 1; i < p.trail.length; i++) {
+            const pt = p.trail[i];
+            const prev = p.trail[i - 1];
+            ctx.strokeStyle = p.dashTimer > 0 ? '#BAE6FD' : p.color;
+            ctx.globalAlpha = (i / p.trail.length) * (p.dashTimer > 0 ? 0.36 : 0.18);
+            ctx.lineWidth = 7 + (i / p.trail.length) * 14;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(prev.x, prev.y);
+            ctx.lineTo(pt.x, pt.y);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+      });
+
       // Players
       players.forEach((p) => drawPiranha(p, nowSec));
 
@@ -795,16 +930,19 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
         ctx.globalAlpha = alpha;
         if (pt.kind === 'ring') {
           ctx.strokeStyle = pt.color;
-          ctx.lineWidth = 3;
-          const r = pt.radius + (1 - alpha) * 34;
+          ctx.lineWidth = 3.6;
+          const r = pt.radius + (1 - alpha) * 42;
           ctx.beginPath();
           ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
           ctx.stroke();
         } else {
           ctx.fillStyle = pt.color;
+          ctx.strokeStyle = '#090514';
+          ctx.lineWidth = 1.2;
           ctx.beginPath();
           ctx.arc(pt.x, pt.y, pt.radius, 0, Math.PI * 2);
           ctx.fill();
+          ctx.stroke();
         }
         ctx.restore();
       });
@@ -813,17 +951,19 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
       floatingTexts.forEach((ft) => {
         ctx.save();
         ctx.globalAlpha = Math.min(1, ft.life * 1.5);
-        ctx.font = '900 18px ui-sans-serif, system-ui, sans-serif';
+        ctx.translate(ft.x, ft.y);
+        ctx.scale(ft.scale, ft.scale);
+        ctx.font = '900 19px "Outfit", sans-serif';
         ctx.textAlign = 'center';
-        ctx.strokeStyle = 'rgba(2,6,23,0.85)';
-        ctx.lineWidth = 4;
-        ctx.strokeText(ft.text, ft.x, ft.y);
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 5;
+        ctx.strokeText(ft.text, 0, 0);
         ctx.fillStyle = ft.color;
-        ctx.fillText(ft.text, ft.x, ft.y);
+        ctx.fillText(ft.text, 0, 0);
         ctx.restore();
       });
 
-      endFullStage(ctx);
+      ctx.restore();
     };
 
     const tick = (now: number) => {
@@ -832,34 +972,41 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
       const nowSec = now / 1000;
 
       if (!isPausedRef.current && !finished) {
+        if (screenShake > 0) screenShake = Math.max(0, screenShake - dt * 2.4);
+
         if (countdownRemaining > 0) {
           countdownRemaining -= dt;
           const step = Math.ceil(countdownRemaining / 0.85);
           const nextText = step > 0 ? String(step) : 'CHOMP!';
           if (step !== lastCountdown && step > 0) {
             lastCountdown = step;
-            soundEngine.playClick();
+            soundEngine.playCountdownTick(false);
           }
           setCountdownText(countdownRemaining <= 0.4 ? 'CHOMP!' : nextText);
           if (countdownRemaining <= 0) {
             setCountdownText('');
-            soundEngine.playStartGame();
+            soundEngine.playCountdownTick(true);
           }
         } else {
           timeRemaining = Math.max(0, timeRemaining - dt);
-          const isFinalTen = timeRemaining <= 10;
+          const isFinalTen = timeRemaining <= FEVER_THRESHOLD;
+          const feverMult = isFinalTen ? 2 : 1;
 
           if (isFinalTen && !frenzyAnnounced) {
             frenzyAnnounced = true;
-            soundEngine.playPowerUp();
-            if (floatingTexts.length >= 14) floatingTexts.shift();
+            setIsFeverHud(true);
+            screenShake = 0.55;
+            soundEngine.playFrenzyAlert();
+            addBurst(ARENA_W / 2, ARENA_H / 2, '#FACC15', 22, true);
+            if (floatingTexts.length >= 16) floatingTexts.shift();
             floatingTexts.push({
               x: ARENA_W / 2,
               y: ARENA_H / 2 - 20,
               vy: -26,
-              text: 'FRENZY CURRENT · 2X POINTS!',
+              text: 'FRENZY CURRENT · 2X!',
               color: '#FDE047',
               life: 1.8,
+              scale: 1.38,
             });
           }
 
@@ -868,8 +1015,8 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
             w.rot += dt * 3.1;
             w.x += w.vx * dt;
             w.y += w.vy * dt;
-            if (w.x < 160 || w.x > ARENA_W - 160) w.vx *= -1;
-            if (w.y < 120 || w.y > ARENA_H - 120) w.vy *= -1;
+            if (w.x < 140 || w.x > ARENA_W - 140) w.vx *= -1;
+            if (w.y < 110 || w.y > ARENA_H - 110) w.vy *= -1;
           });
 
           // Loot update & respawn
@@ -881,13 +1028,12 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
           loots.forEach((l) => {
             l.x += l.vx * dt;
             l.y += l.vy * dt;
-            if (l.x < 65 || l.x > ARENA_W - 65) l.vx *= -1;
-            if (l.y < 65 || l.y > ARENA_H - 65) l.vy *= -1;
+            if (l.x < 56 || l.x > ARENA_W - 56) l.vx *= -1;
+            if (l.y < 58 || l.y > ARENA_H - 58) l.vy *= -1;
           });
 
           const keys = keysHeldRef.current;
 
-          // Player updates
           players.forEach((p) => {
             p.chompTimer = Math.max(0, p.chompTimer - dt);
             p.dashTimer = Math.max(0, p.dashTimer - dt);
@@ -906,7 +1052,6 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
               let iy = 0;
 
               if (p.isAi) {
-                // Smart AI hunts best weighted bait/pearl & avoids whirlpools
                 let bestScore = -Infinity;
                 let targetX = ARENA_W / 2;
                 let targetY = ARENA_H / 2;
@@ -986,7 +1131,7 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
               const mag = Math.hypot(ix, iy);
               if (p.dashTimer <= 0) {
                 if (mag > 0.1) {
-                  const maxSpd = p.frenzyTimer > 0 ? 375 : 310;
+                  const maxSpd = p.frenzyTimer > 0 ? 380 : 315;
                   const targetVx = (ix / mag) * maxSpd;
                   const targetVy = (iy / mag) * maxSpd;
                   p.vx += (targetVx - p.vx) * Math.min(1, dt * 10);
@@ -1011,12 +1156,14 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
               if (d < w.radius + 14 && p.invulnTimer <= 0 && p.dashTimer <= 0) {
                 p.stunTimer = 0.65;
                 p.invulnTimer = 1.4;
+                p.combo = 0;
                 p.score = Math.max(0, p.score - 15);
-                p.vx = -(dx / d) * 280;
-                p.vy = -(dy / d) * 280;
+                p.vx = -(dx / d) * 290;
+                p.vy = -(dy / d) * 290;
+                screenShake = Math.max(screenShake, 0.36);
                 soundEngine.playMeteorHit();
-                addBurst(p.x, p.y, '#38BDF8', 14, true);
-                if (floatingTexts.length >= 14) floatingTexts.shift();
+                addBurst(p.x, p.y, '#38BDF8', 16, true);
+                if (floatingTexts.length >= 16) floatingTexts.shift();
                 floatingTexts.push({
                   x: p.x,
                   y: p.y - 30,
@@ -1024,48 +1171,58 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
                   text: '-15 SPIN!',
                   color: '#FB7185',
                   life: 0.95,
+                  scale: 1.12,
                 });
               }
             });
 
-            p.x = Math.max(54, Math.min(ARENA_W - 54, p.x + p.vx * dt));
-            p.y = Math.max(58, Math.min(ARENA_H - 58, p.y + p.vy * dt));
+            p.x = Math.max(48, Math.min(ARENA_W - 48, p.x + p.vx * dt));
+            p.y = Math.max(54, Math.min(ARENA_H - 54, p.y + p.vy * dt));
+            p.trail.push({ x: p.x, y: p.y });
+            if (p.trail.length > 8) p.trail.shift();
 
-            // Eat loot
-            const biteR = p.dashTimer > 0 ? 44 : 35;
+            // Eat loot with streak multiplier
+            const biteR = p.dashTimer > 0 ? 48 : 38;
             for (let i = loots.length - 1; i >= 0; i--) {
               const l = loots[i];
               if (Math.hypot(l.x - p.x, l.y - p.y) <= biteR + l.radius) {
-                const mult = isFinalTen ? 2 : 1;
-                const pts = l.points * mult;
+                p.combo += 1;
+                const streakMult = Math.min(4, Math.max(1, p.combo + (p.combo > 0 ? 1 : 0)));
+                if (streakMult > p.maxCombo) p.maxCombo = streakMult;
+                const pts = l.points * streakMult * feverMult;
                 p.score += pts;
                 p.chomps += 1;
-                p.chompTimer = 0.25;
+                p.chompTimer = 0.28;
                 if (l.kind === 'pearl') {
                   p.pearls += 1;
                   p.frenzyTimer = 3.2;
+                  screenShake = Math.max(screenShake, 0.24);
                   soundEngine.playStarCatch(true);
-                  addBurst(l.x, l.y, '#F472B6', 18, true);
-                  if (floatingTexts.length >= 14) floatingTexts.shift();
+                  if (streakMult >= 2) soundEngine.playStreakChime(streakMult);
+                  addBurst(l.x, l.y, '#F472B6', 20, true);
+                  if (floatingTexts.length >= 16) floatingTexts.shift();
                   floatingTexts.push({
                     x: l.x,
-                    y: l.y - 18,
+                    y: l.y - 20,
                     vy: -42,
-                    text: `+${pts} PEARL!`,
+                    text: `+${pts} PEARL x${streakMult}!`,
                     color: '#FDE047',
                     life: 1.05,
+                    scale: 1.18,
                   });
                 } else {
                   soundEngine.playPiranhaChomp();
-                  addBurst(l.x, l.y, '#FBBF24', 9, false);
-                  if (floatingTexts.length >= 14) floatingTexts.shift();
+                  if (streakMult >= 2) soundEngine.playStreakChime(streakMult);
+                  addBurst(l.x, l.y, '#FBBF24', 11, false);
+                  if (floatingTexts.length >= 16) floatingTexts.shift();
                   floatingTexts.push({
                     x: l.x,
-                    y: l.y - 14,
+                    y: l.y - 16,
                     vy: -36,
-                    text: `+${pts}`,
+                    text: streakMult >= 2 ? `x${streakMult} +${pts}` : `+${pts}`,
                     color: '#FEF08A',
-                    life: 0.75,
+                    life: 0.78,
+                    scale: streakMult >= 2 ? 1.1 : 1.0,
                   });
                 }
                 loots.splice(i, 1);
@@ -1073,7 +1230,7 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
             }
           });
 
-          // Piranha-to-piranha bump
+          // Piranha-to-piranha bump (soft push for 2v2 teammates, heavy clash for rivals)
           for (let i = 0; i < players.length; i++) {
             for (let j = i + 1; j < players.length; j++) {
               const a = players[i];
@@ -1081,27 +1238,29 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
               const dx = b.x - a.x;
               const dy = b.y - a.y;
               const dist = Math.hypot(dx, dy) || 1;
-              if (dist < 56) {
+              if (dist < 62) {
                 const nx = dx / dist;
                 const ny = dy / dist;
-                const push = (56 - dist) * 0.55;
+                const push = (62 - dist) * 0.55;
                 a.x -= nx * push;
                 a.y -= ny * push;
                 b.x += nx * push;
                 b.y += ny * push;
-                const dashA = a.dashTimer > 0 ? 340 : 180;
-                const dashB = b.dashTimer > 0 ? 340 : 180;
-                a.vx -= nx * dashB;
-                a.vy -= ny * dashB;
-                b.vx += nx * dashA;
-                b.vy += ny * dashA;
-                soundEngine.playClash(1);
-                addBurst((a.x + b.x) / 2, (a.y + b.y) / 2, '#E0F2FE', 6, false);
+                if (!isTeammate(a.id, b.id)) {
+                  const dashA = a.dashTimer > 0 ? 350 : 185;
+                  const dashB = b.dashTimer > 0 ? 350 : 185;
+                  a.vx -= nx * dashB;
+                  a.vy -= ny * dashB;
+                  b.vx += nx * dashA;
+                  b.vy += ny * dashA;
+                  if (a.dashTimer > 0 || b.dashTimer > 0) screenShake = Math.max(screenShake, 0.22);
+                  soundEngine.playClash(1);
+                  addBurst((a.x + b.x) / 2, (a.y + b.y) / 2, '#E0F2FE', 8, false);
+                }
               }
             }
           }
 
-          // Particles & floating texts update
           for (let i = particles.length - 1; i >= 0; i--) {
             const pt = particles[i];
             pt.life -= dt;
@@ -1148,6 +1307,8 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
   }, [matchSeed, onMatchComplete, playerCount, selectedMode, togglePause]);
 
   const startRoundPad = (slotId: 1 | 2 | 3 | 4, e: React.PointerEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    soundEngine.unlockNow();
     e.currentTarget.setPointerCapture(e.pointerId);
     padOriginRef.current[slotId] = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
     padSteerRef.current[slotId] = { x: 0, y: 0 };
@@ -1175,6 +1336,7 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
     if (!hud || hud.isAi) return null;
     const slot = PLAYER_SLOTS.find((s) => s.id === slotId)!;
     const pressed = Boolean(pressedPads[slotId]);
+    const mult = Math.min(4, Math.max(1, hud.combo + (hud.combo > 0 ? 1 : 0)));
 
     return (
       <button
@@ -1200,6 +1362,11 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
         <div className="flex items-center gap-1 text-sm sm:text-base">
           <Fish className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
+          {mult >= 2 && (
+            <span className="rounded-full bg-amber-300 px-1.5 text-[10px] font-black text-slate-950">
+              x{mult}
+            </span>
+          )}
         </div>
         <span className="mt-0.5 inline-flex items-center gap-1 text-[11px] sm:text-xs font-bold opacity-95 tabular-nums">
           <Hand className="h-3 w-3" aria-hidden="true" />
@@ -1224,7 +1391,7 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
           <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
             <span
               className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-xs font-extrabold tabular-nums shadow-xs ${
-                timeLeft <= 10
+                isFeverHud
                   ? 'border-amber-400 bg-rose-950 text-amber-300 animate-pulse'
                   : 'border-cyan-400/50 bg-[#141824] text-cyan-200'
               }`}
@@ -1232,33 +1399,43 @@ export const PiranhaRushGame: React.FC<ActiveGameProps> = ({
               <Timer className="h-3 w-3 text-cyan-300" />
               {timeLeft}s
             </span>
-            {hudPlayers.map((p) => (
-              <div
-                key={p.id}
-                className="flex items-center gap-1.5 rounded-full border bg-[#141824] px-2 py-0.5 font-mono text-xs font-extrabold tabular-nums text-white shadow-xs"
-                style={{ borderColor: p.color }}
-              >
-                <span
-                  className={`player-badge-round p${p.id} flex h-5 w-5 items-center justify-center text-[10px] font-extrabold`}
-                  style={{
-                    color: p.id === 4 ? '#422006' : p.id === 3 ? '#052E16' : '#FFFFFF',
-                  }}
+            {isFeverHud && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-500/20 px-2 py-0.5 font-display text-[11px] font-extrabold text-amber-200 animate-pulse">
+                <Zap className="h-3 w-3 text-amber-300" />
+                FRENZY 2X
+              </span>
+            )}
+            {hudPlayers.map((p) => {
+              const mult = Math.min(4, Math.max(1, p.combo + (p.combo > 0 ? 1 : 0)));
+              return (
+                <div
+                  key={p.id}
+                  className="flex items-center gap-1.5 rounded-full border bg-[#141824] px-2 py-0.5 font-mono text-xs font-extrabold tabular-nums text-white shadow-xs"
+                  style={{ borderColor: p.color }}
                 >
-                  {p.isAi ? 'AI' : `P${p.id}`}
-                </span>
-                <span>{p.score}</span>
-                {p.frenzyTimer > 0 && <Zap className="h-3 w-3 text-amber-300" />}
-              </div>
-            ))}
+                  <span
+                    className={`player-badge-round p${p.id} flex h-5 w-5 items-center justify-center text-[10px] font-extrabold`}
+                    style={{
+                      color: p.id === 4 ? '#422006' : p.id === 3 ? '#052E16' : '#FFFFFF',
+                    }}
+                  >
+                    {p.isAi ? 'AI' : `P${p.id}`}
+                  </span>
+                  <span>{p.score}</span>
+                  {mult >= 2 && (
+                    <span className="inline-flex items-center gap-0.5 text-[10px] text-amber-300">
+                      <Flame className="h-3 w-3" />x{mult}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
           </div>
         }
       />
 
       <div className="relative flex flex-1 w-full h-full overflow-hidden">
-        <canvas
-          ref={canvasRef}
-          className="block h-full w-full"
-        />
+        <canvas ref={canvasRef} className="block h-full w-full touch-none" />
 
         {countdownText && (
           <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">

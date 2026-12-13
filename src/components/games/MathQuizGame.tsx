@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Calculator, Flame, Hand, Timer } from 'lucide-react';
+import { Calculator, Flame, Hand, Timer, Zap } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
+import { syncCanvasBitmap } from '../../utils/canvasStage';
 import { soundEngine } from '../../utils/sound';
-import { beginFullStage, clientToArena, endFullStage } from '../../utils/canvasStage';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
 import { GameTopBar } from './GameTopBar';
@@ -46,9 +46,79 @@ interface QuizBanner {
   timer: number;
 }
 
-const ARENA_W = 1040;
-const ARENA_H = 600;
+const ARENA_W = 860;
+const ARENA_H = 560;
 const MATCH_DURATION = 48;
+const FEVER_THRESHOLD = 10;
+
+function computeSafeStage(cssW: number, cssH: number, playerCount: number) {
+  let padSide = 10;
+  let padTop = 8;
+  let padBot = cssW >= 640 ? 124 : 114;
+  if (playerCount >= 2) {
+    const wingW = Math.max(1, cssW - 244);
+    const wingH = Math.max(1, cssH - 16);
+    const sWing = Math.min(wingW / ARENA_W, wingH / ARENA_H);
+    const bandTop = cssW >= 640 ? 122 : 114;
+    const bandW = Math.max(1, cssW - 20);
+    const bandH = Math.max(1, cssH - bandTop * 2);
+    const sBand = Math.min(bandW / ARENA_W, bandH / ARENA_H);
+    if (wingW >= 320 && sWing >= sBand) {
+      padSide = cssW >= 640 ? 124 : 114;
+      padTop = 8;
+      padBot = 8;
+    } else {
+      padSide = 10;
+      padTop = bandTop;
+      padBot = bandTop;
+    }
+  }
+  const availW = Math.max(1, cssW - padSide * 2);
+  const availH = Math.max(1, cssH - padTop - padBot);
+  const scaleView = Math.min(availW / ARENA_W, availH / ARENA_H);
+  const offsetX = padSide + (availW - ARENA_W * scaleView) * 0.5;
+  const offsetY = padTop + (availH - ARENA_H * scaleView) * 0.5;
+  return { scaleView, offsetX, offsetY };
+}
+
+function tracePolygonPath(
+  ctx: CanvasRenderingContext2D,
+  left: number,
+  top: number,
+  right: number,
+  bottom: number
+) {
+  ctx.beginPath();
+  ctx.moveTo(left, top);
+  ctx.lineTo(right, top);
+  ctx.lineTo(right, bottom);
+  ctx.lineTo(left, bottom);
+  ctx.closePath();
+}
+
+function traceCushionPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  bow = 14
+) {
+  const cx = x + w * 0.5;
+  const cy = y + h * 0.5;
+  const r = Math.min(28, w * 0.14, h * 0.24);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.quadraticCurveTo(cx, y - bow * 0.45, x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.quadraticCurveTo(x + w + bow * 0.35, cy, x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.quadraticCurveTo(cx, y + h + bow * 0.45, x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.quadraticCurveTo(x - bow * 0.35, cy, x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
 
 function generateMathQuestion(round: number): MathQuestion {
   const tier = Math.min(3, Math.floor(round / 4));
@@ -120,6 +190,7 @@ export const MathQuizGame: React.FC<ActiveGameProps> = ({
   const [matchSeed, setMatchSeed] = useState(0);
   const [countdownText, setCountdownText] = useState('3');
   const [timeLeft, setTimeLeft] = useState(MATCH_DURATION);
+  const [isFeverHud, setIsFeverHud] = useState(false);
   const [hudPlayers, setHudPlayers] = useState<QuizPlayer[]>([]);
   const [result, setResult] = useState<MatchResult | null>(null);
   const [isPaused, setIsPaused] = useState(false);
@@ -154,6 +225,7 @@ export const MathQuizGame: React.FC<ActiveGameProps> = ({
     isPausedRef.current = false;
     setIsPaused(false);
     setResult(null);
+    setIsFeverHud(false);
     setCountdownText('3');
     setTimeLeft(MATCH_DURATION);
     setMatchSeed((s) => s + 1);
@@ -183,49 +255,60 @@ export const MathQuizGame: React.FC<ActiveGameProps> = ({
     });
 
     const cardRects = [
-      { x: 175, y: 280, w: 325, h: 120, label: 'A' },
-      { x: 540, y: 280, w: 325, h: 120, label: 'B' },
-      { x: 175, y: 422, w: 325, h: 120, label: 'C' },
-      { x: 540, y: 422, w: 325, h: 120, label: 'D' },
+      { x: 64, y: 244, w: 344, h: 132, label: 'A', tint: '#0EA5E9' },
+      { x: 452, y: 244, w: 344, h: 132, label: 'B', tint: '#8B5CF6' },
+      { x: 64, y: 398, w: 344, h: 132, label: 'C', tint: '#F59E0B' },
+      { x: 452, y: 398, w: 344, h: 132, label: 'D', tint: '#10B981' },
     ];
 
     let qNum = 1;
     let currentQ = generateMathQuestion(qNum);
+    let questionAge = 0;
     let questionSolvedPause = 0;
-    let aiThinkTimer = 1.45 + Math.random() * 0.75;
+    let aiThinkTimer = 1.35 + Math.random() * 0.65;
     let flashCardIdx = -1;
     let flashCardColor = '#10B981';
+    let screenShake = 0;
+    let elapsed = 0;
     const particles: QuizParticle[] = [];
+    const shockwaves: Array<{ x: number; y: number; r: number; maxR: number; color: string; life: number }> = [];
     const banner: QuizBanner = { text: '', color: '#FDE047', timer: 0 };
 
-    const addBurst = (x: number, y: number, color: string, count = 16) => {
+    const addBurst = (x: number, y: number, color: string, count = 20) => {
       for (let i = 0; i < count; i++) {
-        if (particles.length >= 90) particles.shift();
+        if (particles.length >= 110) particles.shift();
         const a = (Math.PI * 2 * i) / count + Math.random() * 0.3;
-        const s = 80 + Math.random() * 170;
+        const s = 90 + Math.random() * 210;
         particles.push({
           x,
           y,
           vx: Math.cos(a) * s,
           vy: Math.sin(a) * s,
-          r: 3 + Math.random() * 4,
-          color,
+          r: 3.5 + Math.random() * 4.5,
+          color: i % 4 === 0 ? '#FFFFFF' : color,
           life: 0.45 + Math.random() * 0.3,
           maxLife: 0.75,
         });
       }
     };
 
+    const spawnRing = (x: number, y: number, color: string, maxR = 115) => {
+      if (shockwaves.length >= 18) shockwaves.shift();
+      shockwaves.push({ x, y, r: 16, maxR, color, life: 0.35 });
+    };
+
     const syncHud = () => setHudPlayers(players.map((p) => ({ ...p })));
     syncHud();
+    soundEngine.playCountdownTick(false);
 
     let lastCountdown = 3;
-    let countdownRemaining = 2.6;
+    let countdownRemaining = 2.0;
     let timeRemaining = MATCH_DURATION;
     let hudTimer = 0;
     let lightningAnnounced = false;
     let finished = false;
     let rafId = 0;
+    let countdownClearTimer: number | null = null;
     let prevTime = performance.now();
 
     const finalizeMatch = () => {
@@ -307,22 +390,31 @@ export const MathQuizGame: React.FC<ActiveGameProps> = ({
         p.streak += 1;
         if (p.streak > p.maxStreak) p.maxStreak = p.streak;
         p.correctCount += 1;
-        const pts = (25 + Math.min(4, p.streak - 1) * 5) * (isFinalTen ? 2 : 1);
+        const streakMult = Math.min(4, Math.max(1, p.streak));
+        const speedBonus = questionAge <= 2.4 ? 10 : 0;
+        const feverMult = isFinalTen ? 2 : 1;
+        const pts = (25 + speedBonus) * streakMult * feverMult;
         p.score += pts;
+
         soundEngine.playMathCorrect(p.streak);
-        addBurst(cx, cy, '#34D399', 20);
+        if (streakMult >= 2) soundEngine.playStreakChime(streakMult);
+        addBurst(cx, cy, '#34D399', 24);
+        spawnRing(cx, cy, '#4ADE80', 130);
+        screenShake = Math.max(screenShake, 0.24);
         flashCardIdx = chosenIdx;
         flashCardColor = '#10B981';
-        questionSolvedPause = 0.68;
-        banner.text = `${p.name}: +${pts}${p.streak >= 2 ? ` (x${p.streak} STREAK!)` : '!'}`;
+        questionSolvedPause = 0.65;
+        banner.text = `${p.name}: +${pts}${streakMult >= 2 ? ` · x${streakMult} STREAK!` : speedBonus > 0 ? ' · SPEED!' : '!'}`;
         banner.color = '#6EE7B7';
-        banner.timer = 1.0;
+        banner.timer = 1.05;
       } else {
         p.streak = 0;
-        p.lockTimer = 1.15;
+        p.lockTimer = 1.05;
         p.score = Math.max(0, p.score - 10);
         soundEngine.playMathWrong();
-        addBurst(cx, cy, '#FB7185', 10);
+        addBurst(cx, cy, '#FB7185', 14);
+        spawnRing(cx, cy, '#FB7185', 95);
+        screenShake = Math.max(screenShake, 0.28);
         flashCardIdx = chosenIdx;
         flashCardColor = '#E11D48';
         banner.text = `${p.name}: -10 WRONG!`;
@@ -343,7 +435,7 @@ export const MathQuizGame: React.FC<ActiveGameProps> = ({
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat) return;
-      if (e.code === 'Escape') {
+      if (e.code === 'Escape' || e.code === 'KeyP') {
         togglePause();
         return;
       }
@@ -393,8 +485,12 @@ export const MathQuizGame: React.FC<ActiveGameProps> = ({
     };
 
     const onCanvasDown = (e: PointerEvent) => {
+      soundEngine.unlockNow();
       if (playerCount !== 1 || countdownRemaining > 0 || isPausedRef.current || finished) return;
-      const { x, y } = clientToArena(canvas, e.clientX, e.clientY, ARENA_W, ARENA_H);
+      const rect = canvas.getBoundingClientRect();
+      const safe = computeSafeStage(Math.max(1, rect.width), Math.max(1, rect.height), playerCount);
+      const x = (e.clientX - rect.left - safe.offsetX) / safe.scaleView;
+      const y = (e.clientY - rect.top - safe.offsetY) / safe.scaleView;
       cardRects.forEach((c, idx) => {
         if (x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h) {
           buzzQueueRef.current[1] = idx;
@@ -406,154 +502,259 @@ export const MathQuizGame: React.FC<ActiveGameProps> = ({
     canvas.addEventListener('pointerdown', onCanvasDown);
 
     const renderScene = () => {
-      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, '#031317');
-      // Emerald Game-Show Studio Background
-      const bg = ctx.createRadialGradient(
-        ARENA_W / 2,
-        160,
-        40,
-        ARENA_W / 2,
-        ARENA_H / 2,
-        Math.max(stage.visibleW, stage.visibleH) * 0.65
-      );
-      bg.addColorStop(0, '#0E4B41');
-      bg.addColorStop(0.6, '#072826');
-      bg.addColorStop(1, '#031317');
-      ctx.fillStyle = bg;
-      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
+      const { cssW, cssH, dpr } = syncCanvasBitmap(canvas);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      // Subtle Stage Spotlight Rays
+      const isFinalTen = timeRemaining <= FEVER_THRESHOLD && countdownRemaining <= 0;
+
+      // Full-Bleed Quiz Show Studio Background
+      const bg = ctx.createRadialGradient(
+        cssW * 0.5,
+        cssH * 0.25,
+        24,
+        cssW * 0.5,
+        cssH * 0.5,
+        Math.max(cssW, cssH) * 0.72
+      );
+      bg.addColorStop(0, isFinalTen ? '#3B1136' : '#0E4B41');
+      bg.addColorStop(0.55, isFinalTen ? '#1D0928' : '#072826');
+      bg.addColorStop(1, '#040914');
+      ctx.fillStyle = bg;
+      tracePolygonPath(ctx, 0, 0, cssW, cssH);
+      ctx.fill();
+
+      // Animated Sweeping Stage Spotlight Beams
       ctx.save();
       for (let i = -2; i <= 2; i++) {
-        ctx.fillStyle = 'rgba(52, 211, 153, 0.05)';
+        const sway = Math.sin(elapsed * 1.4 + i) * cssW * 0.04;
+        ctx.fillStyle = isFinalTen ? 'rgba(250, 204, 21, 0.055)' : 'rgba(52, 211, 153, 0.05)';
         ctx.beginPath();
-        ctx.moveTo(ARENA_W / 2 + i * 90, stage.visibleTop);
-        ctx.lineTo(ARENA_W / 2 + i * 240 - 75, stage.visibleBottom);
-        ctx.lineTo(ARENA_W / 2 + i * 240 + 75, stage.visibleBottom);
+        ctx.moveTo(cssW * 0.5 + i * 70, 0);
+        ctx.lineTo(cssW * 0.5 + i * 210 + sway - 70, cssH);
+        ctx.lineTo(cssW * 0.5 + i * 210 + sway + 70, cssH);
         ctx.closePath();
         ctx.fill();
       }
       ctx.restore();
 
-      // Chalkboard Equation Plaque
-      const boardX = 175;
-      const boardY = 48;
-      const boardW = 690;
-      const boardH = 195;
+      const safe = computeSafeStage(cssW, cssH, playerCount);
+      const shakeX = screenShake > 0 ? (Math.random() - 0.5) * screenShake * 18 : 0;
+      const shakeY = screenShake > 0 ? (Math.random() - 0.5) * screenShake * 18 : 0;
 
-      // Wooden Chalkboard Frame
-      ctx.fillStyle = '#78350F';
-      ctx.beginPath();
-      ctx.roundRect(boardX - 10, boardY - 10, boardW + 20, boardH + 20, 28);
+      ctx.save();
+      ctx.translate(safe.offsetX + shakeX, safe.offsetY + shakeY);
+      ctx.scale(safe.scaleView, safe.scaleView);
+
+      // Sculpted Brass-Trimmed Game-Show Question Stage
+      const boardX = 64;
+      const boardY = 26;
+      const boardW = ARENA_W - 128;
+      const boardH = 186;
+
+      // Drop Shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.48)';
+      traceCushionPath(ctx, boardX - 4, boardY + 6, boardW + 8, boardH + 8, 16);
       ctx.fill();
 
-      const boardGrad = ctx.createLinearGradient(boardX, boardY, boardX, boardY + boardH);
-      boardGrad.addColorStop(0, '#064E3B');
-      boardGrad.addColorStop(1, '#022C22');
-      ctx.fillStyle = boardGrad;
-      ctx.beginPath();
-      ctx.roundRect(boardX, boardY, boardW, boardH, 22);
+      // Outer Wooden/Brass Bevel Frame
+      const frameGrad = ctx.createLinearGradient(boardX, boardY, boardX, boardY + boardH);
+      frameGrad.addColorStop(0, isFinalTen ? '#FACC15' : '#D97706');
+      frameGrad.addColorStop(1, '#78350F');
+      ctx.fillStyle = frameGrad;
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 4.5;
+      traceCushionPath(ctx, boardX - 8, boardY - 8, boardW + 16, boardH + 16, 16);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(110, 231, 183, 0.4)';
-      ctx.lineWidth = 3;
       ctx.stroke();
 
-      ctx.fillStyle = '#6EE7B7';
-      ctx.font = '800 14px ui-sans-serif, system-ui, sans-serif';
+      // Inner Slate Board
+      const boardGrad = ctx.createLinearGradient(boardX, boardY, boardX, boardY + boardH);
+      boardGrad.addColorStop(0, '#065F46');
+      boardGrad.addColorStop(1, '#022C22');
+      ctx.fillStyle = boardGrad;
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 3.2;
+      traceCushionPath(ctx, boardX, boardY, boardW, boardH, 14);
+      ctx.fill();
+      ctx.stroke();
+
+      // Top Question Tag & Speed Bonus Progress Arc
+      ctx.fillStyle = isFinalTen ? '#FDE047' : '#6EE7B7';
+      ctx.font = '900 14px Outfit, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(`QUESTION #${qNum} · FASTEST CORRECT ANSWER WINS!`, ARENA_W / 2, boardY + 34);
-
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = '900 58px ui-sans-serif, system-ui, sans-serif';
       ctx.textBaseline = 'middle';
-      ctx.fillText(currentQ.prompt, ARENA_W / 2, boardY + 118);
+      ctx.fillText(
+        isFinalTen
+          ? `QUESTION #${qNum} · LIGHTNING 2X POINTS!`
+          : `QUESTION #${qNum} · FAST SOLVE +10 SPEED BONUS`,
+        ARENA_W / 2,
+        boardY + 30
+      );
 
+      // Equation Display with Bold Outline
+      ctx.font = '900 62px Outfit, sans-serif';
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 7;
+      ctx.strokeText(currentQ.prompt, ARENA_W / 2, boardY + 104);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillText(currentQ.prompt, ARENA_W / 2, boardY + 104);
+
+      // Speed Bonus Curved Ribbon Bar at bottom of slate
+      const speedRatio = Math.max(0, 1 - questionAge / 2.4);
+      if (speedRatio > 0) {
+        ctx.strokeStyle = 'rgba(9, 5, 20, 0.65)';
+        ctx.lineWidth = 10;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(ARENA_W * 0.5 - 150, boardY + boardH - 22);
+        ctx.quadraticCurveTo(ARENA_W * 0.5, boardY + boardH - 16, ARENA_W * 0.5 + 150, boardY + boardH - 22);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#FACC15';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(ARENA_W * 0.5 - 150, boardY + boardH - 22);
+        ctx.quadraticCurveTo(
+          ARENA_W * 0.5 - 150 + 150 * speedRatio,
+          boardY + boardH - 18,
+          ARENA_W * 0.5 - 150 + 300 * speedRatio,
+          boardY + boardH - 22
+        );
+        ctx.stroke();
+      }
+
+      // Floating Feedback Pill
       if (banner.timer > 0 && banner.text) {
         ctx.save();
-        ctx.fillStyle = 'rgba(2, 6, 23, 0.86)';
-        ctx.beginPath();
-        ctx.roundRect(ARENA_W / 2 - 205, boardY + boardH - 22, 410, 36, 18);
-        ctx.fill();
+        ctx.fillStyle = '#090514';
         ctx.strokeStyle = banner.color;
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 3;
+        traceCushionPath(ctx, ARENA_W / 2 - 210, boardY + boardH - 6, 420, 36, 8);
+        ctx.fill();
         ctx.stroke();
         ctx.fillStyle = banner.color;
-        ctx.font = '900 16px ui-sans-serif, system-ui, sans-serif';
-        ctx.fillText(banner.text, ARENA_W / 2, boardY + boardH - 4);
+        ctx.font = '900 15px Outfit, sans-serif';
+        ctx.fillText(banner.text, ARENA_W / 2, boardY + boardH + 12);
         ctx.restore();
       }
 
-      // 4 Answer Option Cards
+      // 4 Sculpted Answer Option Pads
       cardRects.forEach((c, idx) => {
         const isFlashed = flashCardIdx === idx && questionSolvedPause > 0;
+        const targeting = players.filter((p) => !p.isAi && p.selectedOption === idx);
+
+        // 3D Cushion Shadow
+        ctx.fillStyle = 'rgba(0,0,0,0.48)';
+        traceCushionPath(ctx, c.x, c.y + 7, c.w, c.h, 12);
+        ctx.fill();
+
         const cardGrad = ctx.createLinearGradient(c.x, c.y, c.x, c.y + c.h);
         if (isFlashed) {
           cardGrad.addColorStop(0, flashCardColor);
           cardGrad.addColorStop(1, '#064E3B');
         } else {
-          cardGrad.addColorStop(0, '#1E293B');
+          cardGrad.addColorStop(0, '#334155');
+          cardGrad.addColorStop(0.55, '#1E293B');
           cardGrad.addColorStop(1, '#0F172A');
         }
         ctx.fillStyle = cardGrad;
-        ctx.beginPath();
-        ctx.roundRect(c.x, c.y, c.w, c.h, 22);
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 4.2;
+        traceCushionPath(ctx, c.x, c.y, c.w, c.h, 12);
         ctx.fill();
-
-        ctx.strokeStyle = isFlashed ? '#FFFFFF' : 'rgba(148, 163, 184, 0.55)';
-        ctx.lineWidth = isFlashed ? 4 : 2.5;
         ctx.stroke();
 
-        // Option Letter Pill (A/B/C/D)
-        ctx.fillStyle = 'rgba(16, 185, 129, 0.22)';
+        // Top gloss arc inside pad
+        ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+        ctx.lineWidth = 3;
         ctx.beginPath();
-        ctx.roundRect(c.x + 16, c.y + 18, 36, 36, 12);
-        ctx.fill();
-        ctx.fillStyle = '#6EE7B7';
-        ctx.font = '900 18px ui-sans-serif, system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(c.label, c.x + 34, c.y + 36);
+        ctx.moveTo(c.x + 28, c.y + 10);
+        ctx.quadraticCurveTo(c.x + c.w * 0.5, c.y + 2, c.x + c.w - 28, c.y + 10);
+        ctx.stroke();
 
-        // Answer Number
-        ctx.fillStyle = '#FFFFFF';
-        ctx.font = '900 44px ui-sans-serif, system-ui, sans-serif';
-        ctx.fillText(String(currentQ.options[idx]), c.x + c.w / 2 + 12, c.y + c.h / 2 + 4);
-
-        // Show player cursors pointing at this card
-        const targeting = players.filter((p) => !p.isAi && p.selectedOption === idx);
+        // Player highlight rings around pad
         targeting.forEach((tp, tIdx) => {
           ctx.strokeStyle = tp.color;
           ctx.lineWidth = 4;
-          ctx.beginPath();
-          ctx.roundRect(c.x - 4 - tIdx * 4, c.y - 4 - tIdx * 4, c.w + 8 + tIdx * 8, c.h + 8 + tIdx * 8, 25);
+          traceCushionPath(
+            ctx,
+            c.x - 5 - tIdx * 5,
+            c.y - 5 - tIdx * 5,
+            c.w + 10 + tIdx * 10,
+            c.h + 10 + tIdx * 10,
+            14
+          );
           ctx.stroke();
+        });
 
-          // Player badge chip on top-right corner of card
-          const bx = c.x + c.w - 28 - tIdx * 36;
-          const by = c.y + 20;
+        // Sculpted Option Letter Badge Circle (A/B/C/D)
+        const bx = c.x + 48;
+        const by = c.y + c.h * 0.5;
+        ctx.fillStyle = c.tint;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(bx, by, 23, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = '900 22px Outfit, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(c.label, bx, by + 1);
+
+        // Crisp Answer Number
+        ctx.font = '900 50px Outfit, sans-serif';
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 6;
+        ctx.strokeText(String(currentQ.options[idx]), c.x + c.w * 0.5 + 20, c.y + c.h * 0.5 + 2);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillText(String(currentQ.options[idx]), c.x + c.w * 0.5 + 20, c.y + c.h * 0.5 + 2);
+
+        // Targeting Player Chips along top-right edge
+        targeting.forEach((tp, tIdx) => {
+          const px = c.x + c.w - 28 - tIdx * 36;
+          const py = c.y + 24;
           ctx.fillStyle = tp.color;
+          ctx.strokeStyle = '#090514';
+          ctx.lineWidth = 2.6;
           ctx.beginPath();
-          ctx.arc(bx, by, 14, 0, Math.PI * 2);
+          ctx.arc(px, py, 15, 0, Math.PI * 2);
           ctx.fill();
-          ctx.strokeStyle = '#FFFFFF';
-          ctx.lineWidth = 1.6;
           ctx.stroke();
           ctx.fillStyle = tp.id === 4 ? '#422006' : tp.id === 3 ? '#052E16' : '#FFFFFF';
-          ctx.font = '900 10px ui-sans-serif, system-ui, sans-serif';
-          ctx.fillText(`P${tp.id}`, bx, by + 0.5);
+          ctx.font = '900 11px Outfit, sans-serif';
+          ctx.fillText(`P${tp.id}`, px, py + 0.5);
         });
       });
 
-      particles.forEach((pt) => {
+      // Shockwaves & Particles
+      for (const sw of shockwaves) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, sw.life * 2.5);
+        ctx.strokeStyle = sw.color;
+        ctx.lineWidth = 4.5;
+        ctx.beginPath();
+        ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      for (const pt of particles) {
         ctx.save();
         ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
         ctx.fillStyle = pt.color;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 1.4;
         ctx.beginPath();
         ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
         ctx.fill();
+        ctx.stroke();
         ctx.restore();
-      });
-      endFullStage(ctx);
+      }
+
+      ctx.restore();
     };
 
     const tick = (now: number) => {
@@ -561,28 +762,35 @@ export const MathQuizGame: React.FC<ActiveGameProps> = ({
       prevTime = now;
 
       if (!isPausedRef.current && !finished) {
+        elapsed += dt;
+        screenShake = Math.max(0, screenShake - dt * 2.4);
+
         if (countdownRemaining > 0) {
           countdownRemaining -= dt;
-          const step = Math.ceil(countdownRemaining / 0.85);
+          const step = Math.ceil(countdownRemaining / 0.65);
           if (step !== lastCountdown && step > 0) {
             lastCountdown = step;
-            soundEngine.playClick();
+            soundEngine.playCountdownTick(false);
           }
-          setCountdownText(countdownRemaining <= 0.4 ? 'SOLVE!' : step > 0 ? String(step) : 'SOLVE!');
+          setCountdownText(countdownRemaining <= 0.3 ? 'SOLVE!' : step > 0 ? String(step) : 'SOLVE!');
           if (countdownRemaining <= 0) {
             setCountdownText('');
-            soundEngine.playStartGame();
+            soundEngine.playCountdownTick(true);
+            if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
+            countdownClearTimer = window.setTimeout(() => setCountdownText(''), 400);
           }
         } else {
           timeRemaining = Math.max(0, timeRemaining - dt);
-          const isFinalTen = timeRemaining <= 10;
+          const isFinalTen = timeRemaining <= FEVER_THRESHOLD;
+          questionAge += dt;
 
           if (isFinalTen && !lightningAnnounced) {
             lightningAnnounced = true;
-            soundEngine.playPowerUp();
+            setIsFeverHud(true);
+            soundEngine.playFrenzyAlert();
             banner.text = 'LIGHTNING ROUND · 2X POINTS!';
             banner.color = '#FDE047';
-            banner.timer = 1.8;
+            banner.timer = 1.9;
           }
 
           banner.timer = Math.max(0, banner.timer - dt);
@@ -592,8 +800,9 @@ export const MathQuizGame: React.FC<ActiveGameProps> = ({
             if (questionSolvedPause <= 0) {
               qNum += 1;
               currentQ = generateMathQuestion(qNum);
+              questionAge = 0;
               flashCardIdx = -1;
-              aiThinkTimer = 1.35 + Math.random() * 0.85;
+              aiThinkTimer = (isFinalTen ? 1.15 : 1.4) + Math.random() * 0.75;
               players.forEach((p) => {
                 p.lockTimer = 0;
               });
@@ -605,12 +814,12 @@ export const MathQuizGame: React.FC<ActiveGameProps> = ({
               if (p.isAi) {
                 aiThinkTimer -= dt;
                 if (aiThinkTimer <= 0 && p.lockTimer <= 0) {
-                  const accurate = Math.random() < 0.86;
+                  const accurate = Math.random() < 0.88;
                   const choice = accurate
                     ? currentQ.correctIdx
                     : (currentQ.correctIdx + 1 + Math.floor(Math.random() * 3)) % 4;
                   submitBuzz(p, choice, isFinalTen);
-                  aiThinkTimer = 1.45;
+                  aiThinkTimer = 1.35;
                 }
               } else {
                 const mv = moveQueueRef.current[p.id];
@@ -633,6 +842,12 @@ export const MathQuizGame: React.FC<ActiveGameProps> = ({
             pt.x += pt.vx * dt;
             pt.y += pt.vy * dt;
             if (pt.life <= 0) particles.splice(i, 1);
+          }
+          for (let i = shockwaves.length - 1; i >= 0; i--) {
+            const sw = shockwaves[i];
+            sw.life -= dt;
+            sw.r += (sw.maxR - sw.r) * Math.min(1, dt * 12);
+            if (sw.life <= 0) shockwaves.splice(i, 1);
           }
 
           hudTimer += dt;
@@ -657,12 +872,14 @@ export const MathQuizGame: React.FC<ActiveGameProps> = ({
 
     return () => {
       cancelAnimationFrame(rafId);
+      if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
       window.removeEventListener('keydown', onKeyDown);
       canvas.removeEventListener('pointerdown', onCanvasDown);
     };
   }, [matchSeed, onMatchComplete, playerCount, selectedMode, togglePause]);
 
   const startRoundPad = (slotId: 1 | 2 | 3 | 4, e: React.PointerEvent<HTMLButtonElement>) => {
+    soundEngine.unlockNow();
     e.currentTarget.setPointerCapture(e.pointerId);
     padOriginRef.current[slotId] = { x: e.clientX, y: e.clientY, pointerId: e.pointerId, moved: false };
     setPressedPads((prev) => ({ ...prev, [slotId]: true }));
@@ -673,7 +890,7 @@ export const MathQuizGame: React.FC<ActiveGameProps> = ({
     if (!origin || origin.pointerId !== e.pointerId || origin.moved) return;
     const dx = e.clientX - origin.x;
     const dy = e.clientY - origin.y;
-    if (Math.hypot(dx, dy) > 20) {
+    if (Math.hypot(dx, dy) > 18) {
       origin.moved = true;
       if (Math.abs(dx) > Math.abs(dy)) {
         moveQueueRef.current[slotId] = dx < 0 ? 'left' : 'right';
@@ -698,6 +915,7 @@ export const MathQuizGame: React.FC<ActiveGameProps> = ({
     const slot = PLAYER_SLOTS.find((s) => s.id === slotId)!;
     const pressed = Boolean(pressedPads[slotId]);
     const letters = ['A', 'B', 'C', 'D'];
+    const mult = Math.min(4, Math.max(1, hud.streak));
 
     return (
       <button
@@ -723,10 +941,15 @@ export const MathQuizGame: React.FC<ActiveGameProps> = ({
         <div className="flex items-center gap-1 text-sm sm:text-base">
           <Calculator className="h-4 w-4" aria-hidden="true" />
           <span>{slot.label}</span>
+          {mult >= 2 && (
+            <span className="rounded-full bg-amber-300 px-1.5 text-[10px] font-black text-slate-950">
+              x{mult}
+            </span>
+          )}
         </div>
         <span className="mt-0.5 inline-flex items-center gap-0.5 text-[11px] sm:text-xs font-bold opacity-95">
           <Hand className="h-3 w-3" aria-hidden="true" />
-          {`${hud.score} pts · [${letters[hud.selectedOption] ?? 'A'}]`}
+          {`${hud.score} · [${letters[hud.selectedOption] ?? 'A'}]`}
         </span>
       </button>
     );
@@ -736,7 +959,7 @@ export const MathQuizGame: React.FC<ActiveGameProps> = ({
     <div className="relative z-10 flex h-[100dvh] w-full flex-col overflow-hidden bg-transparent">
       <GameTopBar
         title="Math Quiz"
-        subtitle="Swipe corner / steer keys to aim A-B-C-D · Tap corner / Space to Buzz In! (1P: tap cards directly)"
+        subtitle="Swipe corner / steer keys to aim A-B-C-D · Tap corner / Space to Buzz In! (1P: tap pads directly)"
         soundEnabled={soundEnabled}
         isPaused={isPaused}
         onToggleSound={onToggleSound}
@@ -747,7 +970,7 @@ export const MathQuizGame: React.FC<ActiveGameProps> = ({
           <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
             <span
               className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-xs font-extrabold tabular-nums shadow-xs ${
-                timeLeft <= 10
+                isFeverHud
                   ? 'border-amber-400 bg-rose-950 text-amber-300 animate-pulse'
                   : 'border-emerald-400/50 bg-[#141824] text-emerald-200'
               }`}
@@ -755,33 +978,43 @@ export const MathQuizGame: React.FC<ActiveGameProps> = ({
               <Timer className="h-3 w-3 text-emerald-300" />
               {timeLeft}s
             </span>
-            {hudPlayers.map((p) => (
-              <div
-                key={p.id}
-                className="flex items-center gap-1.5 rounded-full border bg-[#141824] px-2 py-0.5 font-mono text-xs font-extrabold tabular-nums text-white shadow-xs"
-                style={{ borderColor: p.color }}
-              >
-                <span
-                  className={`player-badge-round p${p.id} flex h-5 w-5 items-center justify-center text-[10px] font-extrabold`}
-                  style={{
-                    color: p.id === 4 ? '#422006' : p.id === 3 ? '#052E16' : '#FFFFFF',
-                  }}
+            {isFeverHud && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-500/20 px-2 py-0.5 font-display text-[11px] font-extrabold text-amber-200 animate-pulse">
+                <Zap className="h-3 w-3 text-amber-300" />
+                FEVER 2X
+              </span>
+            )}
+            {hudPlayers.map((p) => {
+              const mult = Math.min(4, Math.max(1, p.streak));
+              return (
+                <div
+                  key={p.id}
+                  className="flex items-center gap-1.5 rounded-full border bg-[#141824] px-2 py-0.5 font-mono text-xs font-extrabold tabular-nums text-white shadow-xs"
+                  style={{ borderColor: p.color }}
                 >
-                  {p.isAi ? 'AI' : `P${p.id}`}
-                </span>
-                <span>{p.score}</span>
-                {p.streak >= 2 && <Flame className="h-3 w-3 text-amber-300" />}
-              </div>
-            ))}
+                  <span
+                    className={`player-badge-round p${p.id} flex h-5 w-5 items-center justify-center text-[10px] font-extrabold`}
+                    style={{
+                      color: p.id === 4 ? '#422006' : p.id === 3 ? '#052E16' : '#FFFFFF',
+                    }}
+                  >
+                    {p.isAi ? 'AI' : `P${p.id}`}
+                  </span>
+                  <span>{p.score}</span>
+                  {mult >= 2 && (
+                    <span className="inline-flex items-center gap-0.5 text-[10px] text-amber-300">
+                      <Flame className="h-3 w-3" />x{mult}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
           </div>
         }
       />
 
       <div className="relative flex flex-1 w-full h-full overflow-hidden">
-        <canvas
-          ref={canvasRef}
-          className="block h-full w-full"
-        />
+        <canvas ref={canvasRef} className="block h-full w-full" />
 
         {countdownText && (
           <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">

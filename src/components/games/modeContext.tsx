@@ -1,5 +1,6 @@
 import React, { createContext, useContext } from 'react';
 import { GameId, GameModeId } from '../../data/games';
+import { RewardedPlacement, RewardedResult } from '../../services/ads';
 
 export interface PartyRunState {
   active: boolean;
@@ -16,6 +17,11 @@ export interface GameModeContextValue {
   onRestartPartyRun: () => void;
   winStreaks: Record<1 | 2 | 3 | 4, number>;
   lastWinCallout: string | null;
+  canClaimRewardedBonus: boolean;
+  onClaimRewardedBonus: (
+    placement: RewardedPlacement,
+    onGranted: () => void
+  ) => Promise<RewardedResult>;
 }
 
 const DEFAULT_CONTEXT: GameModeContextValue = {
@@ -31,6 +37,8 @@ const DEFAULT_CONTEXT: GameModeContextValue = {
   onRestartPartyRun: () => {},
   winStreaks: { 1: 0, 2: 0, 3: 0, 4: 0 },
   lastWinCallout: null,
+  canClaimRewardedBonus: false,
+  onClaimRewardedBonus: async (placement) => ({ status: 'unavailable', placement }),
 };
 
 const GameModeContext = createContext<GameModeContextValue>(DEFAULT_CONTEXT);

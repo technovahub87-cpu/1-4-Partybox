@@ -142,7 +142,13 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
     studioBg.addColorStop(0, '#1E293B');
     studioBg.addColorStop(1, '#0F172A');
     pCtx.fillStyle = studioBg;
-    pCtx.fillRect(0, 0, PAINT_W, PAINT_H);
+    pCtx.beginPath();
+    pCtx.moveTo(0, 0);
+    pCtx.lineTo(PAINT_W, 0);
+    pCtx.lineTo(PAINT_W, PAINT_H);
+    pCtx.lineTo(0, PAINT_H);
+    pCtx.closePath();
+    pCtx.fill();
 
     const sampleCanvas = document.createElement('canvas');
     sampleCanvas.width = 80;
@@ -248,21 +254,41 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
       }));
     };
 
+    const traceCurvedCapsule = (
+      targetCtx: CanvasRenderingContext2D,
+      x: number,
+      y: number,
+      w: number,
+      h: number,
+      r: number
+    ) => {
+      const rr = Math.min(r, w * 0.5, h * 0.5);
+      targetCtx.beginPath();
+      targetCtx.moveTo(x + rr, y);
+      targetCtx.lineTo(x + w - rr, y);
+      targetCtx.quadraticCurveTo(x + w, y, x + w, y + rr);
+      targetCtx.lineTo(x + w, y + h - rr);
+      targetCtx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+      targetCtx.lineTo(x + rr, y + h);
+      targetCtx.quadraticCurveTo(x, y + h, x, y + h - rr);
+      targetCtx.lineTo(x, y + rr);
+      targetCtx.quadraticCurveTo(x, y, x + rr, y);
+      targetCtx.closePath();
+    };
+
     const stampPaintStroke = (x: number, y: number, angle: number, color: string, turbo = false) => {
-      const halfW = turbo ? 30 : 25;
-      const halfH = turbo ? 48 : 42;
+      const halfW = turbo ? 32 : 27;
+      const halfH = turbo ? 52 : 45;
       pCtx.save();
       pCtx.translate(x, y);
       pCtx.rotate(angle);
       pCtx.fillStyle = color;
-      pCtx.beginPath();
-      pCtx.roundRect(-halfW, -halfH, halfW * 2, halfH * 2, 16);
+      traceCurvedCapsule(pCtx, -halfW, -halfH, halfW * 2, halfH * 2, 16);
       pCtx.fill();
 
       // Glossy wet-paint ridge
       pCtx.fillStyle = 'rgba(255,255,255,0.24)';
-      pCtx.beginPath();
-      pCtx.roundRect(-halfW * 0.45, -halfH * 0.72, halfW * 0.72, halfH * 1.44, 8);
+      traceCurvedCapsule(pCtx, -halfW * 0.45, -halfH * 0.72, halfW * 0.72, halfH * 1.44, 8);
       pCtx.fill();
       pCtx.restore();
 
@@ -381,7 +407,7 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
 
       ctx.save();
       ctx.translate(sx, sy);
-      ctx.scale(1.66, 1.66);
+      ctx.scale(1.94, 1.94);
       ctx.rotate(p.angle);
 
       if (p.turboTimer > 0) {
@@ -395,19 +421,23 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
       // Ground Drop Shadow
       ctx.fillStyle = 'rgba(0,0,0,0.48)';
       ctx.beginPath();
-      ctx.roundRect(-14, -22, 32, 54, 10);
+      ctx.ellipse(2, 4, 18, 28, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Ergonomic Rubberized Handle
+      // Tapered Chrome Collar + Ergonomic Contoured Grip
       ctx.fillStyle = '#E2E8F0';
       ctx.strokeStyle = '#090D16';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.roundRect(-24, -4.5, 16, 9, 3.5);
+      ctx.moveTo(-24, -4);
+      ctx.quadraticCurveTo(-16, -5, -8, -4.5);
+      ctx.lineTo(-8, 4.5);
+      ctx.quadraticCurveTo(-16, 5, -24, 4);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
-      const handleGrad = ctx.createLinearGradient(-44, -8, -44, 8);
+      const handleGrad = ctx.createLinearGradient(-46, -8, -46, 8);
       handleGrad.addColorStop(0, '#64748B');
       handleGrad.addColorStop(0.45, '#1E293B');
       handleGrad.addColorStop(1, '#090D16');
@@ -415,7 +445,12 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
       ctx.strokeStyle = '#090D16';
       ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.roundRect(-45, -7.5, 24, 15, 7.5);
+      ctx.moveTo(-42, -5.5);
+      ctx.quadraticCurveTo(-33, -9, -22, -6.5);
+      ctx.quadraticCurveTo(-19, 0, -22, 6.5);
+      ctx.quadraticCurveTo(-33, 9, -42, 5.5);
+      ctx.quadraticCurveTo(-47, 0, -42, -5.5);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
@@ -433,10 +468,10 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
       ctx.lineWidth = 5.5;
       ctx.beginPath();
       ctx.moveTo(-12, 0);
-      ctx.lineTo(-15, -25);
+      ctx.quadraticCurveTo(-16, -15, -14, -26);
       ctx.lineTo(0, -27);
       ctx.moveTo(-12, 0);
-      ctx.lineTo(-15, 25);
+      ctx.quadraticCurveTo(-16, 15, -14, 26);
       ctx.lineTo(0, 27);
       ctx.stroke();
 
@@ -444,10 +479,10 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
       ctx.lineWidth = 3;
       ctx.beginPath();
       ctx.moveTo(-12, 0);
-      ctx.lineTo(-15, -25);
+      ctx.quadraticCurveTo(-16, -15, -14, -26);
       ctx.lineTo(0, -27);
       ctx.moveTo(-12, 0);
-      ctx.lineTo(-15, 25);
+      ctx.quadraticCurveTo(-16, 15, -14, 26);
       ctx.lineTo(0, 27);
       ctx.stroke();
 
@@ -455,12 +490,15 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
       ctx.strokeStyle = '#090D16';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.roundRect(-9, -29.5, 18, 5.5, 2.2);
-      ctx.roundRect(-9, 24, 18, 5.5, 2.2);
+      ctx.ellipse(0, -26.8, 9.5, 3.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(0, 26.8, 9.5, 3.2, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      // Plush 3D Paint Roller Drum
+      // Plush 3D Contoured Paint Roller Drum (curved barrel profile)
       const drumGrad = ctx.createLinearGradient(-13, -25, 14, 25);
       drumGrad.addColorStop(0, '#FFFFFF');
       drumGrad.addColorStop(0.24, p.color);
@@ -470,13 +508,18 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
       ctx.strokeStyle = '#090D16';
       ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.roundRect(-13, -25.5, 26, 51, 9);
+      ctx.moveTo(-9, -25.5);
+      ctx.quadraticCurveTo(0, -27.5, 9, -25.5);
+      ctx.quadraticCurveTo(15, -12, 14.5, 0);
+      ctx.quadraticCurveTo(15, 12, 9, 25.5);
+      ctx.quadraticCurveTo(0, 27.5, -9, 25.5);
+      ctx.quadraticCurveTo(-15, 12, -14.5, 0);
+      ctx.quadraticCurveTo(-15, -12, -9, -25.5);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
       ctx.save();
-      ctx.beginPath();
-      ctx.roundRect(-12, -24.5, 24, 49, 8);
       ctx.clip();
       ctx.strokeStyle = 'rgba(255,255,255,0.34)';
       ctx.lineWidth = 2.6;
@@ -505,8 +548,8 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
       ctx.strokeStyle = '#090514';
       ctx.lineWidth = 4;
       const tag = p.isAi ? 'AI' : `P${p.id}`;
-      ctx.strokeText(tag, sx, sy - 56);
-      ctx.fillText(tag, sx, sy - 56);
+      ctx.strokeText(tag, sx, sy - 65);
+      ctx.fillText(tag, sx, sy - 65);
       ctx.restore();
     };
 
@@ -716,8 +759,7 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
       }
 
       ctx.fillStyle = 'rgba(0, 0, 0, 0.58)';
-      ctx.beginPath();
-      ctx.roundRect(turfLeft - 8, turfTop - 4, turfW + 16, turfH + 16, 22);
+      traceCurvedCapsule(ctx, turfLeft - 8, turfTop - 4, turfW + 16, turfH + 16, 22);
       ctx.fill();
 
       const rimGrad = ctx.createLinearGradient(turfLeft, turfTop, turfLeft + turfW, turfTop + turfH);
@@ -727,14 +769,12 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
       ctx.fillStyle = rimGrad;
       ctx.strokeStyle = '#090D16';
       ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.roundRect(turfLeft - 7, turfTop - 7, turfW + 14, turfH + 14, 20);
+      traceCurvedCapsule(ctx, turfLeft - 7, turfTop - 7, turfW + 14, turfH + 14, 20);
       ctx.fill();
       ctx.stroke();
 
       ctx.save();
-      ctx.beginPath();
-      ctx.roundRect(turfLeft, turfTop, turfW, turfH, 16);
+      traceCurvedCapsule(ctx, turfLeft, turfTop, turfW, turfH, 16);
       ctx.clip();
       ctx.drawImage(paintLayer, 0, 0, PAINT_W, PAINT_H, turfLeft, turfTop, turfW, turfH);
 
@@ -771,8 +811,7 @@ export const PaintFightGame: React.FC<ActiveGameProps> = ({
 
       ctx.strokeStyle = remaining <= 10 ? '#FACC15' : 'rgba(255,255,255,0.34)';
       ctx.lineWidth = 3.5;
-      ctx.beginPath();
-      ctx.roundRect(turfLeft, turfTop, turfW, turfH, 16);
+      traceCurvedCapsule(ctx, turfLeft, turfTop, turfW, turfH, 16);
       ctx.stroke();
 
       // Mega Paint Bomb Pickups

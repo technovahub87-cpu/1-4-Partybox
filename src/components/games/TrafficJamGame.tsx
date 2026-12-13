@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { CarFront, Flame, Hand, Timer } from 'lucide-react';
+import { CarFront, Flame, Hand, Timer, Zap } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
+import { syncCanvasBitmap } from '../../utils/canvasStage';
 import { soundEngine } from '../../utils/sound';
-import { beginFullStage, clientToArena, endFullStage } from '../../utils/canvasStage';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
 import { GameTopBar } from './GameTopBar';
@@ -40,14 +40,23 @@ interface JamPlayer {
   grabbed: boolean;
 }
 
-const ARENA_W = 1040;
-const ARENA_H = 600;
+interface Shockwave {
+  x: number;
+  y: number;
+  radius: number;
+  maxRadius: number;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
+const ARENA_W = 676;
+const ARENA_H = 626;
 const MATCH_DURATION = 52;
 const GRID_N = 6;
-const CELL = 68;
+const CELL = 92;
 const EXIT_ROW = 2;
 
-// Verified solvable 6x6 puzzle stages (Hero car always on row 2, horizontal len 2, exits right edge)
 const PUZZLE_STAGES: VehicleSpec[][] = [
   [
     { id: 'hero', row: 2, col: 0, len: 2, horiz: true, isHero: true, palette: 'hero' },
@@ -102,41 +111,82 @@ const PUZZLE_STAGES: VehicleSpec[][] = [
 
 const CAR_PALETTES: Record<
   VehicleSpec['palette'],
-  { top: string; mid: string; dark: string; trim: string; glow: string }
+  { top: string; mid: string; dark: string; trim: string }
 > = {
-  hero: { top: '#FF6B6B', mid: '#EF4444', dark: '#991B1B', trim: '#FEF08A', glow: 'rgba(239,68,68,0.55)' },
-  taxi: { top: '#FDE047', mid: '#EAB308', dark: '#A16207', trim: '#1E293B', glow: 'rgba(250,204,21,0.4)' },
-  azure: { top: '#60A5FA', mid: '#2563EB', dark: '#1E3A8A', trim: '#DBEAFE', glow: 'rgba(59,130,246,0.4)' },
-  emerald: { top: '#4ADE80', mid: '#16A34A', dark: '#14532D', trim: '#DCFCE7', glow: 'rgba(34,197,94,0.4)' },
-  violet: { top: '#C084FC', mid: '#9333EA', dark: '#581C87', trim: '#F3E8FF', glow: 'rgba(168,85,247,0.4)' },
-  coral: { top: '#FB923C', mid: '#EA580C', dark: '#7C2D12', trim: '#FFEDD5', glow: 'rgba(249,115,22,0.4)' },
-  chrome: { top: '#CBD5E1', mid: '#64748B', dark: '#334155', trim: '#F8FAFC', glow: 'rgba(148,163,184,0.35)' },
+  hero: { top: '#FF6B6B', mid: '#EF4444', dark: '#991B1B', trim: '#FEF08A' },
+  taxi: { top: '#FDE047', mid: '#EAB308', dark: '#A16207', trim: '#1E293B' },
+  azure: { top: '#60A5FA', mid: '#2563EB', dark: '#1E3A8A', trim: '#DBEAFE' },
+  emerald: { top: '#4ADE80', mid: '#16A34A', dark: '#14532D', trim: '#DCFCE7' },
+  violet: { top: '#C084FC', mid: '#9333EA', dark: '#581C87', trim: '#F3E8FF' },
+  coral: { top: '#FB923C', mid: '#EA580C', dark: '#7C2D12', trim: '#FFEDD5' },
+  chrome: { top: '#CBD5E1', mid: '#64748B', dark: '#334155', trim: '#F8FAFC' },
 };
 
-function canMoveVehicle(vehicles: VehicleState[], idx: number, delta: number): boolean {
-  const v = vehicles[idx];
-  if (!v || v.escaping) return false;
-  const nr = v.horiz ? v.row : v.row + delta;
-  const nc = v.horiz ? v.col + delta : v.col;
-
-  if (v.isHero && v.horiz && nc + v.len > GRID_N && nc >= 0) {
-    // Check nothing blocks from hero's current right edge through col 5
-    for (let c = v.col + v.len; c < GRID_N; c++) {
-      if (isCellOccupied(vehicles, EXIT_ROW, c, idx)) return false;
-    }
-    return true;
+function computeSafeStage(cssW: number, cssH: number, uiPadCount: number) {
+  const padCorner = cssW >= 640 ? 120 : 108;
+  if (uiPadCount === 1) {
+    const availW = Math.max(1, cssW - 12);
+    const availH = Math.max(1, cssH - padCorner - 6);
+    const scaleView = Math.min(availW / ARENA_W, availH / ARENA_H);
+    const offsetX = 6 + (availW - ARENA_W * scaleView) * 0.5;
+    const offsetY = 4 + (availH - ARENA_H * scaleView) * 0.5;
+    return { scaleView, offsetX, offsetY };
   }
 
-  if (nr < 0 || nc < 0) return false;
-  if (v.horiz && nc + v.len > GRID_N) return false;
-  if (!v.horiz && nr + v.len > GRID_N) return false;
+  const wingW = Math.max(1, cssW - padCorner * 2);
+  const wingH = Math.max(1, cssH - 8);
+  const sWing = Math.min(wingW / ARENA_W, wingH / ARENA_H);
 
-  for (let k = 0; k < v.len; k++) {
-    const r = v.horiz ? nr : nr + k;
-    const c = v.horiz ? nc + k : nc;
-    if (isCellOccupied(vehicles, r, c, idx)) return false;
+  const bandW = Math.max(1, cssW - 12);
+  const bandH = Math.max(1, cssH - padCorner * 2);
+  const sBand = Math.min(bandW / ARENA_W, bandH / ARENA_H);
+
+  if (wingW >= 240 && sWing >= sBand) {
+    const offsetX = padCorner + (wingW - ARENA_W * sWing) * 0.5;
+    const offsetY = 4 + (wingH - ARENA_H * sWing) * 0.5;
+    return { scaleView: sWing, offsetX, offsetY };
   }
-  return true;
+
+  const offsetX = 6 + (bandW - ARENA_W * sBand) * 0.5;
+  const offsetY = padCorner + (bandH - ARENA_H * sBand) * 0.5;
+  return { scaleView: sBand, offsetX, offsetY };
+}
+
+function tracePolygonPath(
+  ctx: CanvasRenderingContext2D,
+  left: number,
+  top: number,
+  right: number,
+  bottom: number
+) {
+  ctx.beginPath();
+  ctx.moveTo(left, top);
+  ctx.lineTo(right, top);
+  ctx.lineTo(right, bottom);
+  ctx.lineTo(left, bottom);
+  ctx.closePath();
+}
+
+function traceCurvedBox(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+) {
+  const cr = Math.min(r, w * 0.4, h * 0.4);
+  ctx.beginPath();
+  ctx.moveTo(x + cr, y);
+  ctx.lineTo(x + w - cr, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + cr);
+  ctx.lineTo(x + w, y + h - cr);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - cr, y + h);
+  ctx.lineTo(x + cr, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - cr);
+  ctx.lineTo(x, y + cr);
+  ctx.quadraticCurveTo(x, y, x + cr, y);
+  ctx.closePath();
 }
 
 function isCellOccupied(
@@ -158,11 +208,34 @@ function isCellOccupied(
   return false;
 }
 
-// Fast bounded BFS solver so AI plays genuinely smart moves toward freeing the Hero car
+function canMoveVehicle(vehicles: VehicleState[], idx: number, delta: number): boolean {
+  const v = vehicles[idx];
+  if (!v || v.escaping) return false;
+  const nr = v.horiz ? v.row : v.row + delta;
+  const nc = v.horiz ? v.col + delta : v.col;
+
+  if (v.isHero && v.horiz && nc + v.len > GRID_N && nc >= 0) {
+    for (let c = v.col + v.len; c < GRID_N; c++) {
+      if (isCellOccupied(vehicles, EXIT_ROW, c, idx)) return false;
+    }
+    return true;
+  }
+
+  if (nr < 0 || nc < 0) return false;
+  if (v.horiz && nc + v.len > GRID_N) return false;
+  if (!v.horiz && nr + v.len > GRID_N) return false;
+
+  for (let k = 0; k < v.len; k++) {
+    const r = v.horiz ? nr : nr + k;
+    const c = v.horiz ? nc + k : nc;
+    if (isCellOccupied(vehicles, r, c, idx)) return false;
+  }
+  return true;
+}
+
 function findBestAiSlide(vehicles: VehicleState[]): { idx: number; delta: -1 | 1 } | null {
   const heroIdx = vehicles.findIndex((v) => v.isHero);
   if (heroIdx >= 0 && canMoveVehicle(vehicles, heroIdx, 1)) {
-    // Check if hero can reach exit unobstructed
     const hero = vehicles[heroIdx];
     let clearToExit = true;
     for (let c = hero.col + hero.len; c < GRID_N; c++) {
@@ -199,7 +272,6 @@ function findBestAiSlide(vehicles: VehicleState[]): { idx: number; delta: -1 | 1
     const cur = queue[head];
     visitedCount++;
 
-    // Check if hero is clear to exit
     if (heroIdx >= 0) {
       const heroCol = cur.pos[heroIdx];
       let clear = true;
@@ -241,7 +313,6 @@ function findBestAiSlide(vehicles: VehicleState[]): { idx: number; delta: -1 | 1
     }
   }
 
-  // Fallback any valid move
   for (let i = 0; i < vehicles.length; i++) {
     if (canMoveVehicle(vehicles, i, 1)) return { idx: i, delta: 1 };
     if (canMoveVehicle(vehicles, i, -1)) return { idx: i, delta: -1 };
@@ -262,6 +333,7 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
   const [matchSeed, setMatchSeed] = useState(0);
   const [countdownText, setCountdownText] = useState<string>('3');
   const [timeLeft, setTimeLeft] = useState<number>(MATCH_DURATION);
+  const [isFeverHud, setIsFeverHud] = useState(false);
   const [stageNum, setStageNum] = useState<number>(1);
   const [hudPlayers, setHudPlayers] = useState<JamPlayer[]>([]);
   const [activeSlotId, setActiveSlotId] = useState<number>(1);
@@ -275,7 +347,7 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
 
   const padGrabQueueRef = useRef<Record<number, boolean>>({});
   const padStepQueueRef = useRef<Record<number, { dx: number; dy: number }>>({});
-  const padOriginRef = useRef<Record<number, { x: number; y: number; pointerId: number } | null>>({});
+  const padOriginRef = useRef<Record<number, { x: number; y: number; pointerId: number; didSwipe: boolean } | null>>({});
   const canvasPointerRef = useRef<{
     active: boolean;
     pointerId: number;
@@ -305,6 +377,7 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
     isPausedRef.current = false;
     setIsPaused(false);
     setResult(null);
+    setIsFeverHud(false);
     setCountdownText('3');
     setTimeLeft(MATCH_DURATION);
     setStageNum(1);
@@ -318,10 +391,12 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
     if (!ctx) return;
 
     const boardSize = GRID_N * CELL;
-    const bx0 = (ARENA_W - boardSize) / 2;
-    const by0 = (ARENA_H - boardSize) / 2 + 8;
+    const bx0 = 24;
+    const by0 = 56;
 
-    const total = playerCount === 1 ? 2 : playerCount;
+    const is2v2 = selectedMode === '2v2';
+    const total = is2v2 ? 4 : 2;
+    const uiPadCount = is2v2 ? 4 : playerCount === 1 ? 1 : 2;
     const players: JamPlayer[] = PLAYER_SLOTS.slice(0, total).map((slot) => {
       const isAi = playerCount === 1 && slot.id > 1;
       return {
@@ -354,9 +429,12 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
     let vehicles = loadStage(currentStage);
     let turnIdx = 0;
     let stageClearTimer = 0;
-    let aiThinkTimer = 0.52;
+    let aiThinkTimer = 0.5;
     let lastHeroCol = vehicles[0].col;
+    let screenShake = 0;
+    let frenzyStarted = false;
 
+    const shockwaves: Shockwave[] = [];
     const particles: Array<{
       x: number;
       y: number;
@@ -388,9 +466,9 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
 
     const spawnBurst = (x: number, y: number, color: string, count = 16) => {
       for (let i = 0; i < count; i++) {
-        if (particles.length >= 90) particles.shift();
+        if (particles.length >= 100) particles.shift();
         const a = Math.random() * Math.PI * 2;
-        const spd = 65 + Math.random() * 210;
+        const spd = 70 + Math.random() * 215;
         particles.push({
           x,
           y,
@@ -403,10 +481,23 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
       }
     };
 
+    const spawnWave = (x: number, y: number, color: string, maxRadius = 86) => {
+      if (shockwaves.length >= 18) shockwaves.shift();
+      shockwaves.push({
+        x,
+        y,
+        radius: 10,
+        maxRadius,
+        color,
+        life: 0.42,
+        maxLife: 0.42,
+      });
+    };
+
     const advanceTurn = () => {
       players[turnIdx].grabbed = false;
       turnIdx = (turnIdx + 1) % players.length;
-      aiThinkTimer = 0.5;
+      aiThinkTimer = 0.48;
       syncHud();
     };
 
@@ -419,7 +510,6 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
       const mult = isFinalTen ? 2 : 1;
 
       if (v.isHero) {
-        // Check if hero exits right side
         const nextCol = v.col + delta;
         let clearToExit = delta > 0;
         if (clearToExit) {
@@ -441,10 +531,13 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
           p.streak += 1;
           if (p.streak > p.maxStreak) p.maxStreak = p.streak;
           stageClearTimer = 0.95;
+          screenShake = Math.max(screenShake, 9);
           soundEngine.playCarEscape();
+          if (p.streak >= 2) soundEngine.playStreakChime(Math.min(4, p.streak));
           const ex = bx0 + GRID_N * CELL;
           const ey = by0 + EXIT_ROW * CELL + CELL / 2;
-          spawnBurst(ex, ey, p.color, 26);
+          spawnBurst(ex, ey, p.color, 28);
+          spawnWave(ex, ey, '#4ADE80', 110);
           if (callouts.length >= 14) callouts.shift();
           callouts.push({
             x: ex - 40,
@@ -461,14 +554,11 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
       if (v.horiz) v.col += delta;
       else v.row += delta;
 
-      // Score reward for smart unblocking or advancing the hero car
       let pts = 4 * mult;
-      const hero = vehicles.find((item) => item.isHero);
       if (v.isHero && delta > 0 && v.col > lastHeroCol) {
         pts += 4 * mult;
         lastHeroCol = v.col;
       } else if (!v.isHero) {
-        // Bonus if freeing row 2 intersection
         if (!v.horiz && (v.row > EXIT_ROW || v.row + v.len <= EXIT_ROW)) {
           pts += 3 * mult;
         }
@@ -478,11 +568,13 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
       p.slides += 1;
       p.streak += 1;
       if (p.streak > p.maxStreak) p.maxStreak = p.streak;
+      if (p.streak >= 3) soundEngine.playStreakChime(Math.min(4, p.streak));
 
       soundEngine.playCarSlide();
       const cx = bx0 + (v.col + (v.horiz ? v.len / 2 : 0.5)) * CELL;
       const cy = by0 + (v.row + (v.horiz ? 0.5 : v.len / 2)) * CELL;
-      spawnBurst(cx, cy, p.color, 7);
+      spawnBurst(cx, cy, p.color, 8);
+      spawnWave(cx, cy, p.color, 44);
       if (callouts.length >= 14) callouts.shift();
       callouts.push({
         x: cx,
@@ -497,8 +589,12 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
     };
 
     const keyHandler = (e: KeyboardEvent) => {
-      if (e.repeat || isPausedRef.current || finished || countdownTimer > 0 || stageClearTimer > 0)
+      if (e.repeat) return;
+      if (e.code === 'Escape' || e.code === 'KeyP') {
+        togglePause();
         return;
+      }
+      if (isPausedRef.current || finished || countdownTimer > 0 || stageClearTimer > 0) return;
       const code = e.code;
       const p = players[turnIdx];
       if (!p || p.isAi) return;
@@ -513,7 +609,6 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
           }
           return;
         }
-        // Move selection to nearest vehicle in that direction
         const cur = vehicles[p.cursorIdx] ?? vehicles[0];
         const cx = cur.col + (cur.horiz ? cur.len / 2 : 0.5);
         const cy = cur.row + (cur.horiz ? 0.5 : cur.len / 2);
@@ -541,11 +636,8 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
         if (!p.grabbed) {
           p.grabbed = true;
           soundEngine.playClick();
-        } else {
-          // If already grabbed, try sliding forward or backward along axis automatically, else release
-          if (!performSlide(p, p.cursorIdx, 1) && !performSlide(p, p.cursorIdx, -1)) {
-            p.grabbed = false;
-          }
+        } else if (!performSlide(p, p.cursorIdx, 1) && !performSlide(p, p.cursorIdx, -1)) {
+          p.grabbed = false;
         }
       };
 
@@ -599,14 +691,18 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
     };
 
     const getCanvasGridPoint = (clientX: number, clientY: number) => {
-      const { x, y } = clientToArena(canvas, clientX, clientY, ARENA_W, ARENA_H);
+      const rect = canvas.getBoundingClientRect();
+      const { scaleView, offsetX, offsetY } = computeSafeStage(rect.width, rect.height, uiPadCount);
+      const ax = (clientX - rect.left - offsetX) / scaleView;
+      const ay = (clientY - rect.top - offsetY) / scaleView;
       return {
-        col: (x - bx0) / CELL,
-        row: (y - by0) / CELL,
+        col: (ax - bx0) / CELL,
+        row: (ay - by0) / CELL,
       };
     };
 
     const onCanvasPointerDown = (e: PointerEvent) => {
+      soundEngine.unlockNow();
       if (isPausedRef.current || finished || countdownTimer > 0 || stageClearTimer > 0) return;
       const p = players[turnIdx];
       if (!p || p.isAi) return;
@@ -645,7 +741,7 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
       if (!v) return;
       const pt = getCanvasGridPoint(e.clientX, e.clientY);
       const dAxis = v.horiz ? pt.col - drag.lastGridX : pt.row - drag.lastGridY;
-      if (Math.abs(dAxis) >= 0.48) {
+      if (Math.abs(dAxis) >= 0.45) {
         const delta: -1 | 1 = dAxis > 0 ? 1 : -1;
         if (performSlide(p, drag.vehicleIdx, delta)) {
           drag.active = false;
@@ -659,7 +755,6 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
       if (!drag || drag.pointerId !== e.pointerId) return;
       const p = players[turnIdx];
       if (drag.active && p && !p.isAi && stageClearTimer <= 0 && !finished) {
-        // Quick tap on a vehicle slides it along its axis if valid
         if (!performSlide(p, drag.vehicleIdx, 1)) {
           performSlide(p, drag.vehicleIdx, -1);
         }
@@ -673,10 +768,15 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
     window.addEventListener('pointerup', onCanvasPointerUp);
     window.addEventListener('pointercancel', onCanvasPointerUp);
 
-    const drawVehicle = (v: VehicleState, idx: number, isActiveSelected: boolean, activePlayer: JamPlayer) => {
+    const drawVehicle = (
+      v: VehicleState,
+      idx: number,
+      isActiveSelected: boolean,
+      activePlayer: JamPlayer
+    ) => {
       const pal = CAR_PALETTES[v.palette];
       const pad = 6;
-      const escDx = v.escaping ? v.escapeProgress * 220 : 0;
+      const escDx = v.escaping ? v.escapeProgress * 235 : 0;
       const x = bx0 + v.visCol * CELL + pad + escDx;
       const y = by0 + v.visRow * CELL + pad;
       const w = (v.horiz ? v.len * CELL : CELL) - pad * 2;
@@ -685,140 +785,176 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
       ctx.save();
 
       // Ground drop shadow
-      ctx.fillStyle = 'rgba(2, 6, 23, 0.55)';
-      ctx.beginPath();
-      ctx.roundRect(x + 3, y + 6, w, h, 14);
+      ctx.fillStyle = 'rgba(2, 6, 23, 0.58)';
+      traceCurvedBox(ctx, x + 3, y + 6, w, h, 18);
       ctx.fill();
 
-      // Wheels peeking at edges
+      // Protruding Rubber Wheels & Side Mirrors with Bold Outlines
       ctx.fillStyle = '#0F172A';
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2.2;
       if (v.horiz) {
-        for (const wx of [x + 12, x + w - 24]) {
-          ctx.beginPath();
-          ctx.roundRect(wx, y - 3, 13, 5, 2);
-          ctx.roundRect(wx, y + h - 2, 13, 5, 2);
+        for (const wx of [x + 16, x + w - 34]) {
+          traceCurvedBox(ctx, wx, y - 5, 18, 7, 3.5);
           ctx.fill();
+          ctx.stroke();
+          traceCurvedBox(ctx, wx, y + h - 2, 18, 7, 3.5);
+          ctx.fill();
+          ctx.stroke();
         }
+        // Wing mirrors
+        ctx.fillStyle = pal.mid;
+        traceCurvedBox(ctx, x + w * 0.62, y - 6, 8, 7, 3);
+        ctx.fill();
+        ctx.stroke();
+        traceCurvedBox(ctx, x + w * 0.62, y + h - 1, 8, 7, 3);
+        ctx.fill();
+        ctx.stroke();
       } else {
-        for (const wy of [y + 12, y + h - 24]) {
-          ctx.beginPath();
-          ctx.roundRect(x - 3, wy, 5, 13, 2);
-          ctx.roundRect(x + w - 2, wy, 5, 13, 2);
+        for (const wy of [y + 16, y + h - 34]) {
+          traceCurvedBox(ctx, x - 5, wy, 7, 18, 3.5);
           ctx.fill();
+          ctx.stroke();
+          traceCurvedBox(ctx, x + w - 2, wy, 7, 18, 3.5);
+          ctx.fill();
+          ctx.stroke();
         }
+        // Wing mirrors
+        ctx.fillStyle = pal.mid;
+        traceCurvedBox(ctx, x - 6, y + h * 0.34, 7, 8, 3);
+        ctx.fill();
+        ctx.stroke();
+        traceCurvedBox(ctx, x + w - 1, y + h * 0.34, 7, 8, 3);
+        ctx.fill();
+        ctx.stroke();
       }
 
-      // Main chassis metallic body gradient
+      // Sculpted Tapered Car Chassis with Bold #090514 Outline
       const bodyGrad = ctx.createLinearGradient(x, y, x + w, y + h);
       bodyGrad.addColorStop(0, pal.top);
       bodyGrad.addColorStop(0.55, pal.mid);
       bodyGrad.addColorStop(1, pal.dark);
       ctx.fillStyle = bodyGrad;
-      ctx.beginPath();
-      ctx.roundRect(x, y, w, h, 13);
+      traceCurvedBox(ctx, x, y, w, h, 20);
       ctx.fill();
-
-      // Crisp specular highlight rim
-      ctx.strokeStyle = 'rgba(255,255,255,0.45)';
-      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 3.5;
       ctx.stroke();
 
-      // Hero Sports Car racing stripes + arrow
+      // Inner gleam rim
+      ctx.strokeStyle = 'rgba(255,255,255,0.48)';
+      ctx.lineWidth = 1.8;
+      traceCurvedBox(ctx, x + 3.5, y + 3.5, w - 7, h - 7, 16);
+      ctx.stroke();
+
+      // Hero Sports Car dual racing stripes & hood vent
       if (v.isHero) {
         ctx.fillStyle = '#FEF08A';
-        ctx.beginPath();
-        ctx.roundRect(x + 8, y + h * 0.36, w - 16, 4, 2);
-        ctx.roundRect(x + 8, y + h * 0.64 - 4, w - 16, 4, 2);
+        traceCurvedBox(ctx, x + 12, y + h * 0.33, w - 24, 5, 2.5);
+        ctx.fill();
+        traceCurvedBox(ctx, x + 12, y + h * 0.67 - 5, w - 24, 5, 2.5);
         ctx.fill();
       }
 
-      // Shaded cabin roof + glossy front/rear windshields
-      const rx = v.horiz ? x + w * 0.22 : x + 8;
-      const ry = v.horiz ? y + 8 : y + h * 0.22;
-      const rw = v.horiz ? w * 0.52 : w - 16;
-      const rh = v.horiz ? h - 16 : h * 0.52;
+      // Windshield & Roof Cabin
+      const rx = v.horiz ? x + w * 0.22 : x + 9;
+      const ry = v.horiz ? y + 9 : y + h * 0.22;
+      const rw = v.horiz ? w * 0.52 : w - 18;
+      const rh = v.horiz ? h - 18 : h * 0.52;
 
       const glassGrad = ctx.createLinearGradient(rx, ry, rx + rw, ry + rh);
       glassGrad.addColorStop(0, '#E0F2FE');
-      glassGrad.addColorStop(0.35, '#0F172A');
+      glassGrad.addColorStop(0.38, '#0F172A');
       glassGrad.addColorStop(1, '#1E293B');
       ctx.fillStyle = glassGrad;
-      ctx.beginPath();
-      ctx.roundRect(rx, ry, rw, rh, 8);
+      traceCurvedBox(ctx, rx, ry, rw, rh, 10);
       ctx.fill();
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2;
+      ctx.stroke();
 
       // Roof cap
       ctx.fillStyle = pal.mid;
-      ctx.beginPath();
-      ctx.roundRect(
-        v.horiz ? rx + rw * 0.22 : rx + 4,
-        v.horiz ? ry + 4 : ry + rh * 0.22,
-        v.horiz ? rw * 0.52 : rw - 8,
-        v.horiz ? rh - 8 : rh * 0.52,
-        5
+      traceCurvedBox(
+        ctx,
+        v.horiz ? rx + rw * 0.24 : rx + 5,
+        v.horiz ? ry + 5 : ry + rh * 0.24,
+        v.horiz ? rw * 0.52 : rw - 10,
+        v.horiz ? rh - 10 : rh * 0.52,
+        6
       );
       ctx.fill();
 
-      // Taxi roof sign or Hero star crest
+      // Taxi roof beacon or Hero star emblem
       if (v.palette === 'taxi') {
-        ctx.fillStyle = '#0F172A';
+        ctx.fillStyle = '#090514';
+        traceCurvedBox(ctx, x + w / 2 - 8, y + h / 2 - 5, 16, 10, 4);
+        ctx.fill();
+        ctx.fillStyle = '#FEF08A';
         ctx.beginPath();
-        ctx.roundRect(x + w / 2 - 7, y + h / 2 - 4, 14, 8, 2);
+        ctx.arc(x + w / 2, y + h / 2, 3, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Glowing Headlights & Taillights
-      ctx.fillStyle = '#FEF9C3';
-      ctx.shadowColor = '#FEF08A';
-      ctx.shadowBlur = 8;
+      // Headlights & Taillights
       if (v.horiz) {
+        ctx.fillStyle = '#FEF9C3';
         ctx.beginPath();
-        ctx.roundRect(x + w - 4, y + 9, 3, 9, 1.5);
-        ctx.roundRect(x + w - 4, y + h - 18, 3, 9, 1.5);
+        ctx.ellipse(x + w - 4, y + 14, 3, 5, 0, 0, Math.PI * 2);
+        ctx.ellipse(x + w - 4, y + h - 14, 3, 5, 0, 0, Math.PI * 2);
         ctx.fill();
+
         ctx.fillStyle = '#F43F5E';
-        ctx.shadowColor = '#F43F5E';
         ctx.beginPath();
-        ctx.roundRect(x + 1, y + 9, 3, 8, 1.5);
-        ctx.roundRect(x + 1, y + h - 17, 3, 8, 1.5);
+        ctx.ellipse(x + 4, y + 14, 2.8, 4.5, 0, 0, Math.PI * 2);
+        ctx.ellipse(x + 4, y + h - 14, 2.8, 4.5, 0, 0, Math.PI * 2);
         ctx.fill();
       } else {
+        ctx.fillStyle = '#FEF9C3';
         ctx.beginPath();
-        ctx.roundRect(x + 9, y + 1, 9, 3, 1.5);
-        ctx.roundRect(x + w - 18, y + 1, 9, 3, 1.5);
+        ctx.ellipse(x + 14, y + 4, 5, 3, 0, 0, Math.PI * 2);
+        ctx.ellipse(x + w - 14, y + 4, 5, 3, 0, 0, Math.PI * 2);
         ctx.fill();
+
         ctx.fillStyle = '#F43F5E';
-        ctx.shadowColor = '#F43F5E';
         ctx.beginPath();
-        ctx.roundRect(x + 9, y + h - 4, 8, 3, 1.5);
-        ctx.roundRect(x + w - 17, y + h - 4, 8, 3, 1.5);
+        ctx.ellipse(x + 14, y + h - 4, 4.5, 2.8, 0, 0, Math.PI * 2);
+        ctx.ellipse(x + w - 14, y + h - 4, 4.5, 2.8, 0, 0, Math.PI * 2);
         ctx.fill();
       }
-      ctx.shadowBlur = 0;
 
-      // Active cursor / grab highlight ring
+      // Active cursor / grab highlight frame
       if (isActiveSelected && !activePlayer.isAi) {
         ctx.strokeStyle = activePlayer.grabbed ? '#FDE047' : activePlayer.color;
-        ctx.lineWidth = activePlayer.grabbed ? 3.5 : 2.5;
-        ctx.shadowColor = activePlayer.grabbed ? '#FDE047' : activePlayer.color;
-        ctx.shadowBlur = 12;
-        ctx.beginPath();
-        ctx.roundRect(x - 3, y - 3, w + 6, h + 6, 16);
+        ctx.lineWidth = activePlayer.grabbed ? 4.2 : 3;
+        traceCurvedBox(ctx, x - 4, y - 4, w + 8, h + 8, 20);
         ctx.stroke();
-        ctx.shadowBlur = 0;
 
-        // Directional slide arrows when grabbed
         if (activePlayer.grabbed) {
           ctx.fillStyle = '#FEF08A';
-          ctx.font = 'bold 16px sans-serif';
+          ctx.strokeStyle = '#090514';
+          ctx.lineWidth = 3.5;
+          ctx.font = '900 17px "Outfit", sans-serif';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           if (v.horiz) {
-            if (canMoveVehicle(vehicles, idx, -1)) ctx.fillText('◀', x - 11, y + h / 2);
-            if (canMoveVehicle(vehicles, idx, 1)) ctx.fillText('▶', x + w + 11, y + h / 2);
+            if (canMoveVehicle(vehicles, idx, -1)) {
+              ctx.strokeText('◀', x - 13, y + h / 2);
+              ctx.fillText('◀', x - 13, y + h / 2);
+            }
+            if (canMoveVehicle(vehicles, idx, 1)) {
+              ctx.strokeText('▶', x + w + 13, y + h / 2);
+              ctx.fillText('▶', x + w + 13, y + h / 2);
+            }
           } else {
-            if (canMoveVehicle(vehicles, idx, -1)) ctx.fillText('▲', x + w / 2, y - 11);
-            if (canMoveVehicle(vehicles, idx, 1)) ctx.fillText('▼', x + w / 2, y + h + 11);
+            if (canMoveVehicle(vehicles, idx, -1)) {
+              ctx.strokeText('▲', x + w / 2, y - 13);
+              ctx.fillText('▲', x + w / 2, y - 13);
+            }
+            if (canMoveVehicle(vehicles, idx, 1)) {
+              ctx.strokeText('▼', x + w / 2, y + h + 13);
+              ctx.fillText('▼', x + w / 2, y + h + 13);
+            }
           }
         }
       }
@@ -827,170 +963,204 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
     };
 
     const renderScene = () => {
-      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, '#0B1120');
-      // Twilight metropolis backdrop
-      const sky = ctx.createLinearGradient(0, stage.visibleTop, 0, stage.visibleBottom);
-      sky.addColorStop(0, '#0B1120');
-      sky.addColorStop(0.6, '#172554');
+      const { cssW, cssH, dpr } = syncCanvasBitmap(canvas);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const isFinalTen = remaining <= 10 && countdownTimer <= 0;
+
+      // Full-bleed twilight metropolis backdrop
+      const sky = ctx.createLinearGradient(0, 0, 0, cssH);
+      sky.addColorStop(0, '#090E1C');
+      sky.addColorStop(0.55, isFinalTen ? '#31103F' : '#162447');
       sky.addColorStop(1, '#1E1B4B');
       ctx.fillStyle = sky;
-      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
+      tracePolygonPath(ctx, 0, 0, cssW, cssH);
+      ctx.fill();
 
-      // Distant city skyline silhouettes with lit windows
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
-      const skyline = [
-        [20, 75, 130],
-        [105, 55, 190],
-        [170, 80, 150],
-        [790, 68, 170],
-        [870, 58, 210],
-        [940, 80, 140],
+      // Distant city skyline silhouettes with curved rooftop domes & glowing windows
+      const towers = [
+        [0.03, 0.08, 0.24],
+        [0.12, 0.07, 0.34],
+        [0.2, 0.09, 0.27],
+        [0.72, 0.08, 0.3],
+        [0.81, 0.07, 0.37],
+        [0.9, 0.08, 0.25],
       ];
-      for (const [sx, sw, sh] of skyline) {
-        const sy = stage.visibleBottom - sh;
-        ctx.beginPath();
-        ctx.roundRect(sx, sy, sw, sh, [6, 6, 0, 0]);
+      for (const [fx, fw, fh] of towers) {
+        const sx = cssW * fx;
+        const sw = cssW * fw;
+        const sh = cssH * fh;
+        const sy = cssH - sh;
+        ctx.fillStyle = 'rgba(11, 17, 32, 0.78)';
+        traceCurvedBox(ctx, sx, sy, sw, sh + 20, 12);
         ctx.fill();
-        ctx.fillStyle = 'rgba(253, 224, 71, 0.25)';
-        for (let wy = sy + 16; wy < stage.visibleBottom - 35; wy += 22) {
-          for (let wx = sx + 10; wx < sx + sw - 12; wx += 16) {
-            if (((wx + wy) % 3) !== 0) {
+
+        ctx.fillStyle = 'rgba(253, 224, 71, 0.22)';
+        for (let wy = sy + 18; wy < cssH - 28; wy += 22) {
+          for (let wx = sx + 12; wx < sx + sw - 14; wx += 16) {
+            if ((Math.floor(wx + wy) % 3) !== 0) {
               ctx.beginPath();
-              ctx.roundRect(wx, wy, 7, 10, 2);
+              ctx.arc(wx, wy, 3.2, 0, Math.PI * 2);
               ctx.fill();
             }
           }
         }
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
       }
 
-      // Outer streetlamp glows
-      for (const lx of [bx0 - 52, bx0 + boardSize + 52]) {
-        const lamp = ctx.createRadialGradient(lx, by0 + 40, 4, lx, by0 + 40, 110);
+      const { scaleView, offsetX, offsetY } = computeSafeStage(cssW, cssH, uiPadCount);
+      ctx.save();
+      ctx.translate(offsetX, offsetY);
+      ctx.scale(scaleView, scaleView);
+      if (screenShake > 0.2) {
+        ctx.translate(
+          (Math.random() - 0.5) * screenShake,
+          (Math.random() - 0.5) * screenShake
+        );
+      }
+
+      // Streetlamp warm glows
+      for (const lx of [bx0 - 52, bx0 + boardSize + 58]) {
+        const lamp = ctx.createRadialGradient(lx, by0 + 40, 4, lx, by0 + 40, 115);
         lamp.addColorStop(0, 'rgba(251, 191, 36, 0.35)');
         lamp.addColorStop(1, 'rgba(251, 191, 36, 0)');
         ctx.fillStyle = lamp;
         ctx.beginPath();
-        ctx.arc(lx, by0 + 40, 110, 0, Math.PI * 2);
+        ctx.arc(lx, by0 + 40, 115, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Recessed parking deck housing
-      ctx.save();
-      ctx.fillStyle = '#0F172A';
-      ctx.shadowColor = 'rgba(0,0,0,0.65)';
-      ctx.shadowBlur = 28;
-      ctx.beginPath();
-      ctx.roundRect(bx0 - 18, by0 - 18, boardSize + 36, boardSize + 36, 22);
+      // Parking Deck Housing Shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.62)';
+      traceCurvedBox(ctx, bx0 - 22, by0 - 14, boardSize + 44, boardSize + 40, 26);
       ctx.fill();
-      ctx.restore();
 
-      // Concrete curb rim
-      ctx.strokeStyle = '#475569';
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.roundRect(bx0 - 12, by0 - 12, boardSize + 24, boardSize + 24, 18);
+      // Concrete Curb Housing with Bold #090514 Outline
+      ctx.fillStyle = '#1E293B';
+      traceCurvedBox(ctx, bx0 - 18, by0 - 18, boardSize + 36, boardSize + 36, 24);
+      ctx.fill();
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 4.5;
       ctx.stroke();
 
-      // Asphalt surface
+      ctx.strokeStyle = isFinalTen ? '#FDE047' : '#64748B';
+      ctx.lineWidth = 2.6;
+      traceCurvedBox(ctx, bx0 - 11, by0 - 11, boardSize + 22, boardSize + 22, 18);
+      ctx.stroke();
+
+      // Asphalt Deck Surface
       const asphalt = ctx.createLinearGradient(bx0, by0, bx0 + boardSize, by0 + boardSize);
       asphalt.addColorStop(0, '#1E293B');
       asphalt.addColorStop(1, '#0F172A');
       ctx.fillStyle = asphalt;
-      ctx.beginPath();
-      ctx.roundRect(bx0, by0, boardSize, boardSize, 10);
+      traceCurvedBox(ctx, bx0, by0, boardSize, boardSize, 12);
       ctx.fill();
 
-      // Subtle dashed lane grid
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
-      ctx.lineWidth = 1.5;
+      // Dashed Lane Grid
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.18)';
+      ctx.lineWidth = 1.6;
       ctx.setLineDash([8, 8]);
       for (let i = 1; i < GRID_N; i++) {
         ctx.beginPath();
-        ctx.moveTo(bx0 + i * CELL, by0 + 6);
-        ctx.lineTo(bx0 + i * CELL, by0 + boardSize - 6);
+        ctx.moveTo(bx0 + i * CELL, by0 + 8);
+        ctx.lineTo(bx0 + i * CELL, by0 + boardSize - 8);
         ctx.stroke();
 
         ctx.beginPath();
-        ctx.moveTo(bx0 + 6, by0 + i * CELL);
-        ctx.lineTo(bx0 + boardSize - 6, by0 + i * CELL);
+        ctx.moveTo(bx0 + 8, by0 + i * CELL);
+        ctx.lineTo(bx0 + boardSize - 8, by0 + i * CELL);
         ctx.stroke();
       }
       ctx.setLineDash([]);
 
-      // Highlight Escape Lane (row 2)
-      const laneGrad = ctx.createLinearGradient(bx0, 0, bx0 + boardSize + 55, 0);
-      laneGrad.addColorStop(0, 'rgba(34, 197, 94, 0.04)');
-      laneGrad.addColorStop(1, 'rgba(34, 197, 94, 0.24)');
+      // Highlight Escape Lane (row 2) + EXIT Ramp
+      const laneGrad = ctx.createLinearGradient(bx0, 0, bx0 + boardSize + 64, 0);
+      laneGrad.addColorStop(0, 'rgba(34, 197, 94, 0.05)');
+      laneGrad.addColorStop(1, 'rgba(34, 197, 94, 0.28)');
       ctx.fillStyle = laneGrad;
-      ctx.beginPath();
-      ctx.roundRect(bx0, by0 + EXIT_ROW * CELL, boardSize + 56, CELL, 8);
+      traceCurvedBox(ctx, bx0 + 2, by0 + EXIT_ROW * CELL + 2, boardSize + 62, CELL - 4, 10);
       ctx.fill();
 
-      // Exit Ramp Chevrons + Sign
       const exitX = bx0 + boardSize;
       const exitY = by0 + EXIT_ROW * CELL;
       ctx.fillStyle = '#14532D';
-      ctx.beginPath();
-      ctx.roundRect(exitX + 2, exitY + 4, 62, CELL - 8, 10);
+      traceCurvedBox(ctx, exitX + 4, exitY + 4, 72, CELL - 8, 12);
       ctx.fill();
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 3;
+      ctx.stroke();
       ctx.strokeStyle = '#4ADE80';
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = 2.2;
       ctx.stroke();
 
-      const pulse = 0.65 + 0.35 * Math.sin(elapsed * 6);
+      const pulse = 0.68 + 0.32 * Math.sin(elapsed * 6);
       ctx.fillStyle = `rgba(134, 239, 172, ${pulse})`;
-      ctx.font = '800 13px sans-serif';
+      ctx.font = '900 14px "Outfit", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('EXIT ▶', exitX + 33, exitY + CELL / 2);
+      ctx.fillText('EXIT ▶', exitX + 40, exitY + CELL / 2);
 
-      // Draw vehicles
       const activeP = players[turnIdx];
       vehicles.forEach((v, idx) => drawVehicle(v, idx, idx === activeP.cursorIdx, activeP));
 
-      // Active turn indicator banner above grid
+      // Top Curved Turn Plaque
       ctx.save();
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
-      ctx.strokeStyle = activeP.color;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.roundRect(ARENA_W / 2 - 150, by0 - 52, 300, 28, 14);
+      ctx.fillStyle = '#090514';
+      traceCurvedBox(ctx, bx0 + boardSize / 2 - 210, 4, 420, 36, 18);
       ctx.fill();
+      ctx.strokeStyle = isFinalTen ? '#FDE047' : activeP.color;
+      ctx.lineWidth = 2.8;
       ctx.stroke();
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = 'bold 12px sans-serif';
+      ctx.fillStyle = isFinalTen ? '#FDE047' : '#FFFFFF';
+      ctx.font = '900 15px "Outfit", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(
-        `${activeP.name}'s Turn · Stage ${currentStage + 1}`,
-        ARENA_W / 2,
-        by0 - 38
+        isFinalTen
+          ? `RUSH 2X · ${activeP.name} TURN · STAGE ${currentStage + 1}`
+          : `${activeP.name} TURN · STAGE ${currentStage + 1}`,
+        bx0 + boardSize / 2,
+        22
       );
       ctx.restore();
 
-      // Sparks & floating callouts
+      for (const sw of shockwaves) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, sw.life / sw.maxLife) * 0.85;
+        ctx.strokeStyle = sw.color;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
       for (const pt of particles) {
+        ctx.save();
         ctx.globalAlpha = Math.max(0, pt.life * 1.4);
         ctx.fillStyle = pt.color;
         ctx.beginPath();
         ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
         ctx.fill();
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        ctx.restore();
       }
-      ctx.globalAlpha = 1;
 
       for (const c of callouts) {
         ctx.save();
         ctx.globalAlpha = Math.min(1, c.life * 1.4);
-        ctx.fillStyle = c.color;
-        ctx.font = '900 16px sans-serif';
+        ctx.font = '900 19px "Outfit", sans-serif';
         ctx.textAlign = 'center';
-        ctx.shadowColor = 'rgba(0,0,0,0.85)';
-        ctx.shadowBlur = 8;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 5;
+        ctx.strokeText(c.text, c.x, c.y);
+        ctx.fillStyle = c.color;
         ctx.fillText(c.text, c.x, c.y);
         ctx.restore();
       }
-      endFullStage(ctx);
+
+      ctx.restore();
     };
 
     const finalizeMatch = () => {
@@ -1020,8 +1190,8 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
           teamA === teamB
             ? '2v2 Rush Hour Draw!'
             : aWins
-            ? 'Team A (P1 + P3) Clears the Grid!'
-            : 'Team B (P2 + P4) Clears the Grid!';
+              ? 'Team A (P1 + P3) Clears the Grid!'
+              : 'Team B (P2 + P4) Clears the Grid!';
         subline = `Team A ${teamA} pts vs Team B ${teamB} pts`;
         entries = entries.map((e) => {
           const isA = e.slotId === 1 || e.slotId === 3;
@@ -1066,7 +1236,6 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
       if (!isPausedRef.current && !finished) {
         elapsed += dt;
 
-        // Smooth vehicle slide interpolation
         for (const v of vehicles) {
           v.visRow += (v.row - v.visRow) * Math.min(1, dt * 16);
           v.visCol += (v.col - v.visCol) * Math.min(1, dt * 16);
@@ -1075,6 +1244,13 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
           }
         }
 
+        for (let i = shockwaves.length - 1; i >= 0; i--) {
+          const sw = shockwaves[i];
+          sw.life -= dt;
+          const t = 1 - Math.max(0, sw.life / sw.maxLife);
+          sw.radius = 10 + (sw.maxRadius - 10) * t;
+          if (sw.life <= 0) shockwaves.splice(i, 1);
+        }
         for (let i = particles.length - 1; i >= 0; i--) {
           const pt = particles[i];
           pt.x += pt.vx * dt;
@@ -1082,12 +1258,12 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
           pt.life -= dt;
           if (pt.life <= 0) particles.splice(i, 1);
         }
-
         for (let i = callouts.length - 1; i >= 0; i--) {
           callouts[i].y -= 28 * dt;
           callouts[i].life -= dt;
           if (callouts[i].life <= 0) callouts.splice(i, 1);
         }
+        screenShake = Math.max(0, screenShake - dt * 26);
 
         if (countdownTimer > 0) {
           countdownTimer -= dt;
@@ -1100,10 +1276,18 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
           if (countdownTimer <= 0) {
             setCountdownText('GO!');
             soundEngine.playCountdownTick(true);
+            if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
             countdownClearTimer = window.setTimeout(() => setCountdownText(''), 500);
           }
         } else {
           remaining = Math.max(0, remaining - dt);
+          if (remaining <= 10 && !frenzyStarted) {
+            frenzyStarted = true;
+            setIsFeverHud(true);
+            soundEngine.playFrenzyAlert();
+            screenShake = Math.max(screenShake, 7);
+          }
+
           if (stageClearTimer > 0) {
             stageClearTimer -= dt;
             if (stageClearTimer <= 0) {
@@ -1115,12 +1299,11 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
                 pl.grabbed = false;
               });
               turnIdx = (turnIdx + 1) % players.length;
-              aiThinkTimer = 0.52;
+              aiThinkTimer = 0.5;
               syncHud();
             }
           } else {
             const activeP = players[turnIdx];
-            // Process corner pad queued grab/step
             if (activeP && !activeP.isAi) {
               if (padGrabQueueRef.current[activeP.id]) {
                 padGrabQueueRef.current[activeP.id] = false;
@@ -1212,12 +1395,13 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
       window.removeEventListener('pointerup', onCanvasPointerUp);
       window.removeEventListener('pointercancel', onCanvasPointerUp);
     };
-  }, [matchSeed, onMatchComplete, playerCount, selectedMode]);
+  }, [matchSeed, onMatchComplete, playerCount, selectedMode, togglePause]);
 
   const startRoundPad = (slotId: 1 | 2 | 3 | 4, e: React.PointerEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    soundEngine.unlockNow();
     e.currentTarget.setPointerCapture(e.pointerId);
-    padOriginRef.current[slotId] = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
-    padGrabQueueRef.current[slotId] = true;
+    padOriginRef.current[slotId] = { x: e.clientX, y: e.clientY, pointerId: e.pointerId, didSwipe: false };
     setPressedPads((prev) => ({ ...prev, [slotId]: true }));
   };
 
@@ -1226,7 +1410,7 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
     if (!origin || origin.pointerId !== e.pointerId) return;
     const dx = e.clientX - origin.x;
     const dy = e.clientY - origin.y;
-    if (Math.hypot(dx, dy) > 18) {
+    if (Math.hypot(dx, dy) > 20) {
       if (Math.abs(dx) > Math.abs(dy)) {
         padStepQueueRef.current[slotId] = { dx: dx > 0 ? 1 : -1, dy: 0 };
       } else {
@@ -1234,11 +1418,16 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
       }
       origin.x = e.clientX;
       origin.y = e.clientY;
+      origin.didSwipe = true;
     }
   };
 
-  const endRoundPad = (slotId: 1 | 2 | 3 | 4) => {
+  const endRoundPad = (slotId: 1 | 2 | 3 | 4, shouldGrab: boolean) => {
+    const origin = padOriginRef.current[slotId];
     padOriginRef.current[slotId] = null;
+    if (shouldGrab && (!origin || !origin.didSwipe)) {
+      padGrabQueueRef.current[slotId] = true;
+    }
     setPressedPads((prev) => ({ ...prev, [slotId]: false }));
   };
 
@@ -1255,8 +1444,8 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
         type="button"
         onPointerDown={(e) => startRoundPad(slotId, e)}
         onPointerMove={(e) => moveRoundPad(slotId, e)}
-        onPointerUp={() => endRoundPad(slotId)}
-        onPointerCancel={() => endRoundPad(slotId)}
+        onPointerUp={() => endRoundPad(slotId, true)}
+        onPointerCancel={() => endRoundPad(slotId, false)}
         aria-label={`${slot.label} select or slide vehicle`}
         style={{
           ...(pressed || isTurn
@@ -1286,7 +1475,7 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
     <div className="relative z-10 flex h-[100dvh] w-full flex-col overflow-hidden bg-transparent">
       <GameTopBar
         title="Traffic Jam"
-        subtitle="Drag/tap any car on the grid or use keys/pad to slide vehicles & free the red sports car!"
+        subtitle="Drag/tap any car on the grid or swipe & tap corner pad to free the red sports car!"
         soundEnabled={soundEnabled}
         isPaused={isPaused}
         onToggleSound={onToggleSound}
@@ -1297,13 +1486,17 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
           <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
             <span
               className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-xs font-extrabold tabular-nums shadow-xs ${
-                timeLeft <= 10
+                isFeverHud
                   ? 'border-amber-400 bg-rose-950 text-amber-300 animate-pulse'
                   : 'border-emerald-400/50 bg-[#141824] text-emerald-200'
               }`}
             >
-              <Timer className="h-3 w-3 text-emerald-300" />
-              {timeLeft}s · Lv.{stageNum}
+              {isFeverHud ? (
+                <Zap className="h-3 w-3 text-amber-300" />
+              ) : (
+                <Timer className="h-3 w-3 text-emerald-300" />
+              )}
+              {isFeverHud ? `RUSH 2X · ${timeLeft}s` : `${timeLeft}s · Lv.${stageNum}`}
             </span>
             {hudPlayers.map((p) => (
               <div
@@ -1343,19 +1536,19 @@ export const TrafficJamGame: React.FC<ActiveGameProps> = ({
           </div>
         )}
 
-        {playerCount === 1 ? (
-          renderRoundCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
-        ) : playerCount === 2 ? (
-          <>
-            {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
-            {renderRoundCorner(2, 'absolute top-2.5 right-2.5')}
-          </>
-        ) : (
+        {selectedMode === '2v2' ? (
           <>
             {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
             {renderRoundCorner(2, 'absolute bottom-2.5 right-2.5')}
             {renderRoundCorner(3, 'absolute top-2.5 left-2.5')}
             {renderRoundCorner(4, 'absolute top-2.5 right-2.5')}
+          </>
+        ) : playerCount === 1 ? (
+          renderRoundCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : (
+          <>
+            {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
+            {renderRoundCorner(2, 'absolute top-2.5 right-2.5')}
           </>
         )}
       </div>

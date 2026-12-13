@@ -67,8 +67,8 @@ interface ConduitParticle {
 const ARENA_W = 1040;
 const ARENA_H = 600;
 const MATCH_DURATION = 44;
-const CEILING_Y = 78;
-const FLOOR_Y = 522;
+const CEILING_Y = 66;
+const FLOOR_Y = 534;
 const SURGE_THRESHOLD = 12;
 
 export const GravityRunGame: React.FC<ActiveGameProps> = ({
@@ -267,7 +267,13 @@ export const GravityRunGame: React.FC<ActiveGameProps> = ({
       bg.addColorStop(0.5, overdrive ? '#430D3F' : '#1B0E42');
       bg.addColorStop(1, overdrive ? '#1A0833' : '#061534');
       ctx.fillStyle = bg;
-      ctx.fillRect(vl, vt, vw, vh);
+      ctx.beginPath();
+      ctx.moveTo(vl, vt);
+      ctx.lineTo(vr, vt);
+      ctx.lineTo(vr, vb);
+      ctx.lineTo(vl, vb);
+      ctx.closePath();
+      ctx.fill();
 
       // Far parallax curved cavern arches
       const archSpan = 260;
@@ -494,8 +500,8 @@ export const GravityRunGame: React.FC<ActiveGameProps> = ({
       }
 
       ctx.save();
-      ctx.translate(r.x, r.y - 7 * r.gravDir);
-      ctx.scale(1.48, 1.48 * r.gravDir);
+      ctx.translate(r.x, r.y - 9 * r.gravDir);
+      ctx.scale(1.98, 1.98 * r.gravDir);
 
       // Ground contact shadow
       if (r.grounded) {
@@ -594,8 +600,8 @@ export const GravityRunGame: React.FC<ActiveGameProps> = ({
       ctx.fill();
       ctx.stroke();
 
-      // Aerodynamic Visor Helmet + Swept Iridium Shield
-      const helmGrad = ctx.createRadialGradient(-1, -19, 2, 2, -16, 12);
+      // Aerodynamic Cyber-Speedster Helmet with Swept Spoiler Fin
+      const helmGrad = ctx.createRadialGradient(-1, -19, 2, 2, -16, 13);
       helmGrad.addColorStop(0, '#FFFFFF');
       helmGrad.addColorStop(0.55, '#E2E8F0');
       helmGrad.addColorStop(1, '#64748B');
@@ -603,17 +609,23 @@ export const GravityRunGame: React.FC<ActiveGameProps> = ({
       ctx.strokeStyle = '#090514';
       ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.arc(2, -17, 10.5, 0, Math.PI * 2);
+      ctx.moveTo(-10, -14);
+      ctx.lineTo(-15, -24);
+      ctx.quadraticCurveTo(-3, -29, 7, -26);
+      ctx.quadraticCurveTo(14, -22, 12.5, -13);
+      ctx.quadraticCurveTo(6, -7, -4, -7.5);
+      ctx.quadraticCurveTo(-10, -8, -10, -14);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
-      // Curved iridium visor (zero roundRect box!)
+      // Curved iridium visor
       ctx.fillStyle = '#090514';
       ctx.strokeStyle = r.color;
       ctx.lineWidth = 1.6;
       ctx.beginPath();
       ctx.moveTo(2, -22);
-      ctx.quadraticCurveTo(13, -21, 12, -14);
+      ctx.quadraticCurveTo(13.5, -21, 12, -14);
       ctx.quadraticCurveTo(6, -12, 2, -15);
       ctx.closePath();
       ctx.fill();
@@ -639,14 +651,14 @@ export const GravityRunGame: React.FC<ActiveGameProps> = ({
 
       // Floating P-tag
       ctx.save();
-      ctx.font = '900 13px "Outfit", sans-serif';
+      ctx.font = '900 14px "Outfit", sans-serif';
       ctx.textAlign = 'center';
       ctx.strokeStyle = '#090514';
       ctx.lineWidth = 4;
       const tag = r.isAi ? 'AI' : `P${r.id}`;
-      ctx.strokeText(tag, r.x, r.y - 44 * r.gravDir + (r.gravDir < 0 ? 12 : 0));
+      ctx.strokeText(tag, r.x, r.y - 60 * r.gravDir + (r.gravDir < 0 ? 15 : 0));
       ctx.fillStyle = r.color;
-      ctx.fillText(tag, r.x, r.y - 44 * r.gravDir + (r.gravDir < 0 ? 12 : 0));
+      ctx.fillText(tag, r.x, r.y - 60 * r.gravDir + (r.gravDir < 0 ? 15 : 0));
       ctx.restore();
     };
 
@@ -881,7 +893,7 @@ export const GravityRunGame: React.FC<ActiveGameProps> = ({
 
           for (const o of orbs) {
             if (o.collectedBy.has(r.id)) continue;
-            if (Math.hypot(o.x - r.x, o.y - r.y) < o.r + 24) {
+            if (Math.hypot(o.x - r.x, o.y - r.y) < o.r + 28) {
               o.collectedBy.add(r.id);
               r.orbsCollected += 1;
               if (o.tier === 'shield') {
@@ -1006,23 +1018,23 @@ export const GravityRunGame: React.FC<ActiveGameProps> = ({
       const { cssW, cssH, dpr } = syncCanvasBitmap(canvas);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      let padSide = 12;
-      let padTop = 10;
-      let padBot = cssW >= 640 ? 132 : 122;
+      let padSide = 10;
+      let padTop = 8;
+      let padBot = cssW >= 640 ? 110 : 100;
       if (playerCount >= 2) {
-        const wingW = Math.max(1, cssW - 268);
-        const wingH = Math.max(1, cssH - 20);
+        const wingW = Math.max(1, cssW - 232);
+        const wingH = Math.max(1, cssH - 16);
         const sWing = Math.min(wingW / ARENA_W, wingH / ARENA_H);
-        const bandTop = cssW >= 640 ? 128 : 120;
-        const bandW = Math.max(1, cssW - 24);
+        const bandTop = cssW >= 640 ? 108 : 98;
+        const bandW = Math.max(1, cssW - 20);
         const bandH = Math.max(1, cssH - bandTop * 2);
         const sBand = Math.min(bandW / ARENA_W, bandH / ARENA_H);
         if (wingW >= 340 && sWing >= sBand) {
-          padSide = 134;
-          padTop = 10;
-          padBot = 10;
+          padSide = 114;
+          padTop = 8;
+          padBot = 8;
         } else {
-          padSide = 12;
+          padSide = 10;
           padTop = bandTop;
           padBot = bandTop;
         }
@@ -1054,7 +1066,7 @@ export const GravityRunGame: React.FC<ActiveGameProps> = ({
       for (const hz of hazards) drawCrystalHazard(hz);
 
       for (const o of orbs) {
-        const pulse = (1 + Math.sin(elapsed * 8 + o.id) * 0.12) * 1.28;
+        const pulse = (1 + Math.sin(elapsed * 8 + o.id) * 0.12) * 1.44;
         ctx.save();
         ctx.translate(o.x, o.y);
         ctx.scale(pulse, pulse);

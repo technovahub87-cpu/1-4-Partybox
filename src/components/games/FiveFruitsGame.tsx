@@ -678,6 +678,7 @@ export const FiveFruitsGame: React.FC<ActiveGameProps> = ({
       ctx.save();
       ctx.translate(ox, oy);
       ctx.rotate(p.aimAngle);
+      ctx.scale(1.65, 1.65);
 
       // Soft contact shadow
       ctx.fillStyle = 'rgba(9, 5, 20, 0.48)';
@@ -685,14 +686,29 @@ export const FiveFruitsGame: React.FC<ActiveGameProps> = ({
       ctx.ellipse(-2, 4, 28, 22, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Swept shoulder fins
+      // Crossed Twin Katana Blades protruding forward
+      ctx.fillStyle = '#E2E8F0';
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2.2;
+      for (const dir of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(6, dir * 10);
+        ctx.quadraticCurveTo(24, dir * 13, 39, dir * 4);
+        ctx.lineTo(29, dir * 2);
+        ctx.lineTo(8, dir * 5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Broad Ninja Shoulder Armor & Flowing Headband Tails
       ctx.fillStyle = '#0F172A';
       ctx.strokeStyle = '#090514';
       ctx.lineWidth = 2.4;
       ctx.beginPath();
       ctx.moveTo(-16, -24);
       ctx.quadraticCurveTo(4, -22, 16, -10);
-      ctx.lineTo(6, 0);
+      ctx.lineTo(8, 0);
       ctx.lineTo(16, 10);
       ctx.quadraticCurveTo(4, 22, -16, 24);
       ctx.quadraticCurveTo(-24, 0, -16, -24);
@@ -700,43 +716,46 @@ export const FiveFruitsGame: React.FC<ActiveGameProps> = ({
       ctx.fill();
       ctx.stroke();
 
-      // Tapered blade slicer nozzle
-      const barrelGrad = ctx.createLinearGradient(4, -10, 34, 10);
-      barrelGrad.addColorStop(0, '#FFFFFF');
-      barrelGrad.addColorStop(0.45, p.color);
-      barrelGrad.addColorStop(1, '#1E293B');
-      ctx.fillStyle = barrelGrad;
-      ctx.strokeStyle = '#090514';
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.moveTo(4, -10);
-      ctx.quadraticCurveTo(22, -8, 34, 0);
-      ctx.quadraticCurveTo(22, 8, 4, 10);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Sculpted radial dome hull
-      const domeGrad = ctx.createRadialGradient(-5, -5, 2, 0, 0, 21);
+      // Angular Ninja Kabuto Helmet / Slicer Visor (Non-Circular!)
+      const domeGrad = ctx.createLinearGradient(-12, -16, 16, 16);
       domeGrad.addColorStop(0, '#FFFFFF');
       domeGrad.addColorStop(0.45, p.color);
       domeGrad.addColorStop(1, '#0F172A');
       ctx.fillStyle = domeGrad;
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.arc(0, 0, 19, 0, Math.PI * 2);
+      ctx.moveTo(-14, -14);
+      ctx.lineTo(2, -18);
+      ctx.lineTo(17, -9);
+      ctx.lineTo(21, 0);
+      ctx.lineTo(17, 9);
+      ctx.lineTo(2, 18);
+      ctx.lineTo(-14, 14);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
-      // Glowing crystal core
-      ctx.fillStyle = p.slashAnim > 0 ? '#FEF08A' : '#090514';
+      // Golden Kabuto Crest & Glowing Ninja Visor
+      ctx.fillStyle = '#FACC15';
       ctx.beginPath();
-      ctx.arc(2, 0, 7.5, 0, Math.PI * 2);
+      ctx.moveTo(2, -12);
+      ctx.lineTo(15, -18);
+      ctx.lineTo(10, -6);
+      ctx.lineTo(10, 6);
+      ctx.lineTo(15, 18);
+      ctx.lineTo(2, 12);
+      ctx.lineTo(6, 0);
+      ctx.closePath();
       ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,0.65)';
+      ctx.stroke();
+
+      ctx.fillStyle = p.slashAnim > 0 ? '#FEF08A' : '#38BDF8';
       ctx.beginPath();
-      ctx.arc(-1, -2.5, 2.5, 0, Math.PI * 2);
+      ctx.moveTo(8, -6);
+      ctx.lineTo(18, 0);
+      ctx.lineTo(8, 6);
+      ctx.closePath();
       ctx.fill();
 
       ctx.restore();
@@ -957,7 +976,14 @@ export const FiveFruitsGame: React.FC<ActiveGameProps> = ({
       bgGrad.addColorStop(0.62, '#1A0B18');
       bgGrad.addColorStop(1, '#09040D');
       ctx.fillStyle = bgGrad;
-      ctx.fillRect(vl, vt, vw, vh);
+      ctx.fillStyle = bgGrad;
+      ctx.beginPath();
+      ctx.moveTo(vl, vt);
+      ctx.lineTo(vr, vt);
+      ctx.lineTo(vr, vb);
+      ctx.lineTo(vl, vb);
+      ctx.closePath();
+      ctx.fill();
 
       // Subtle Diagonal Bamboo Deck Planks
       ctx.strokeStyle = 'rgba(255, 190, 120, 0.055)';

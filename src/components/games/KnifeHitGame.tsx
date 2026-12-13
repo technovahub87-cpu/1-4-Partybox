@@ -337,14 +337,21 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
       ctx.closePath();
       ctx.stroke();
 
+      // Sculpted Flanged Crossguard
       ctx.fillStyle = '#FBBF24';
       ctx.strokeStyle = '#090D16';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.roundRect(-2, -10.5, 6, 21, 2.5);
+      ctx.moveTo(-2, -10.5);
+      ctx.quadraticCurveTo(3.5, -10.5, 4, -5);
+      ctx.lineTo(4, 5);
+      ctx.quadraticCurveTo(3.5, 10.5, -2, 10.5);
+      ctx.quadraticCurveTo(-3, 0, -2, -10.5);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
+      // Ergonomic Contoured Wrapped Handle
       const gripGrad = ctx.createLinearGradient(-24, -5, -24, 5);
       gripGrad.addColorStop(0, '#FFFFFF');
       gripGrad.addColorStop(0.28, gripColor);
@@ -353,7 +360,11 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
       ctx.strokeStyle = '#090D16';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.roundRect(-25, -4.5, 23, 9, 3.5);
+      ctx.moveTo(-2, -4.5);
+      ctx.quadraticCurveTo(-13, -5.8, -23.5, -4);
+      ctx.quadraticCurveTo(-26, 0, -23.5, 4);
+      ctx.quadraticCurveTo(-13, 5.8, -2, 4.5);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
@@ -818,7 +829,13 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
       bgGrad.addColorStop(0.55, '#1C0D06');
       bgGrad.addColorStop(1, '#080412');
       ctx.fillStyle = bgGrad;
-      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
+      ctx.beginPath();
+      ctx.moveTo(stage.visibleLeft, stage.visibleTop);
+      ctx.lineTo(stage.visibleRight, stage.visibleTop);
+      ctx.lineTo(stage.visibleRight, stage.visibleBottom);
+      ctx.lineTo(stage.visibleLeft, stage.visibleBottom);
+      ctx.closePath();
+      ctx.fill();
 
       ctx.strokeStyle = 'rgba(251, 191, 36, 0.16)';
       ctx.lineWidth = 2;
@@ -832,7 +849,7 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
         const worldAng = logAngle + sk.localAngle;
         const kx = CENTER + Math.cos(worldAng) * (LOG_RADIUS + 26);
         const ky = CENTER + Math.sin(worldAng) * (LOG_RADIUS + 26);
-        drawSteelKnife(kx, ky, worldAng + Math.PI, sk.color, 1.32);
+        drawSteelKnife(kx, ky, worldAng + Math.PI, sk.color, 1.52);
       }
 
       for (const t of targets) drawRimTarget(t);
@@ -840,12 +857,12 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
       drawWoodLog();
 
       for (const fk of flyingKnives) {
-        drawSteelKnife(fk.x, fk.y, fk.angle, fk.color, 1.4, true);
+        drawSteelKnife(fk.x, fk.y, fk.angle, fk.color, 1.58, true);
       }
       for (const dk of deflectedKnives) {
         ctx.save();
         ctx.globalAlpha = Math.max(0, dk.life * 1.6);
-        drawSteelKnife(dk.x, dk.y, dk.angle, dk.color, 1.3);
+        drawSteelKnife(dk.x, dk.y, dk.angle, dk.color, 1.48);
         ctx.restore();
       }
       for (const ah of appleHalves) {
@@ -901,7 +918,7 @@ export const KnifeHitGame: React.FC<ActiveGameProps> = ({
             ry + Math.sin(aimAngle) * 20,
             aimAngle,
             p.color,
-            1.38
+            1.56
           );
         }
 

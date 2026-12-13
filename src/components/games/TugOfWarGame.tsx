@@ -184,7 +184,7 @@ export const TugOfWarGame: React.FC<ActiveGameProps> = ({
       ctx.ellipse(0, 68, 56, 15, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.scale(1.68 * dir, 1.68);
+      ctx.scale(1.88 * dir, 1.88);
       ctx.rotate(dir * tilt);
 
       // Back Braced Quad & Muscular Calf
@@ -357,7 +357,11 @@ export const TugOfWarGame: React.FC<ActiveGameProps> = ({
 
       ctx.fillStyle = '#FFFFFF';
       ctx.beginPath();
-      ctx.roundRect(4, -22, 6.5, 3.2, 1.5);
+      ctx.moveTo(4, -22);
+      ctx.quadraticCurveTo(7.5, -23, 10.5, -21.5);
+      ctx.quadraticCurveTo(10.5, -18.8, 7.5, -18.5);
+      ctx.quadraticCurveTo(4, -18.8, 4, -22);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
@@ -369,9 +373,9 @@ export const TugOfWarGame: React.FC<ActiveGameProps> = ({
       ctx.strokeStyle = '#090514';
       ctx.lineWidth = 4;
       const tagText = isAi ? 'AI' : slot.label;
-      ctx.strokeText(tagText, x, y - 98);
+      ctx.strokeText(tagText, x, y - 110);
       ctx.fillStyle = '#FFFFFF';
-      ctx.fillText(tagText, x, y - 98);
+      ctx.fillText(tagText, x, y - 110);
       ctx.restore();
     };
 
@@ -640,19 +644,30 @@ export const TugOfWarGame: React.FC<ActiveGameProps> = ({
       const vBottom = stage.visibleBottom + 20;
       const deckY = ARENA_H * 0.5 + 80;
 
+      const traceQuadPoly = (x: number, y: number, w: number, h: number) => {
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + w, y);
+        ctx.lineTo(x + w, y + h);
+        ctx.lineTo(x, y + h);
+        ctx.closePath();
+      };
+
       const leftBg = ctx.createLinearGradient(vLeft, vTop, ARENA_W / 2, vBottom);
       leftBg.addColorStop(0, '#4C0519');
       leftBg.addColorStop(0.55, '#881337');
       leftBg.addColorStop(1, '#1E0814');
       ctx.fillStyle = leftBg;
-      ctx.fillRect(vLeft, vTop, ARENA_W / 2 - vLeft, vBottom - vTop);
+      traceQuadPoly(vLeft, vTop, ARENA_W / 2 - vLeft, vBottom - vTop);
+      ctx.fill();
 
       const rightBg = ctx.createLinearGradient(ARENA_W / 2, vTop, vRight, vBottom);
       rightBg.addColorStop(0, '#172554');
       rightBg.addColorStop(0.55, '#1E3A8A');
       rightBg.addColorStop(1, '#091026');
       ctx.fillStyle = rightBg;
-      ctx.fillRect(ARENA_W / 2, vTop, vRight - ARENA_W / 2, vBottom - vTop);
+      traceQuadPoly(ARENA_W / 2, vTop, vRight - ARENA_W / 2, vBottom - vTop);
+      ctx.fill();
 
       for (const beamX of [170, 430, 690]) {
         const beamGrad = ctx.createLinearGradient(beamX, vTop, beamX, deckY);
@@ -669,7 +684,8 @@ export const TugOfWarGame: React.FC<ActiveGameProps> = ({
       }
 
       ctx.fillStyle = 'rgba(9, 11, 22, 0.45)';
-      ctx.fillRect(vLeft, deckY - 190, vRight - vLeft, 190);
+      traceQuadPoly(vLeft, deckY - 190, vRight - vLeft, 190);
+      ctx.fill();
       for (let gx = Math.floor(vLeft / 34) * 34; gx < vRight; gx += 34) {
         for (let row = 0; row < 4; row++) {
           const gy = deckY - 165 + row * 30;
@@ -686,7 +702,8 @@ export const TugOfWarGame: React.FC<ActiveGameProps> = ({
       deckGrad.addColorStop(0.22, '#15152C');
       deckGrad.addColorStop(1, '#070812');
       ctx.fillStyle = deckGrad;
-      ctx.fillRect(vLeft, deckY, vRight - vLeft, vBottom - deckY);
+      traceQuadPoly(vLeft, deckY, vRight - vLeft, vBottom - deckY);
+      ctx.fill();
 
       ctx.strokeStyle = 'rgba(255,255,255,0.28)';
       ctx.lineWidth = 3;
@@ -709,7 +726,8 @@ export const TugOfWarGame: React.FC<ActiveGameProps> = ({
       chasmGrad.addColorStop(0.5, surgeRemaining > 0 ? 'rgba(250,204,21,0.42)' : 'rgba(56,189,248,0.28)');
       chasmGrad.addColorStop(1, 'rgba(9,5,20,0)');
       ctx.fillStyle = chasmGrad;
-      ctx.fillRect(ARENA_W / 2 - 54, vTop, 108, vBottom - vTop);
+      traceQuadPoly(ARENA_W / 2 - 54, vTop, 108, vBottom - vTop);
+      ctx.fill();
 
       ctx.strokeStyle = 'rgba(255, 59, 92, 0.72)';
       ctx.lineWidth = 4;
@@ -746,7 +764,12 @@ export const TugOfWarGame: React.FC<ActiveGameProps> = ({
       ctx.strokeStyle = '#0F172A';
       ctx.lineWidth = 2.5;
       ctx.beginPath();
-      ctx.roundRect(flagX - 10, flagY - 12, 20, 24, 5);
+      ctx.moveTo(flagX - 6, flagY - 12);
+      ctx.quadraticCurveTo(flagX, flagY - 14, flagX + 6, flagY - 12);
+      ctx.quadraticCurveTo(flagX + 12, flagY, flagX + 6, flagY + 12);
+      ctx.quadraticCurveTo(flagX, flagY + 14, flagX - 6, flagY + 12);
+      ctx.quadraticCurveTo(flagX - 12, flagY, flagX - 6, flagY - 12);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 

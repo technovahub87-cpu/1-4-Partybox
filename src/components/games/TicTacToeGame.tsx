@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Grid3X3, Hand, Timer } from 'lucide-react';
+import { Flame, Grid3X3, Hand, Timer, Zap } from 'lucide-react';
 import { PLAYER_SLOTS } from '../../data/games';
+import { syncCanvasBitmap } from '../../utils/canvasStage';
 import { soundEngine } from '../../utils/sound';
-import { beginFullStage, clientToArena, endFullStage, StageFrame } from '../../utils/canvasStage';
 import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
 import { GameTopBar } from './GameTopBar';
@@ -14,9 +14,11 @@ interface TicPlayer {
   name: string;
   isAi: boolean;
   color: string;
-  markOwner: 1 | 2 | 3 | 4; // in 2v2, P1+P3 share mark 1 (X), P2+P4 share mark 2 (O)
+  markOwner: 1 | 2 | 3 | 4;
   score: number;
   roundWins: number;
+  streak: number;
+  bestStreak: number;
   piecesPlaced: number;
   cursorRow: number;
   cursorCol: number;
@@ -39,9 +41,86 @@ interface WinStrike {
   progress: number;
 }
 
-const ARENA_W = 1040;
-const ARENA_H = 600;
+interface Shockwave {
+  x: number;
+  y: number;
+  radius: number;
+  maxRadius: number;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
+const ARENA_W = 740;
+const ARENA_H = 576;
 const MATCH_DURATION = 48;
+
+function computeSafeStage(cssW: number, cssH: number, uiPadCount: number) {
+  let padSide = 8;
+  let padTop = 6;
+  let padBot = cssW >= 640 ? 118 : 108;
+  if (uiPadCount >= 2) {
+    const wingW = Math.max(1, cssW - 232);
+    const wingH = Math.max(1, cssH - 12);
+    const sWing = Math.min(wingW / ARENA_W, wingH / ARENA_H);
+    const bandTop = cssW >= 640 ? 116 : 108;
+    const bandW = Math.max(1, cssW - 16);
+    const bandH = Math.max(1, cssH - bandTop * 2);
+    const sBand = Math.min(bandW / ARENA_W, bandH / ARENA_H);
+    if (wingW >= 300 && sWing >= sBand) {
+      padSide = cssW >= 640 ? 118 : 108;
+      padTop = 6;
+      padBot = 6;
+    } else {
+      padSide = 8;
+      padTop = bandTop;
+      padBot = bandTop;
+    }
+  }
+  const availW = Math.max(1, cssW - padSide * 2);
+  const availH = Math.max(1, cssH - padTop - padBot);
+  const scaleView = Math.min(availW / ARENA_W, availH / ARENA_H);
+  const offsetX = padSide + (availW - ARENA_W * scaleView) * 0.5;
+  const offsetY = padTop + (availH - ARENA_H * scaleView) * 0.5;
+  return { scaleView, offsetX, offsetY };
+}
+
+function tracePolygonPath(
+  ctx: CanvasRenderingContext2D,
+  left: number,
+  top: number,
+  right: number,
+  bottom: number
+) {
+  ctx.beginPath();
+  ctx.moveTo(left, top);
+  ctx.lineTo(right, top);
+  ctx.lineTo(right, bottom);
+  ctx.lineTo(left, bottom);
+  ctx.closePath();
+}
+
+function traceCurvedBox(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+) {
+  const cr = Math.min(r, w * 0.4, h * 0.4);
+  ctx.beginPath();
+  ctx.moveTo(x + cr, y);
+  ctx.lineTo(x + w - cr, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + cr);
+  ctx.lineTo(x + w, y + h - cr);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - cr, y + h);
+  ctx.lineTo(x + cr, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - cr);
+  ctx.lineTo(x, y + cr);
+  ctx.quadraticCurveTo(x, y, x + cr, y);
+  ctx.closePath();
+}
 
 function checkThreeInRow(
   gridSize: number,
@@ -89,6 +168,7 @@ export const TicTacToeGame: React.FC<ActiveGameProps> = ({
   const [matchSeed, setMatchSeed] = useState(0);
   const [countdownText, setCountdownText] = useState<string>('3');
   const [timeLeft, setTimeLeft] = useState<number>(MATCH_DURATION);
+  const [isFeverHud, setIsFeverHud] = useState(false);
   const [hudPlayers, setHudPlayers] = useState<TicPlayer[]>([]);
   const [activeSlotId, setActiveSlotId] = useState<number>(1);
   const [result, setResult] = useState<MatchResult | null>(null);
@@ -101,7 +181,7 @@ export const TicTacToeGame: React.FC<ActiveGameProps> = ({
 
   const padPlaceQueueRef = useRef<Record<number, boolean>>({});
   const padMoveStepRef = useRef<Record<number, { dr: number; dc: number }>>({});
-  const padOriginRef = useRef<Record<number, { x: number; y: number; pointerId: number } | null>>({});
+  const padOriginRef = useRef<Record<number, { x: number; y: number; pointerId: number; didSwipe: boolean } | null>>({});
   const canvasCellClickRef = useRef<{ x: number; y: number } | null>(null);
 
   const togglePause = useCallback(() => {
@@ -125,6 +205,7 @@ export const TicTacToeGame: React.FC<ActiveGameProps> = ({
     isPausedRef.current = false;
     setIsPaused(false);
     setResult(null);
+    setIsFeverHud(false);
     setCountdownText('3');
     setTimeLeft(MATCH_DURATION);
     setMatchSeed((s) => s + 1);
@@ -136,15 +217,16 @@ export const TicTacToeGame: React.FC<ActiveGameProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const total = playerCount === 1 ? 2 : playerCount;
     const is2v2 = selectedMode === '2v2';
-    const gridSize = total >= 3 && !is2v2 ? 4 : 3;
-    const maxPerOwner = gridSize === 3 ? 3 : 4;
+    const total = is2v2 ? 4 : 2;
+    const uiPadCount = is2v2 ? 4 : playerCount === 1 ? 1 : 2;
+    const gridSize = 3;
+    const maxPerOwner = 3;
 
-    const cellPx = gridSize === 3 ? 132 : 104;
+    const cellPx = 158;
     const boardPx = cellPx * gridSize;
     const bx0 = (ARENA_W - boardPx) / 2;
-    const by0 = (ARENA_H - boardPx) / 2 + 6;
+    const by0 = (ARENA_H - boardPx) / 2 + 26;
 
     const players: TicPlayer[] = PLAYER_SLOTS.slice(0, total).map((slot) => {
       const isAi = playerCount === 1 && slot.id > 1;
@@ -161,6 +243,8 @@ export const TicTacToeGame: React.FC<ActiveGameProps> = ({
         markOwner,
         score: 0,
         roundWins: 0,
+        streak: 0,
+        bestStreak: 0,
         piecesPlaced: 0,
         cursorRow: 1,
         cursorCol: 1,
@@ -172,8 +256,11 @@ export const TicTacToeGame: React.FC<ActiveGameProps> = ({
     let roundNumber = 1;
     let strike: WinStrike | null = null;
     let roundResetTimer = 0;
-    let aiThinkTimer = 0.48;
+    let aiThinkTimer = 0.45;
+    let screenShake = 0;
+    let frenzyStarted = false;
 
+    const shockwaves: Shockwave[] = [];
     const particles: Array<{ x: number; y: number; vx: number; vy: number; color: string; life: number; size: number }> = [];
     const callouts: Array<{ x: number; y: number; text: string; color: string; life: number }> = [];
 
@@ -194,21 +281,34 @@ export const TicTacToeGame: React.FC<ActiveGameProps> = ({
     syncHud();
     soundEngine.playCountdownTick(false);
 
-    const spawnBurst = (x: number, y: number, color: string, count = 14) => {
+    const spawnBurst = (x: number, y: number, color: string, count = 16) => {
       for (let i = 0; i < count; i++) {
-        if (particles.length >= 90) particles.shift();
+        if (particles.length >= 100) particles.shift();
         const a = Math.random() * Math.PI * 2;
-        const spd = 50 + Math.random() * 190;
+        const spd = 65 + Math.random() * 210;
         particles.push({
           x,
           y,
           vx: Math.cos(a) * spd,
           vy: Math.sin(a) * spd,
           color: i % 3 === 0 ? '#FEF08A' : color,
-          life: 0.35 + Math.random() * 0.3,
-          size: 2.5 + Math.random() * 4,
+          life: 0.36 + Math.random() * 0.3,
+          size: 3 + Math.random() * 4.2,
         });
       }
+    };
+
+    const spawnWave = (x: number, y: number, color: string, maxRadius = 86) => {
+      if (shockwaves.length >= 16) shockwaves.shift();
+      shockwaves.push({
+        x,
+        y,
+        radius: 12,
+        maxRadius,
+        color,
+        life: 0.42,
+        maxLife: 0.42,
+      });
     };
 
     const cellCenter = (r: number, c: number) => ({
@@ -219,7 +319,6 @@ export const TicTacToeGame: React.FC<ActiveGameProps> = ({
     const placeMark = (p: TicPlayer, row: number, col: number, blitzBonus: boolean): boolean => {
       if (marks.some((m) => m.row === row && m.col === col)) return false;
 
-      // Infinite-3 / Shifting rule: remove oldest piece of this markOwner if at cap!
       const owned = marks.filter((m) => m.markOwner === p.markOwner);
       if (owned.length >= maxPerOwner) {
         const oldestIdx = marks.findIndex((m) => m.markOwner === p.markOwner);
@@ -239,15 +338,19 @@ export const TicTacToeGame: React.FC<ActiveGameProps> = ({
         scale: 0.15,
       });
       p.piecesPlaced += 1;
-      p.score += 4;
+      p.score += blitzBonus ? 8 : 4;
 
       const pt = cellCenter(row, col);
-      spawnBurst(pt.x, pt.y, p.color, 10);
+      spawnBurst(pt.x, pt.y, p.color, 12);
+      spawnWave(pt.x, pt.y, p.color, 58);
       soundEngine.playMarkPlace(p.id);
 
       const win = checkThreeInRow(gridSize, marks);
       if (win) {
-        const pts = blitzBonus ? 70 : 35;
+        p.streak = Math.min(4, p.streak + 1);
+        p.bestStreak = Math.max(p.bestStreak, p.streak);
+        const mult = p.streak >= 2 ? p.streak : 1;
+        const pts = (blitzBonus ? 70 : 35) + (mult - 1) * 15;
         if (is2v2) {
           players
             .filter((pl) => pl.markOwner === win.owner)
@@ -261,19 +364,22 @@ export const TicTacToeGame: React.FC<ActiveGameProps> = ({
         }
         strike = { r1: win.r1, c1: win.c1, r2: win.r2, c2: win.c2, color: p.color, progress: 0 };
         roundResetTimer = 0.92;
+        screenShake = Math.max(screenShake, 8);
         if (callouts.length >= 14) callouts.shift();
         callouts.push({
           x: ARENA_W / 2,
-          y: by0 - 18,
+          y: by0 - 24,
           text: `${is2v2 ? `TEAM ${win.owner === 1 ? 'A' : 'B'}` : p.name} 3-IN-A-ROW +${pts}!`,
           color: '#FDE047',
           life: 1.05,
         });
-        spawnBurst(ARENA_W / 2, ARENA_H / 2, '#FDE047', 26);
+        spawnBurst(ARENA_W / 2, by0 + boardPx / 2, '#FDE047', 28);
+        spawnWave(ARENA_W / 2, by0 + boardPx / 2, '#FDE047', 160);
         soundEngine.playLineStrike();
+        if (mult >= 2) soundEngine.playStreakChime(mult);
       } else {
         turnIdx = (turnIdx + 1) % players.length;
-        aiThinkTimer = 0.45;
+        aiThinkTimer = 0.42;
       }
       syncHud();
       return true;
@@ -288,7 +394,6 @@ export const TicTacToeGame: React.FC<ActiveGameProps> = ({
       }
       if (empties.length === 0) return { r: 0, c: 0 };
 
-      // Helper simulating placement with shifting cap
       const simWins = (owner: 1 | 2 | 3 | 4, r: number, c: number) => {
         const sim = [...marks];
         const owned = sim.filter((m) => m.markOwner === owner);
@@ -300,17 +405,20 @@ export const TicTacToeGame: React.FC<ActiveGameProps> = ({
         return checkThreeInRow(gridSize, sim) !== null;
       };
 
-      // 1. Immediate win
       for (const cell of empties) {
         if (simWins(ai.markOwner, cell.r, cell.c)) return cell;
       }
-      // 2. Block rival immediate win
       for (const cell of empties) {
         if (simWins(1, cell.r, cell.c)) return cell;
       }
-      // 3. Center or corner preference
       const center = empties.find((e) => e.r === 1 && e.c === 1);
-      if (center && Math.random() < 0.78) return center;
+      if (center && Math.random() < 0.8) return center;
+      const corners = empties.filter(
+        (e) => (e.r === 0 || e.r === gridSize - 1) && (e.c === 0 || e.c === gridSize - 1)
+      );
+      if (corners.length > 0 && Math.random() < 0.68) {
+        return corners[Math.floor(Math.random() * corners.length)];
+      }
       return empties[Math.floor(Math.random() * empties.length)];
     };
 
@@ -327,18 +435,13 @@ export const TicTacToeGame: React.FC<ActiveGameProps> = ({
       ctx.translate(x, y);
       ctx.scale(scale, scale);
       if (isOldestFading) {
-        ctx.globalAlpha = 0.42 + Math.sin(elapsed * 12) * 0.22;
+        ctx.globalAlpha = 0.45 + Math.sin(elapsed * 12) * 0.22;
       }
 
-      // Soft cast shadow
-      ctx.shadowColor = color;
-      ctx.shadowBlur = isOldestFading ? 4 : 14;
-
       if (owner === 1) {
-        // Sculpted Crimson X
-        const arm = size * 0.34;
-        ctx.strokeStyle = '#0F172A';
-        ctx.lineWidth = 17;
+        const arm = size * 0.32;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 22;
         ctx.lineCap = 'round';
         ctx.beginPath();
         ctx.moveTo(-arm, -arm);
@@ -348,45 +451,36 @@ export const TicTacToeGame: React.FC<ActiveGameProps> = ({
         ctx.stroke();
 
         ctx.strokeStyle = color;
-        ctx.lineWidth = 11;
-        ctx.beginPath();
-        ctx.moveTo(-arm, -arm);
-        ctx.lineTo(arm, arm);
-        ctx.moveTo(arm, -arm);
-        ctx.lineTo(-arm, arm);
+        ctx.lineWidth = 13.5;
         ctx.stroke();
 
-        ctx.strokeStyle = 'rgba(255,255,255,0.6)';
-        ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+        ctx.lineWidth = 3.2;
         ctx.beginPath();
-        ctx.moveTo(-arm + 2, -arm + 2);
-        ctx.lineTo(arm - 2, arm - 2);
+        ctx.moveTo(-arm + 3, -arm + 3);
+        ctx.lineTo(arm - 3, arm - 3);
         ctx.stroke();
       } else if (owner === 2) {
-        // Sculpted Cobalt Ring O
-        const r = size * 0.34;
-        ctx.strokeStyle = '#0F172A';
-        ctx.lineWidth = 17;
+        const r = size * 0.32;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 22;
         ctx.beginPath();
         ctx.arc(0, 0, r, 0, Math.PI * 2);
         ctx.stroke();
 
         ctx.strokeStyle = color;
-        ctx.lineWidth = 11;
-        ctx.beginPath();
-        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.lineWidth = 13.5;
         ctx.stroke();
 
-        ctx.strokeStyle = 'rgba(255,255,255,0.6)';
-        ctx.lineWidth = 2.8;
+        ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+        ctx.lineWidth = 3;
         ctx.beginPath();
         ctx.arc(0, 0, r - 2, -Math.PI * 0.85, -Math.PI * 0.15);
         ctx.stroke();
       } else if (owner === 3) {
-        // Sculpted Emerald Triangle ▲
-        const r = size * 0.36;
-        ctx.strokeStyle = '#0F172A';
-        ctx.lineWidth = 15;
+        const r = size * 0.35;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 19;
         ctx.lineJoin = 'round';
         ctx.beginPath();
         ctx.moveTo(0, -r);
@@ -396,15 +490,14 @@ export const TicTacToeGame: React.FC<ActiveGameProps> = ({
         ctx.stroke();
 
         ctx.strokeStyle = color;
-        ctx.lineWidth = 9.5;
+        ctx.lineWidth = 11.5;
         ctx.stroke();
       } else {
-        // Sculpted Gold Star ★
-        const outerR = size * 0.38;
+        const outerR = size * 0.37;
         const innerR = size * 0.17;
         ctx.fillStyle = color;
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 4;
         ctx.beginPath();
         for (let i = 0; i < 10; i++) {
           const rad = i % 2 === 0 ? outerR : innerR;
@@ -418,10 +511,9 @@ export const TicTacToeGame: React.FC<ActiveGameProps> = ({
       }
 
       if (isOldestFading) {
-        ctx.shadowBlur = 0;
         ctx.strokeStyle = '#FDE047';
-        ctx.lineWidth = 2;
-        ctx.setLineDash([4, 4]);
+        ctx.lineWidth = 2.6;
+        ctx.setLineDash([5, 5]);
         ctx.beginPath();
         ctx.arc(0, 0, size * 0.4, 0, Math.PI * 2);
         ctx.stroke();
@@ -430,97 +522,90 @@ export const TicTacToeGame: React.FC<ActiveGameProps> = ({
       ctx.restore();
     };
 
-    const drawTableAndBoard = (blitz: boolean, stage: StageFrame) => {
-      // Architectural Slate & Brass Desk
-      const bg = ctx.createRadialGradient(
-        ARENA_W / 2,
-        ARENA_H / 2,
-        70,
-        ARENA_W / 2,
-        ARENA_H / 2,
-        Math.max(stage.visibleW, stage.visibleH) * 0.65
-      );
-      bg.addColorStop(0, blitz ? '#26183D' : '#17253B');
-      bg.addColorStop(0.6, '#0E1729');
-      bg.addColorStop(1, '#060A14');
-      ctx.fillStyle = bg;
-      ctx.fillRect(stage.visibleLeft, stage.visibleTop, stage.visibleW, stage.visibleH);
-
-      // Outer Carved Slate & Brass Slab Frame
-      ctx.fillStyle = 'rgba(0,0,0,0.55)';
-      ctx.beginPath();
-      ctx.roundRect(bx0 - 20, by0 - 14, boardPx + 40, boardPx + 40, 26);
+    const drawBoard = (blitz: boolean) => {
+      // Deep drop shadow under carved board slab
+      ctx.fillStyle = 'rgba(0,0,0,0.58)';
+      traceCurvedBox(ctx, bx0 - 24, by0 - 16, boardPx + 48, boardPx + 46, 28);
       ctx.fill();
 
+      // Carved Slate & Brass Board Cabinet with bold #090514 outline
       const slabGrad = ctx.createLinearGradient(bx0, by0, bx0 + boardPx, by0 + boardPx);
-      slabGrad.addColorStop(0, '#1E293B');
-      slabGrad.addColorStop(1, '#0F172A');
+      slabGrad.addColorStop(0, '#24324B');
+      slabGrad.addColorStop(0.5, '#151F32');
+      slabGrad.addColorStop(1, '#0B111E');
       ctx.fillStyle = slabGrad;
-      ctx.strokeStyle = blitz ? '#FDE047' : '#D97706';
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.roundRect(bx0 - 18, by0 - 18, boardPx + 36, boardPx + 36, 22);
+      traceCurvedBox(ctx, bx0 - 20, by0 - 20, boardPx + 40, boardPx + 40, 24);
       ctx.fill();
+      ctx.strokeStyle = '#090514';
+      ctx.lineWidth = 4.5;
+      ctx.stroke();
+
+      // Inner brass / fever trim
+      ctx.strokeStyle = blitz ? '#FDE047' : '#F59E0B';
+      ctx.lineWidth = 2.4;
+      traceCurvedBox(ctx, bx0 - 13, by0 - 13, boardPx + 26, boardPx + 26, 18);
       ctx.stroke();
 
       // Recessed Stone/Glass Cells
       for (let r = 0; r < gridSize; r++) {
         for (let c = 0; c < gridSize; c++) {
-          const x = bx0 + c * cellPx + 5;
-          const y = by0 + r * cellPx + 5;
-          const w = cellPx - 10;
+          const x = bx0 + c * cellPx + 6;
+          const y = by0 + r * cellPx + 6;
+          const w = cellPx - 12;
           const cellGrad = ctx.createLinearGradient(x, y, x + w, y + w);
-          cellGrad.addColorStop(0, '#273549');
-          cellGrad.addColorStop(1, '#192335');
+          cellGrad.addColorStop(0, '#30415E');
+          cellGrad.addColorStop(1, '#1B273D');
           ctx.fillStyle = cellGrad;
-          ctx.strokeStyle = 'rgba(148,163,184,0.28)';
-          ctx.lineWidth = 1.6;
-          ctx.beginPath();
-          ctx.roundRect(x, y, w, w, 14);
+          traceCurvedBox(ctx, x, y, w, w, 16);
           ctx.fill();
+          ctx.strokeStyle = '#090514';
+          ctx.lineWidth = 2.8;
+          ctx.stroke();
+
+          ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+          ctx.lineWidth = 1.5;
+          traceCurvedBox(ctx, x + 3, y + 3, w - 6, w - 6, 13);
           ctx.stroke();
         }
       }
 
-      // Active player's cursor highlight
+      // Active Player's Glowing Cursor Frame
       if (countdownTimer <= 0 && !finished && roundResetTimer <= 0) {
         const cur = players[turnIdx];
         if (!cur.isAi) {
-          const cx = bx0 + cur.cursorCol * cellPx + 4;
-          const cy = by0 + cur.cursorRow * cellPx + 4;
-          const cw = cellPx - 8;
+          const cx = bx0 + cur.cursorCol * cellPx + 5;
+          const cy = by0 + cur.cursorRow * cellPx + 5;
+          const cw = cellPx - 10;
           ctx.save();
           ctx.strokeStyle = cur.color;
-          ctx.lineWidth = 3.5;
-          ctx.beginPath();
-          ctx.roundRect(cx, cy, cw, cw, 15);
+          ctx.lineWidth = 4.2;
+          traceCurvedBox(ctx, cx, cy, cw, cw, 16);
           ctx.stroke();
           ctx.restore();
         }
       }
 
-      // Left side round info badge
+      // Compact Curved Top Plaque above Board
+      const curP = players[turnIdx];
       ctx.save();
-      ctx.fillStyle = '#0F172A';
-      ctx.strokeStyle = players[turnIdx].color;
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.roundRect(42, ARENA_H / 2 - 58, 178, 116, 16);
+      ctx.fillStyle = '#090514';
+      traceCurvedBox(ctx, ARENA_W / 2 - 225, by0 - 66, 450, 38, 19);
       ctx.fill();
+      ctx.strokeStyle = blitz ? '#FDE047' : curP.color;
+      ctx.lineWidth = 2.8;
       ctx.stroke();
 
       ctx.textAlign = 'center';
-      ctx.fillStyle = '#94A3B8';
-      ctx.font = '800 12px "Outfit", sans-serif';
-      ctx.fillText(`ROUND ${roundNumber}`, 131, ARENA_H / 2 - 28);
-
-      ctx.fillStyle = players[turnIdx].color;
-      ctx.font = '900 17px "Outfit", sans-serif';
-      ctx.fillText(players[turnIdx].name, 131, ARENA_H / 2 + 2);
-
-      ctx.fillStyle = '#E2E8F0';
-      ctx.font = '700 11px "Plus Jakarta Sans", sans-serif';
-      ctx.fillText(`Max ${maxPerOwner} pieces active`, 131, ARENA_H / 2 + 28);
+      ctx.textBaseline = 'middle';
+      ctx.font = '900 15px "Outfit", sans-serif';
+      ctx.fillStyle = blitz ? '#FDE047' : '#F8FAFC';
+      ctx.fillText(
+        blitz
+          ? `BLITZ 2X · ROUND ${roundNumber} · ${curP.name} TURN`
+          : `ROUND ${roundNumber} · ${curP.name} TURN · MAX ${maxPerOwner} ACTIVE`,
+        ARENA_W / 2,
+        by0 - 47
+      );
       ctx.restore();
     };
 
@@ -586,132 +671,170 @@ export const TicTacToeGame: React.FC<ActiveGameProps> = ({
       const dt = Math.min(0.032, (now - lastTime) / 1000);
       lastTime = now;
 
-      if (isPausedRef.current) {
-        rafId = requestAnimationFrame(tick);
-        return;
-      }
+      if (!isPausedRef.current) {
+        elapsed += dt;
 
-      elapsed += dt;
-
-      if (countdownTimer > 0) {
-        countdownTimer -= dt;
-        const ceil = Math.ceil(countdownTimer);
-        if (ceil !== lastCountdown && ceil > 0) {
-          lastCountdown = ceil;
-          setCountdownText(String(ceil));
-          soundEngine.playCountdownTick(false);
-        }
-        if (countdownTimer <= 0) {
-          setCountdownText('PLAY!');
-          soundEngine.playCountdownTick(true);
-          countdownClearTimer = window.setTimeout(() => setCountdownText(''), 520);
-        }
-      } else if (!finished) {
-        remaining = Math.max(0, remaining - dt);
-        const blitz = remaining <= 10;
-
-        if (roundResetTimer > 0) {
-          roundResetTimer -= dt;
-          if (strike) strike.progress = Math.min(1, strike.progress + dt * 4.5);
-          if (roundResetTimer <= 0) {
-            marks.length = 0;
-            strike = null;
-            roundNumber += 1;
-            turnIdx = (roundNumber - 1) % players.length;
-            aiThinkTimer = 0.45;
-            syncHud();
+        if (countdownTimer > 0) {
+          countdownTimer -= dt;
+          const ceil = Math.ceil(countdownTimer);
+          if (ceil !== lastCountdown && ceil > 0) {
+            lastCountdown = ceil;
+            setCountdownText(String(ceil));
+            soundEngine.playCountdownTick(false);
           }
-        } else {
-          const curP = players[turnIdx];
+          if (countdownTimer <= 0) {
+            setCountdownText('PLAY!');
+            soundEngine.playCountdownTick(true);
+            if (countdownClearTimer !== null) window.clearTimeout(countdownClearTimer);
+            countdownClearTimer = window.setTimeout(() => setCountdownText(''), 520);
+          }
+        } else if (!finished) {
+          remaining = Math.max(0, remaining - dt);
+          const blitz = remaining <= 10;
+          if (blitz && !frenzyStarted) {
+            frenzyStarted = true;
+            setIsFeverHud(true);
+            soundEngine.playFrenzyAlert();
+            screenShake = Math.max(screenShake, 7);
+          }
 
-          if (curP.isAi) {
-            aiThinkTimer -= dt;
-            if (aiThinkTimer <= 0) {
-              const cell = pickAiCell(curP);
-              placeMark(curP, cell.r, cell.c, blitz);
+          if (roundResetTimer > 0) {
+            roundResetTimer -= dt;
+            if (strike) strike.progress = Math.min(1, strike.progress + dt * 4.5);
+            if (roundResetTimer <= 0) {
+              marks.length = 0;
+              strike = null;
+              roundNumber += 1;
+              turnIdx = (roundNumber - 1) % players.length;
+              aiThinkTimer = 0.42;
+              syncHud();
             }
           } else {
-            // Optional direct board tap/click
-            const click = canvasCellClickRef.current;
-            if (click) {
-              canvasCellClickRef.current = null;
-              const col = Math.floor((click.x - bx0) / cellPx);
-              const row = Math.floor((click.y - by0) / cellPx);
-              if (row >= 0 && row < gridSize && col >= 0 && col < gridSize) {
-                curP.cursorRow = row;
-                curP.cursorCol = col;
-                placeMark(curP, row, col, blitz);
+            const curP = players[turnIdx];
+
+            if (curP.isAi) {
+              aiThinkTimer -= dt;
+              if (aiThinkTimer <= 0) {
+                const cell = pickAiCell(curP);
+                placeMark(curP, cell.r, cell.c, blitz);
               }
-            }
+            } else {
+              const click = canvasCellClickRef.current;
+              if (click) {
+                canvasCellClickRef.current = null;
+                const col = Math.floor((click.x - bx0) / cellPx);
+                const row = Math.floor((click.y - by0) / cellPx);
+                if (row >= 0 && row < gridSize && col >= 0 && col < gridSize) {
+                  curP.cursorRow = row;
+                  curP.cursorCol = col;
+                  placeMark(curP, row, col, blitz);
+                }
+              }
 
-            const step = padMoveStepRef.current[curP.id];
-            if (step && (step.dr !== 0 || step.dc !== 0)) {
-              padMoveStepRef.current[curP.id] = { dr: 0, dc: 0 };
-              curP.cursorRow = (curP.cursorRow + step.dr + gridSize) % gridSize;
-              curP.cursorCol = (curP.cursorCol + step.dc + gridSize) % gridSize;
-              soundEngine.playClick();
-            }
+              const step = padMoveStepRef.current[curP.id];
+              if (step && (step.dr !== 0 || step.dc !== 0)) {
+                padMoveStepRef.current[curP.id] = { dr: 0, dc: 0 };
+                curP.cursorRow = (curP.cursorRow + step.dr + gridSize) % gridSize;
+                curP.cursorCol = (curP.cursorCol + step.dc + gridSize) % gridSize;
+                soundEngine.playClick();
+              }
 
-            if (padPlaceQueueRef.current[curP.id]) {
-              padPlaceQueueRef.current[curP.id] = false;
-              const placed = placeMark(curP, curP.cursorRow, curP.cursorCol, blitz);
-              if (!placed) {
-                // If cursor sits on occupied tile and user taps corner, jump to first free cell cleanly
-                for (let r = 0; r < gridSize; r++) {
-                  let done = false;
-                  for (let c = 0; c < gridSize; c++) {
-                    if (!marks.some((m) => m.row === r && m.col === c)) {
-                      curP.cursorRow = r;
-                      curP.cursorCol = c;
-                      placeMark(curP, r, c, blitz);
-                      done = true;
-                      break;
+              if (padPlaceQueueRef.current[curP.id]) {
+                padPlaceQueueRef.current[curP.id] = false;
+                const placed = placeMark(curP, curP.cursorRow, curP.cursorCol, blitz);
+                if (!placed) {
+                  for (let r = 0; r < gridSize; r++) {
+                    let done = false;
+                    for (let c = 0; c < gridSize; c++) {
+                      if (!marks.some((m) => m.row === r && m.col === c)) {
+                        curP.cursorRow = r;
+                        curP.cursorCol = c;
+                        placeMark(curP, r, c, blitz);
+                        done = true;
+                        break;
+                      }
                     }
+                    if (done) break;
                   }
-                  if (done) break;
                 }
               }
             }
           }
+
+          for (const m of marks) {
+            m.scale = Math.min(1, m.scale + dt * 6.5);
+          }
+
+          hudSyncTimer += dt;
+          if (hudSyncTimer >= 0.14) {
+            hudSyncTimer = 0;
+            setTimeLeft(Math.ceil(remaining));
+            syncHud();
+          }
+
+          if (remaining <= 0) {
+            setTimeLeft(0);
+            syncHud();
+            finishMatch();
+          }
         }
 
-        for (const m of marks) {
-          m.scale = Math.min(1, m.scale + dt * 6.5);
+        for (let i = shockwaves.length - 1; i >= 0; i--) {
+          const sw = shockwaves[i];
+          sw.life -= dt;
+          const t = 1 - Math.max(0, sw.life / sw.maxLife);
+          sw.radius = 12 + (sw.maxRadius - 12) * t;
+          if (sw.life <= 0) shockwaves.splice(i, 1);
         }
-
-        hudSyncTimer += dt;
-        if (hudSyncTimer >= 0.14) {
-          hudSyncTimer = 0;
-          setTimeLeft(Math.ceil(remaining));
-          syncHud();
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const pt = particles[i];
+          pt.x += pt.vx * dt;
+          pt.y += pt.vy * dt;
+          pt.life -= dt;
+          if (pt.life <= 0) particles.splice(i, 1);
         }
-
-        if (remaining <= 0) {
-          setTimeLeft(0);
-          syncHud();
-          finishMatch();
+        for (let i = callouts.length - 1; i >= 0; i--) {
+          const c = callouts[i];
+          c.y -= 24 * dt;
+          c.life -= dt;
+          if (c.life <= 0) callouts.splice(i, 1);
         }
+        screenShake = Math.max(0, screenShake - dt * 26);
       }
 
-      for (let i = particles.length - 1; i >= 0; i--) {
-        const pt = particles[i];
-        pt.x += pt.vx * dt;
-        pt.y += pt.vy * dt;
-        pt.life -= dt;
-        if (pt.life <= 0) particles.splice(i, 1);
-      }
-      for (let i = callouts.length - 1; i >= 0; i--) {
-        const c = callouts[i];
-        c.y -= 24 * dt;
-        c.life -= dt;
-        if (c.life <= 0) callouts.splice(i, 1);
-      }
+      // Render Full-Bleed Architectural Parlor Backdrop
+      const { cssW, cssH, dpr } = syncCanvasBitmap(canvas);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      const stage = beginFullStage(ctx, canvas, ARENA_W, ARENA_H, '#060A14');
       const blitz = remaining <= 10 && countdownTimer <= 0;
-      drawTableAndBoard(blitz, stage);
+      const room = ctx.createRadialGradient(
+        cssW * 0.5,
+        cssH * 0.5,
+        40,
+        cssW * 0.5,
+        cssH * 0.5,
+        Math.max(cssW, cssH) * 0.72
+      );
+      room.addColorStop(0, blitz ? '#311A52' : '#1E2B4A');
+      room.addColorStop(0.58, '#0E1629');
+      room.addColorStop(1, '#050812');
+      ctx.fillStyle = room;
+      tracePolygonPath(ctx, 0, 0, cssW, cssH);
+      ctx.fill();
 
-      // Identify oldest piece for active owner if at maxPerOwner so user sees which fades next
+      const { scaleView, offsetX, offsetY } = computeSafeStage(cssW, cssH, uiPadCount);
+      ctx.save();
+      ctx.translate(offsetX, offsetY);
+      ctx.scale(scaleView, scaleView);
+      if (screenShake > 0.2) {
+        ctx.translate(
+          (Math.random() - 0.5) * screenShake,
+          (Math.random() - 0.5) * screenShake
+        );
+      }
+
+      drawBoard(blitz);
+
       const curOwner = players[turnIdx].markOwner;
       const curOwned = marks.filter((m) => m.markOwner === curOwner);
       const oldestMark = curOwned.length >= maxPerOwner ? curOwned[0] : null;
@@ -729,21 +852,33 @@ export const TicTacToeGame: React.FC<ActiveGameProps> = ({
         );
       }
 
-      // Animated Golden Strike Beam
       if (strike) {
         const p1 = cellCenter(strike.r1, strike.c1);
         const p2 = cellCenter(strike.r2, strike.c2);
         const curX = p1.x + (p2.x - p1.x) * strike.progress;
         const curY = p1.y + (p2.y - p1.y) * strike.progress;
         ctx.save();
-        ctx.shadowColor = '#FDE047';
-        ctx.shadowBlur = 18;
-        ctx.strokeStyle = '#FDE047';
-        ctx.lineWidth = 9;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 15;
         ctx.lineCap = 'round';
         ctx.beginPath();
         ctx.moveTo(p1.x, p1.y);
         ctx.lineTo(curX, curY);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#FDE047';
+        ctx.lineWidth = 8.5;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      for (const sw of shockwaves) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, sw.life / sw.maxLife) * 0.85;
+        ctx.strokeStyle = sw.color;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
@@ -755,32 +890,27 @@ export const TicTacToeGame: React.FC<ActiveGameProps> = ({
         ctx.beginPath();
         ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
         ctx.fill();
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
         ctx.restore();
       }
 
       for (const c of callouts) {
         ctx.save();
         ctx.globalAlpha = Math.min(1, c.life * 1.4);
-        ctx.font = '900 19px "Outfit", sans-serif';
+        ctx.font = '900 20px "Outfit", sans-serif';
         ctx.textAlign = 'center';
-        ctx.strokeStyle = '#060A14';
-        ctx.lineWidth = 4;
+        ctx.strokeStyle = '#090514';
+        ctx.lineWidth = 5;
         ctx.strokeText(c.text, c.x, c.y);
         ctx.fillStyle = c.color;
         ctx.fillText(c.text, c.x, c.y);
         ctx.restore();
       }
 
-      if (blitz && !finished) {
-        ctx.save();
-        ctx.font = '900 16px "Outfit", sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillStyle = '#FDE047';
-        ctx.fillText('⚡ BLITZ ROUND · 2X LINE WIN POINTS! ⚡', ARENA_W / 2, 36);
-        ctx.restore();
-      }
+      ctx.restore();
 
-      endFullStage(ctx);
       rafId = requestAnimationFrame(tick);
     };
 
@@ -833,14 +963,20 @@ export const TicTacToeGame: React.FC<ActiveGameProps> = ({
     const canvas = canvasRef.current;
     if (!canvas) return;
     soundEngine.unlockNow();
-    canvasCellClickRef.current = clientToArena(canvas, e.clientX, e.clientY, ARENA_W, ARENA_H);
+    const rect = canvas.getBoundingClientRect();
+    const uiPadCount = selectedMode === '2v2' ? 4 : playerCount === 1 ? 1 : 2;
+    const { scaleView, offsetX, offsetY } = computeSafeStage(rect.width, rect.height, uiPadCount);
+    canvasCellClickRef.current = {
+      x: (e.clientX - rect.left - offsetX) / scaleView,
+      y: (e.clientY - rect.top - offsetY) / scaleView,
+    };
   };
 
   const startRoundPad = (slotId: 1 | 2 | 3 | 4, e: React.PointerEvent<HTMLButtonElement>) => {
     e.preventDefault();
     soundEngine.unlockNow();
     e.currentTarget.setPointerCapture(e.pointerId);
-    padOriginRef.current[slotId] = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
+    padOriginRef.current[slotId] = { x: e.clientX, y: e.clientY, pointerId: e.pointerId, didSwipe: false };
     setPressedPads((prev) => ({ ...prev, [slotId]: true }));
   };
 
@@ -850,7 +986,7 @@ export const TicTacToeGame: React.FC<ActiveGameProps> = ({
     const dx = e.clientX - origin.x;
     const dy = e.clientY - origin.y;
     if (Math.hypot(dx, dy) >= 24) {
-      padOriginRef.current[slotId] = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
+      padOriginRef.current[slotId] = { x: e.clientX, y: e.clientY, pointerId: e.pointerId, didSwipe: true };
       if (Math.abs(dx) > Math.abs(dy)) {
         padMoveStepRef.current[slotId] = { dr: 0, dc: dx > 0 ? 1 : -1 };
       } else {
@@ -859,9 +995,12 @@ export const TicTacToeGame: React.FC<ActiveGameProps> = ({
     }
   };
 
-  const endRoundPad = (slotId: 1 | 2 | 3 | 4) => {
+  const endRoundPad = (slotId: 1 | 2 | 3 | 4, shouldPlace: boolean) => {
+    const origin = padOriginRef.current[slotId];
     padOriginRef.current[slotId] = null;
-    padPlaceQueueRef.current[slotId] = true;
+    if (shouldPlace && (!origin || !origin.didSwipe)) {
+      padPlaceQueueRef.current[slotId] = true;
+    }
     setPressedPads((prev) => ({ ...prev, [slotId]: false }));
   };
 
@@ -878,8 +1017,8 @@ export const TicTacToeGame: React.FC<ActiveGameProps> = ({
         type="button"
         onPointerDown={(e) => startRoundPad(slotId, e)}
         onPointerMove={(e) => moveRoundPad(slotId, e)}
-        onPointerUp={() => endRoundPad(slotId)}
-        onPointerCancel={() => endRoundPad(slotId)}
+        onPointerUp={() => endRoundPad(slotId, true)}
+        onPointerCancel={() => endRoundPad(slotId, false)}
         aria-label={`${slot.label} move cursor and place mark`}
         style={{
           ...(pressed || isMyTurn
@@ -910,7 +1049,7 @@ export const TicTacToeGame: React.FC<ActiveGameProps> = ({
     <div className="relative z-10 flex h-[100dvh] w-full flex-col overflow-hidden bg-transparent">
       <GameTopBar
         title="Tic Tac Toe"
-        subtitle="Tap board cell or steer cursor & press corner / Space · Shifting pieces mean zero draws!"
+        subtitle="Tap cell directly or swipe corner to move & tap to place · Shifting pieces mean zero draws!"
         soundEnabled={soundEnabled}
         isPaused={isPaused}
         onToggleSound={onToggleSound}
@@ -921,13 +1060,17 @@ export const TicTacToeGame: React.FC<ActiveGameProps> = ({
           <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
             <span
               className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-xs font-extrabold tabular-nums shadow-xs ${
-                timeLeft <= 10
+                isFeverHud
                   ? 'border-amber-400 bg-rose-950 text-amber-300 animate-pulse'
                   : 'border-sky-500/45 bg-[#141824] text-sky-200'
               }`}
             >
-              <Timer className="h-3 w-3 text-sky-300" />
-              {timeLeft}s
+              {isFeverHud ? (
+                <Zap className="h-3 w-3 text-amber-300" />
+              ) : (
+                <Timer className="h-3 w-3 text-sky-300" />
+              )}
+              {isFeverHud ? `BLITZ 2X · ${timeLeft}s` : `${timeLeft}s`}
             </span>
             {hudPlayers.map((p) => (
               <div
@@ -946,6 +1089,11 @@ export const TicTacToeGame: React.FC<ActiveGameProps> = ({
                   {p.isAi ? 'AI' : `P${p.id}`}
                 </span>
                 <span>{p.score}</span>
+                {p.streak >= 2 && (
+                  <span className="inline-flex items-center gap-0.5 text-[10px] text-amber-300">
+                    <Flame className="h-3 w-3 text-amber-300" />x{p.streak}
+                  </span>
+                )}
               </div>
             ))}
           </div>
@@ -967,19 +1115,19 @@ export const TicTacToeGame: React.FC<ActiveGameProps> = ({
           </div>
         )}
 
-        {playerCount === 1 ? (
-          renderRoundCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
-        ) : playerCount === 2 ? (
-          <>
-            {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
-            {renderRoundCorner(2, 'absolute top-2.5 right-2.5')}
-          </>
-        ) : (
+        {selectedMode === '2v2' ? (
           <>
             {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
             {renderRoundCorner(2, 'absolute bottom-2.5 right-2.5')}
             {renderRoundCorner(3, 'absolute top-2.5 left-2.5')}
             {renderRoundCorner(4, 'absolute top-2.5 right-2.5')}
+          </>
+        ) : playerCount === 1 ? (
+          renderRoundCorner(1, 'absolute bottom-2.5 left-1/2 -translate-x-1/2')
+        ) : (
+          <>
+            {renderRoundCorner(1, 'absolute bottom-2.5 left-2.5')}
+            {renderRoundCorner(2, 'absolute top-2.5 right-2.5')}
           </>
         )}
       </div>
