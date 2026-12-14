@@ -310,11 +310,15 @@ export const GameResultOverlay: React.FC<GameResultOverlayProps> = ({
               setRewardState('loading');
               void onClaimRewardedBonus('bonus_trophy', () => {
                 setRewardState('claimed');
-              }).then((outcome) => {
-                if (outcome.status !== 'rewarded') {
+              })
+                .then((outcome) => {
+                  if (outcome.status !== 'rewarded') {
+                    setRewardState('unavailable');
+                  }
+                })
+                .catch(() => {
                   setRewardState('unavailable');
-                }
-              });
+                });
             }}
             className="mt-2.5 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-amber-500/45 bg-amber-100/75 px-4 py-2 text-xs sm:text-sm font-extrabold text-amber-950 transition-colors hover:bg-amber-200/80 disabled:opacity-70 cursor-pointer"
           >

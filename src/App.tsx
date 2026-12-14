@@ -300,6 +300,7 @@ export function App() {
 
     void adController
       .maybeShowPostMatchInterstitial('match_complete_exit')
+      .catch(() => ({ shown: false, reason: 'error' as const }))
       .finally(finishExit);
   }, [onlineRoom.active]);
 
@@ -346,7 +347,10 @@ export function App() {
       partyRun.active && partyRun.round >= partyRun.totalRounds
         ? 'party_cup_complete'
         : 'match_complete_next';
-    void adController.maybeShowPostMatchInterstitial(reason).finally(advanceNext);
+    void adController
+      .maybeShowPostMatchInterstitial(reason)
+      .catch(() => ({ shown: false, reason: 'error' as const }))
+      .finally(advanceNext);
   }, [activeGameId, onlineRoom.active, partyRun]);
 
   const handleMatchComplete = useCallback((result: MatchResult) => {
