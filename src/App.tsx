@@ -5,6 +5,7 @@ import { MainScreen } from './components/MainScreen';
 import { PlayerSelectScreen } from './components/PlayerSelectScreen';
 import { GameLobbyScreen } from './components/GameLobbyScreen';
 import { StatsModal } from './components/StatsModal';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { SpinnerWarGame } from './components/games/SpinnerWarGame';
 import { PaintFightGame } from './components/games/PaintFightGame';
 import { TugOfWarGame } from './components/games/TugOfWarGame';
@@ -784,6 +785,8 @@ export function App() {
         )}
 
         {screen === 'PLAYING' && renderPlayableGame()}
+
+        {screen !== 'PLAYING' && <OfflineIndicator />}
 
         {statsOpen && (
           <StatsModal

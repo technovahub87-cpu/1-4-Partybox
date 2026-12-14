@@ -3,6 +3,7 @@ import { Play, Trophy, Volume2, VolumeX, MonitorSmartphone } from 'lucide-react'
 import { PartyBoxAppIcon, PartyBoxLogo } from './PartyBoxLogo';
 import { GAMES_CATALOG, PLAYER_SLOTS, HubStats } from '../data/games';
 import { useAdBannerState } from '../services/ads';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface MainScreenProps {
   soundEnabled: boolean;
@@ -141,6 +142,8 @@ export const MainScreen: React.FC<MainScreenProps> = ({
             )}
             <span>Audio: {soundEnabled ? 'Web Synth Active' : 'Muted'}</span>
           </button>
+
+          <PWAInstallButton />
         </div>
       </section>
 
