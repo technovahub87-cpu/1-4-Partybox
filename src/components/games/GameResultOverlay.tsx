@@ -9,6 +9,7 @@ import { MatchResult } from './types';
 interface GameResultOverlayProps {
   gameTitle: string;
   result: MatchResult;
+  authoritative?: boolean;
   onPlayAgain: () => void;
   onSurpriseNext: () => void;
   onBackToLobby: () => void;
@@ -17,6 +18,7 @@ interface GameResultOverlayProps {
 export const GameResultOverlay: React.FC<GameResultOverlayProps> = ({
   gameTitle,
   result,
+  authoritative = false,
   onPlayAgain,
   onSurpriseNext,
   onBackToLobby,
@@ -37,6 +39,9 @@ export const GameResultOverlay: React.FC<GameResultOverlayProps> = ({
   const roomState = multiplayerService.getState();
   const isOnlineGuest = roomState.active && !roomState.isHost;
   const isOrphanedGuest = isOnlineGuest && roomState.status === 'error';
+
+  // Guest devices must show the Host's result, not an independently simulated local result.
+  if (isOnlineGuest && !authoritative && !isOrphanedGuest) return null;
 
   const is2v2 = selectedMode === '2v2';
   const isPartyActive = partyRun.active;

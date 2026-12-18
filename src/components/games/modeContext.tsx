@@ -13,6 +13,8 @@ export interface PartyRunState {
 
 export interface GameModeContextValue {
   selectedMode: GameModeId;
+  onlineActive: boolean;
+  localSlotId: 1 | 2 | 3 | 4;
   partyRun: PartyRunState;
   onRestartPartyRun: () => void;
   winStreaks: Record<1 | 2 | 3 | 4, number>;
@@ -26,6 +28,8 @@ export interface GameModeContextValue {
 
 const DEFAULT_CONTEXT: GameModeContextValue = {
   selectedMode: '2p',
+  onlineActive: false,
+  localSlotId: 1,
   partyRun: {
     active: false,
     round: 1,
