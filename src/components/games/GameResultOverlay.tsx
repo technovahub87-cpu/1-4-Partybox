@@ -36,6 +36,7 @@ export const GameResultOverlay: React.FC<GameResultOverlayProps> = ({
   const currentGameId = GAMES_CATALOG.find((game) => game.title === gameTitle)?.id;
   const roomState = multiplayerService.getState();
   const isOnlineGuest = roomState.active && !roomState.isHost;
+  const isOrphanedGuest = isOnlineGuest && roomState.status === 'error';
 
   const is2v2 = selectedMode === '2v2';
   const isPartyActive = partyRun.active;
@@ -318,7 +319,11 @@ export const GameResultOverlay: React.FC<GameResultOverlayProps> = ({
         </div>
 
         {isOnlineGuest && (
-          <p className="mt-3 text-center text-xs font-semibold text-slate-500">Waiting for the host to choose the next action…</p>
+          <p className="mt-3 text-center text-xs font-semibold text-slate-500">
+            {isOrphanedGuest
+              ? 'The room creator disconnected. Leave this room to continue.'
+              : 'Waiting for the host to choose the next action…'}
+          </p>
         )}
 
         {rewardedAvailable && (
@@ -358,7 +363,7 @@ export const GameResultOverlay: React.FC<GameResultOverlayProps> = ({
         <button
           type="button"
           onClick={onBackToLobby}
-          disabled={isOnlineGuest}
+          disabled={isOnlineGuest && !isOrphanedGuest}
           className="mt-2.5 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-stone-900/12 bg-[#EAE4D7] px-4 py-2 text-sm font-semibold text-slate-800 transition-colors hover:bg-[#E1D9C8] cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
