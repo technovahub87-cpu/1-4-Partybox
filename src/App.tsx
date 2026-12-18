@@ -4,6 +4,7 @@ import { SplashScreen } from './components/SplashScreen';
 import { MainScreen } from './components/MainScreen';
 import { PlayerSelectScreen } from './components/PlayerSelectScreen';
 import { GameLobbyScreen } from './components/GameLobbyScreen';
+import { GameResultOverlay } from './components/games/GameResultOverlay';
 import { StatsModal } from './components/StatsModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { SpinnerWarGame } from './components/games/SpinnerWarGame';
@@ -126,6 +127,7 @@ export function App() {
   const [selectedMode, setSelectedMode] = useState<GameModeId>('2p');
   const [activeGameId, setActiveGameId] = useState<GameId | null>(null);
   const [rematchSeq, setRematchSeq] = useState(0);
+  const [authoritativeMatchResult, setAuthoritativeMatchResult] = useState<MatchResult | null>(null);
   const [partyRun, setPartyRun] = useState<PartyRunState>(EMPTY_PARTY_RUN);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => soundEngine.isEnabled());
   const [statsOpen, setStatsOpen] = useState<boolean>(false);
@@ -261,6 +263,7 @@ export function App() {
         multiplayerService.syncGameLaunch(id);
       }
       setPartyRun(EMPTY_PARTY_RUN);
+      setAuthoritativeMatchResult(null);
       setActiveGameId(id);
       setScreen('PLAYING');
     },
@@ -487,6 +490,7 @@ export function App() {
         setActiveGameId(null);
         setScreen('LOBBY');
       } else if (ev.type === 'game:launch') {
+        setAuthoritativeMatchResult(null);
         soundEngine.playStartGame();
         adController.markMatchStarted();
         setPartyRun(EMPTY_PARTY_RUN);
@@ -494,14 +498,19 @@ export function App() {
         setRematchSeq(0);
         setScreen('PLAYING');
       } else if (ev.type === 'game:rematch') {
+        setAuthoritativeMatchResult(null);
         soundEngine.playStartGame();
         adController.markMatchStarted();
         setActiveGameId(ev.gameId);
         setRematchSeq((n) => n + 1);
         setScreen('PLAYING');
       } else if (ev.type === 'match:complete') {
+        if (!multiplayerService.getState().isHost) {
+          setAuthoritativeMatchResult(ev.result);
+        }
         handleMatchComplete(ev.result, true);
       } else if (ev.type === 'game:exit_lobby') {
+        setAuthoritativeMatchResult(null);
         soundEngine.playBack();
         setPartyRun(EMPTY_PARTY_RUN);
         setActiveGameId(null);
@@ -622,6 +631,8 @@ export function App() {
   const modeContextValue = useMemo(
     () => ({
       selectedMode: effectiveGameMode,
+      onlineActive: onlineRoom.active,
+      localSlotId: onlineRoom.localSlotId,
       partyRun,
       onRestartPartyRun: handleStartPartyRun,
       winStreaks,
@@ -629,7 +640,7 @@ export function App() {
       canClaimRewardedBonus: adController.canShowRewarded(),
       onClaimRewardedBonus: handleClaimRewardedBonus,
     }),
-    [effectiveGameMode, partyRun, handleStartPartyRun, winStreaks, lastWinCallout, handleClaimRewardedBonus]
+    [effectiveGameMode, onlineRoom.active, onlineRoom.localSlotId, partyRun, handleStartPartyRun, winStreaks, lastWinCallout, handleClaimRewardedBonus]
   );
 
   const renderPlayableGame = () => {
@@ -836,6 +847,21 @@ export function App() {
         )}
 
         {screen === 'PLAYING' && renderPlayableGame()}
+
+        {screen === 'PLAYING' &&
+          authoritativeMatchResult &&
+          onlineRoom.active &&
+          !onlineRoom.isHost &&
+          activeGameId && (
+            <GameResultOverlay
+              authoritative
+              gameTitle={GAMES_CATALOG.find((game) => game.id === activeGameId)?.title ?? 'Match'}
+              result={authoritativeMatchResult}
+              onPlayAgain={() => {}}
+              onSurpriseNext={() => {}}
+              onBackToLobby={handleExitToLobby}
+            />
+          )}
 
         {screen !== 'PLAYING' && <OfflineIndicator />}
 
