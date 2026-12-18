@@ -303,6 +303,9 @@ export function App() {
           const nextRound = partyRun.round + 1;
           const nextId = partyRun.queue[nextRound - 1];
           if (nextId) {
+            if (onlineRoom.active) {
+              multiplayerService.syncGameLaunch(nextId);
+            }
             soundEngine.playStartGame();
             adController.markMatchStarted();
             setPartyRun((prev) => ({
