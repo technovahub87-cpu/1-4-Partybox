@@ -125,6 +125,7 @@ export function App() {
   const [screen, setScreen] = useState<AppScreen>('SPLASH');
   const [selectedMode, setSelectedMode] = useState<GameModeId>('2p');
   const [activeGameId, setActiveGameId] = useState<GameId | null>(null);
+  const [rematchSeq, setRematchSeq] = useState(0);
   const [partyRun, setPartyRun] = useState<PartyRunState>(EMPTY_PARTY_RUN);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => soundEngine.isEnabled());
   const [statsOpen, setStatsOpen] = useState<boolean>(false);
@@ -168,29 +169,6 @@ export function App() {
     return multiplayerService.attachGameplayInputBridge();
   }, [screen, onlineRoom.active]);
 
-  // Listen to inbound online room events (host starts lobby, game launch, return to lobby)
-  useEffect(() => {
-    return multiplayerService.subscribeEvents((ev) => {
-      if (ev.type === 'room:start_lobby') {
-        const count = multiplayerService.getEffectivePlayerCount();
-        setSelectedMode(count === 2 ? '2p' : count === 3 ? '3p' : '4p');
-        setPartyRun(EMPTY_PARTY_RUN);
-        setActiveGameId(null);
-        setScreen('LOBBY');
-      } else if (ev.type === 'game:launch') {
-        soundEngine.playStartGame();
-        adController.markMatchStarted();
-        setPartyRun(EMPTY_PARTY_RUN);
-        setActiveGameId(ev.gameId);
-        setScreen('PLAYING');
-      } else if (ev.type === 'game:exit_lobby') {
-        soundEngine.playBack();
-        setPartyRun(EMPTY_PARTY_RUN);
-        setActiveGameId(null);
-        setScreen('LOBBY');
-      }
-    });
-  }, []);
 
   const handleToggleSound = useCallback(() => {
     const next = soundEngine.toggle();
@@ -271,6 +249,10 @@ export function App() {
 
   const handleLaunchGame = useCallback(
     (id: GameId) => {
+      if (onlineRoom.active && !onlineRoom.isHost) {
+        soundEngine.playLocked();
+        return;
+      }
       soundEngine.playStartGame();
       adController.markMatchStarted();
       if (onlineRoom.active) {
@@ -306,6 +288,11 @@ export function App() {
   }, [onlineRoom.active]);
 
   const handleSurpriseNextGame = useCallback(() => {
+    if (onlineRoom.active && !onlineRoom.isHost) {
+      soundEngine.playLocked();
+      return;
+    }
+
     const advanceNext = () => {
       if (partyRun.active) {
         if (partyRun.round < partyRun.totalRounds) {
@@ -354,7 +341,11 @@ export function App() {
       .finally(advanceNext);
   }, [activeGameId, onlineRoom.active, partyRun]);
 
-  const handleMatchComplete = useCallback((result: MatchResult) => {
+  const handleMatchComplete = useCallback((result: MatchResult, fromServer = false) => {
+    if (onlineRoom.active && !onlineRoom.isHost && !fromServer) return;
+    if (onlineRoom.active && onlineRoom.isHost && !fromServer) {
+      multiplayerService.syncMatchResult(result);
+    }
     adController.recordMatchCompleted();
     const winnerSlots = result.entries.filter((e) => e.isWinner).map((e) => e.slotId);
     const nonTieWinners = winnerSlots.length < result.entries.length ? winnerSlots : [];
@@ -467,7 +458,40 @@ export function App() {
         lobbyScores: nextLs,
       };
     });
-  }, [selectedMode]);
+  }, [onlineRoom.active, onlineRoom.isHost, selectedMode]);
+
+  // Keep remote devices in the same room flow and apply the host's final match result once.
+  useEffect(() => {
+    return multiplayerService.subscribeEvents((ev) => {
+      if (ev.type === 'room:start_lobby') {
+        const count = multiplayerService.getEffectivePlayerCount();
+        setSelectedMode(count === 2 ? '2p' : count === 3 ? '3p' : '4p');
+        setPartyRun(EMPTY_PARTY_RUN);
+        setActiveGameId(null);
+        setScreen('LOBBY');
+      } else if (ev.type === 'game:launch') {
+        soundEngine.playStartGame();
+        adController.markMatchStarted();
+        setPartyRun(EMPTY_PARTY_RUN);
+        setActiveGameId(ev.gameId);
+        setRematchSeq(0);
+        setScreen('PLAYING');
+      } else if (ev.type === 'game:rematch') {
+        soundEngine.playStartGame();
+        adController.markMatchStarted();
+        setActiveGameId(ev.gameId);
+        setRematchSeq((n) => n + 1);
+        setScreen('PLAYING');
+      } else if (ev.type === 'match:complete') {
+        handleMatchComplete(ev.result, true);
+      } else if (ev.type === 'game:exit_lobby') {
+        soundEngine.playBack();
+        setPartyRun(EMPTY_PARTY_RUN);
+        setActiveGameId(null);
+        setScreen('LOBBY');
+      }
+    });
+  }, [handleMatchComplete]);
 
   const handleOpenStats = useCallback(() => {
     soundEngine.playTrophy();
@@ -593,7 +617,7 @@ export function App() {
       onMatchComplete: handleMatchComplete,
     };
 
-    const keySuffix = partyRun.active ? `party-r${partyRun.round}-${activeGameId}` : activeGameId;
+    const keySuffix = `${partyRun.active ? `party-r${partyRun.round}-` : ''}${activeGameId}-rematch-${rematchSeq}`;
 
     switch (activeGameId) {
       case 'spinner-war':
