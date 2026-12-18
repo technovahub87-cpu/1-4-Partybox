@@ -1,5 +1,6 @@
 import React from 'react';
 import { multiplayerService } from '../../services/multiplayer';
+import { GAMES_CATALOG } from '../../data/games';
 import { Pause, Play, RotateCcw, Volume2, VolumeX, X } from 'lucide-react';
 
 interface GameTopBarProps {
@@ -27,6 +28,7 @@ export const GameTopBar: React.FC<GameTopBarProps> = ({
 }) => {
   const roomState = multiplayerService.getState();
   const isOnlineGuest = roomState.active && !roomState.isHost;
+  const currentGameId = GAMES_CATALOG.find((game) => game.title === title)?.id;
 
   return (
     <header
@@ -65,7 +67,7 @@ export const GameTopBar: React.FC<GameTopBarProps> = ({
           <button
             type="button"
             onClick={onTogglePause}
-            disabled={isOnlineGuest}
+            disabled={roomState.active}
             aria-label={isPaused ? 'Resume match' : 'Pause match'}
             className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-amber-500/45 bg-amber-50 px-2.5 py-1.5 text-amber-800 shadow-xs transition-colors hover:border-amber-600 hover:bg-amber-100 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
           >
@@ -79,7 +81,12 @@ export const GameTopBar: React.FC<GameTopBarProps> = ({
 
         <button
           type="button"
-          onClick={onRestart}
+          onClick={() => {
+            if (roomState.active && roomState.isHost && currentGameId) {
+              multiplayerService.syncRematch(currentGameId);
+            }
+            onRestart();
+          }}
           disabled={isOnlineGuest}
           aria-label="Restart match"
           className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-stone-900/15 bg-white px-2.5 py-1.5 text-[#141824] shadow-xs transition-colors hover:border-amber-500 hover:bg-amber-50/70 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
