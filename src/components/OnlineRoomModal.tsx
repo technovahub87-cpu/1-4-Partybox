@@ -123,7 +123,12 @@ export const OnlineRoomModal: React.FC<OnlineRoomModalProps> = ({
   };
 
   const handleStartMatch = () => {
-    if (!room.active) return;
+    const connectedPlayers = multiplayerService.getState().players.filter((player) => player.connected).length;
+    if (!room.active || connectedPlayers < 2) {
+      setLocalError('At least two players must be connected before starting an online match.');
+      soundEngine.playLocked();
+      return;
+    }
     soundEngine.playStartGame();
     multiplayerService.startOnlineLobby();
     onEnterOnlineLobby(multiplayerService.getEffectivePlayerCount());
@@ -380,10 +385,10 @@ export const OnlineRoomModal: React.FC<OnlineRoomModalProps> = ({
               <button
                 type="button"
                 onClick={handleStartMatch}
-                disabled={!room.active}
+                disabled={!room.active || connectedCount < 2}
                 className="btn-play-metallic inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-xl px-5 py-2.5 font-display text-sm sm:text-base whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <span>Start Online Match</span>
+                <span>{connectedCount < 2 ? 'Waiting for a second player' : 'Start Online Match'}</span>
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
