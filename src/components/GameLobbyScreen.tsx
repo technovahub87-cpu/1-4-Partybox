@@ -419,6 +419,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                   key={game.id}
                   type="button"
                   onClick={() => handleCardClick(game)}
+                  disabled={isRolling || (onlineRoom.active && !onlineRoom.isHost && isPlayable)}
                   style={{
                     borderColor: isHighlighted
                       ? '#FACC15'
@@ -431,7 +432,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                         ? `0 14px 32px rgba(4, 6, 14, 0.72), 0 0 20px ${game.accentHex}24, inset 0 1px 0 rgba(255,255,255,0.22)`
                         : '0 10px 24px rgba(4, 6, 14, 0.55)',
                   }}
-                  className={`lobby-card-shell group relative flex flex-col overflow-hidden rounded-2xl border-2 text-left transition-transform duration-150 hover:-translate-y-1 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 cursor-pointer ${
+                  className={`lobby-card-shell group relative flex flex-col overflow-hidden rounded-2xl border-2 text-left transition-transform duration-150 hover:-translate-y-1 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 cursor-pointer disabled:cursor-not-allowed disabled:opacity-70 ${
                     isHighlighted ? '-translate-y-1 scale-[1.02]' : ''
                   }`}
                 >
