@@ -113,6 +113,9 @@ test('host authority, match result, rematch, input slots and host disconnect', a
     send(guestB, { type: 'room:join', roomCode, playerName: 'Guest B' });
     await Promise.all([hostThree, guestBThree]);
 
+    await expectNoMessage(guestB, (m) => m.type === 'room:start_lobby');
+    send(guestA, { type: 'room:start_lobby', roomCode });
+
     const guestLobbyA = waitForMessage(guestA, (m) => m.type === 'room:start_lobby');
     const guestLobbyB = waitForMessage(guestB, (m) => m.type === 'room:start_lobby');
     send(host, { type: 'room:start_lobby', roomCode });
@@ -172,7 +175,10 @@ test('host authority, match result, rematch, input slots and host disconnect', a
       (m) => m.type === 'room:state' && !m.players?.some((player) => player.isHost),
     );
     host.close();
-    await Promise.all([guestAHostGone, guestBHostGone]);
+    const [orphanA, orphanB] = await Promise.all([guestAHostGone, guestBHostGone]);
+    assert.equal(orphanA.isHost, false);
+    assert.equal(orphanB.isHost, false);
+    assert.equal(orphanA.players.some((player) => player.isHost), false);
 
     await expectNoMessage(guestB, (m) => m.type === 'game:rematch');
     send(guestA, { type: 'game:rematch', roomCode, gameId: 'tic-tac-toe' });
