@@ -6,9 +6,6 @@ concurrency:
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - fix/full-multiplayer-mobile-audit
   pull_request:
     branches:
       - main
