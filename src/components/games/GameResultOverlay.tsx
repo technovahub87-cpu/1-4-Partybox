@@ -72,9 +72,16 @@ export const GameResultOverlay: React.FC<GameResultOverlayProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="match-result-title"
-      className="fixed inset-0 z-40 flex items-center justify-center bg-[#141824]/50 p-4 backdrop-blur-md"
+      style={{
+        paddingTop: 'max(1rem, env(safe-area-inset-top))',
+        paddingBottom: 'max(1rem, env(safe-area-inset-bottom))',
+      }}
+      className="fixed inset-0 z-40 flex items-center justify-center bg-[#141824]/50 px-4 backdrop-blur-md"
     >
-      <div className="animate-screen-enter arcade-scroll max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-2xl border-2 border-amber-500/45 bg-[#FAF7F0] p-5 sm:p-6 shadow-[0_24px_70px_rgba(20,24,36,0.32)]">
+      <div
+        style={{ maxHeight: 'calc(100dvh - max(2rem, env(safe-area-inset-top)) - max(2rem, env(safe-area-inset-bottom)))' }}
+        className="animate-screen-enter arcade-scroll w-full max-w-lg overflow-y-auto rounded-2xl border-2 border-amber-500/45 bg-[#FAF7F0] p-5 sm:p-6 shadow-[0_24px_70px_rgba(20,24,36,0.32)]"
+      >
         {/* Winner Header */}
         <div className="flex flex-col items-center text-center">
           <div className="flex h-13 w-13 items-center justify-center rounded-2xl border border-amber-500/45 bg-gradient-to-br from-amber-200 to-orange-100 shadow-sm">
