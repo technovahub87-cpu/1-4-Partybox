@@ -139,13 +139,15 @@ export function App() {
   const [lastWinCallout, setLastWinCallout] = useState<string | null>(null);
   const onlineRoom = useOnlineRoomState();
 
-  const selectedPlayers: PlayerCount = useMemo(
-    () =>
-      onlineRoom.active
-        ? multiplayerService.getEffectivePlayerCount()
-        : modeToPlayerCount(selectedMode),
-    [onlineRoom, selectedMode]
-  );
+  const selectedPlayers: PlayerCount = useMemo(() => {
+    const requestedCount = onlineRoom.active
+      ? multiplayerService.getEffectivePlayerCount()
+      : modeToPlayerCount(selectedMode);
+    const activeGame = activeGameId
+      ? GAMES_CATALOG.find((game) => game.id === activeGameId)
+      : undefined;
+    return Math.min(requestedCount, activeGame?.maxPlayers ?? requestedCount) as PlayerCount;
+  }, [activeGameId, onlineRoom, selectedMode]);
 
   useEffect(() => {
     saveHubStats(stats);
@@ -599,9 +601,19 @@ export function App() {
     []
   );
 
+  const activeGameDefinition = activeGameId
+    ? GAMES_CATALOG.find((game) => game.id === activeGameId)
+    : undefined;
+  const effectiveGameMode: GameModeId =
+    activeGameDefinition?.maxPlayers === 2 &&
+    selectedMode !== '1p' &&
+    selectedMode !== 'party'
+      ? '2p'
+      : selectedMode;
+
   const modeContextValue = useMemo(
     () => ({
-      selectedMode,
+      selectedMode: effectiveGameMode,
       partyRun,
       onRestartPartyRun: handleStartPartyRun,
       winStreaks,
@@ -609,7 +621,7 @@ export function App() {
       canClaimRewardedBonus: adController.canShowRewarded(),
       onClaimRewardedBonus: handleClaimRewardedBonus,
     }),
-    [selectedMode, partyRun, handleStartPartyRun, winStreaks, lastWinCallout, handleClaimRewardedBonus]
+    [effectiveGameMode, partyRun, handleStartPartyRun, winStreaks, lastWinCallout, handleClaimRewardedBonus]
   );
 
   const renderPlayableGame = () => {
