@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { PLAYER_SLOTS } from '../../data/games';
+import { multiplayerService } from '../../services/multiplayer';
 import { soundEngine } from '../../utils/sound';
 import { beginFullStage, endFullStage } from '../../utils/canvasStage';
 import { GamePauseOverlay } from './GamePauseOverlay';
@@ -80,6 +81,19 @@ export const HappyHipposGame: React.FC<ActiveGameProps> = ({
   resultRef.current = result;
 
   const chompReqRef = useRef<Record<number, boolean>>({});
+
+  // The host's result is authoritative in online matches. Apply it locally so
+  // the Guest sees the same winner/loser overlay and can wait for Host rematch.
+  useEffect(() => {
+    return multiplayerService.subscribeEvents((event) => {
+      if (event.type !== 'match:complete') return;
+      resultRef.current = event.result;
+      setResult(event.result);
+      setTimeLeft(0);
+      setIsPaused(false);
+      isPausedRef.current = false;
+    });
+  }, []);
 
   const togglePause = useCallback(() => {
     if (resultRef.current) return;
