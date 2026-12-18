@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { GameId, PLAYER_SLOTS, PlayerCount } from '../data/games';
+import type { MatchResult } from '../components/games/types';
 
 export type OnlineTransportMode = 'websocket' | 'loopback';
 
@@ -48,6 +49,8 @@ export type MultiplayerInboundEvent =
   | { type: 'room:start_lobby'; roomCode: string }
   | { type: 'game:launch'; roomCode: string; gameId: GameId }
   | { type: 'game:exit_lobby'; roomCode: string }
+  | { type: 'game:rematch'; roomCode: string; gameId: GameId }
+  | { type: 'match:complete'; roomCode: string; result: MatchResult }
   | { type: 'player:input'; roomCode: string; payload: PlayerInputPayload };
 
 interface LoopbackRoomRecord {
@@ -98,6 +101,18 @@ type BroadcastPacket =
       channelType: 'game:exit_lobby';
       senderId: string;
       roomCode: string;
+    }
+  | {
+      channelType: 'game:rematch';
+      senderId: string;
+      roomCode: string;
+      gameId: GameId;
+    }
+  | {
+      channelType: 'match:complete';
+      senderId: string;
+      roomCode: string;
+      result: MatchResult;
     }
   | {
       channelType: 'player:input';
@@ -596,7 +611,7 @@ class MultiplayerService {
   }
 
   public startOnlineLobby(): void {
-    if (!this.state.active) return;
+    if (!this.state.active || !this.state.isHost) return;
     const roomCode = this.state.roomCode;
 
     if (this.state.transport === 'websocket' && this.ws?.readyState === WebSocket.OPEN) {
@@ -630,7 +645,7 @@ class MultiplayerService {
   }
 
   public syncGameLaunch(gameId: GameId): void {
-    if (!this.state.active) return;
+    if (!this.state.active || !this.state.isHost) return;
     const roomCode = this.state.roomCode;
 
     if (this.state.transport === 'websocket' && this.ws?.readyState === WebSocket.OPEN) {
@@ -662,7 +677,7 @@ class MultiplayerService {
   }
 
   public syncExitToLobby(): void {
-    if (!this.state.active) return;
+    if (!this.state.active || !this.state.isHost) return;
     const roomCode = this.state.roomCode;
 
     if (this.state.transport === 'websocket' && this.ws?.readyState === WebSocket.OPEN) {
@@ -690,6 +705,45 @@ class MultiplayerService {
       selectedGameId: null,
       statusText: `In Lobby · Room ${roomCode}`,
     });
+  }
+
+  public syncMatchResult(result: MatchResult): void {
+    if (!this.state.active || !this.state.isHost) return;
+    const roomCode = this.state.roomCode;
+    if (this.state.transport === 'websocket' && this.ws?.readyState === WebSocket.OPEN) {
+      this.sendWs({ type: 'match:complete', roomCode, result });
+    } else if (this.state.transport === 'loopback') {
+      this.postBroadcast({
+        channelType: 'match:complete',
+        senderId: this.peerId,
+        roomCode,
+        result,
+      });
+    }
+  }
+
+  public syncRematch(gameId: GameId): void {
+    if (!this.state.active || !this.state.isHost) return;
+    const roomCode = this.state.roomCode;
+    if (this.state.transport === 'websocket' && this.ws?.readyState === WebSocket.OPEN) {
+      this.sendWs({ type: 'game:rematch', roomCode, gameId });
+    } else if (this.state.transport === 'loopback') {
+      const rooms = readLoopbackRooms();
+      const record = rooms[roomCode];
+      if (record) {
+        record.status = 'playing';
+        record.selectedGameId = gameId;
+        record.updatedAt = Date.now();
+        rooms[roomCode] = record;
+        writeLoopbackRooms(rooms);
+      }
+      this.postBroadcast({
+        channelType: 'game:rematch',
+        senderId: this.peerId,
+        roomCode,
+        gameId,
+      });
+    }
   }
 
   public leaveRoom(silent = false): void {
@@ -1049,6 +1103,25 @@ class MultiplayerService {
       return;
     }
 
+    if (packet.channelType === 'game:rematch' && packet.roomCode === this.state.roomCode) {
+      this.emitState({ ...this.state, status: 'playing', selectedGameId: packet.gameId });
+      this.emitInboundEvent({
+        type: 'game:rematch',
+        roomCode: packet.roomCode,
+        gameId: packet.gameId,
+      });
+      return;
+    }
+
+    if (packet.channelType === 'match:complete' && packet.roomCode === this.state.roomCode) {
+      this.emitInboundEvent({
+        type: 'match:complete',
+        roomCode: packet.roomCode,
+        result: packet.result,
+      });
+      return;
+    }
+
     if (packet.channelType === 'game:exit_lobby' && packet.roomCode === this.state.roomCode) {
       this.emitState({
         ...this.state,
@@ -1281,18 +1354,26 @@ class MultiplayerService {
           }>)
         : [];
       const roomStatus = (msg.status as OnlineRoomStatus | undefined) ?? 'in_room';
+      const hostConnected = rawPlayers.some((player) => player.isHost);
+      const hostDisconnected = !hostConnected;
       const nextState: OnlineRoomState = {
         active: true,
         roomCode,
-        status: roomStatus,
+        status: hostDisconnected ? 'error' : roomStatus,
         transport: 'websocket',
         isHost,
         localSlotId,
         maxPlayers,
         players: createInitialSlots(maxPlayers, localSlotId, rawPlayers),
         selectedGameId: (msg.selectedGameId as GameId | null) ?? null,
-        statusText: isHost ? `Host Ready · Room ${roomCode}` : `Joined Room ${roomCode}`,
-        errorMessage: null,
+        statusText: hostDisconnected
+          ? 'Room creator disconnected · leave this room'
+          : isHost
+            ? `Host Ready · Room ${roomCode}`
+            : `Joined Room ${roomCode}`,
+        errorMessage: hostDisconnected
+          ? 'The room creator disconnected. A guest cannot take over this room. Leave and create a new room to continue.'
+          : null,
       };
       this.emitState(nextState);
       onInitialResolve?.(nextState);
@@ -1337,6 +1418,24 @@ class MultiplayerService {
         selectedGameId: gameId,
       });
       this.emitInboundEvent({ type: 'game:launch', roomCode: code, gameId });
+      return;
+    }
+
+    if (type === 'game:rematch' && typeof msg.gameId === 'string') {
+      const code = String(msg.roomCode ?? this.state.roomCode);
+      const gameId = msg.gameId as GameId;
+      this.emitState({ ...this.state, status: 'playing', selectedGameId: gameId });
+      this.emitInboundEvent({ type: 'game:rematch', roomCode: code, gameId });
+      return;
+    }
+
+    if (type === 'match:complete' && msg.result && typeof msg.result === 'object') {
+      const code = String(msg.roomCode ?? this.state.roomCode);
+      this.emitInboundEvent({
+        type: 'match:complete',
+        roomCode: code,
+        result: msg.result as MatchResult,
+      });
       return;
     }
 

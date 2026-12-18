@@ -18,6 +18,11 @@ const config: CapacitorConfig = {
     AdMob: {
       appId: 'ca-app-pub-3360182976868388~7864244112',
     },
+    // Capacitor 8 injects real Android WindowInsets as CSS variables,
+    // including on WebViews where env(safe-area-inset-*) reports zero.
+    SystemBars: {
+      insetsHandling: 'css',
+    },
   },
 };
 

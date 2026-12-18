@@ -1,0 +1,35 @@
+name: Party Box CI
+
+concurrency:
+  group: partybox-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  web-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: TypeScript check
+        run: npm run lint
+      - name: Validate all 60 game registrations
+        run: npm run validate:catalog
+      - name: Production build
+        run: npm run build
+      - name: Install relay server dependencies
+        run: npm install --prefix server --no-audit --no-fund
+      - name: Relay server syntax check
+        run: node --check server/index.js
+      - name: Relay multiplayer integration test
+        run: npm --prefix server test

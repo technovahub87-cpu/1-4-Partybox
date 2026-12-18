@@ -11,7 +11,8 @@
     "lint": "tsc --noEmit",
     "icons:generate": "node scripts/generate-icons.mjs",
     "android:sync": "npm run build && npx cap sync android",
-    "android:open": "npx cap open android"
+    "android:open": "npx cap open android",
+    "validate:catalog": "node scripts/validate-game-catalog.mjs"
   },
   "dependencies": {
     "@capacitor-community/admob": "^8.5.1",

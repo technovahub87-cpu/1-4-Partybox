@@ -68,7 +68,7 @@ function getCardPlayerBadge(
   selectedPlayers: PlayerCount
 ): string {
   if (game.maxPlayers <= 2) {
-    if (selectedMode === '2v2') return '2v2 Duel';
+    if (selectedMode === '2v2') return '2P Duel';
     if (selectedPlayers > 2) return '1–2P Duel';
     return '1–2P';
   }
@@ -147,7 +147,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
   };
 
   const handleCardClick = (game: PartyGame) => {
-    if (isRolling) return;
+    if (isRolling || (onlineRoom.active && !onlineRoom.isHost)) return;
     if (game.status === 'playable') {
       onLaunchGame(game.id);
       return;
@@ -157,7 +157,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
   };
 
   const handleSurprisePick = () => {
-    if (isRolling || visibleGames.length === 0) return;
+    if (isRolling || visibleGames.length === 0 || (onlineRoom.active && !onlineRoom.isHost)) return;
 
     timersRef.current.forEach((id) => window.clearTimeout(id));
     timersRef.current = [];
@@ -205,7 +205,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
     <div className="relative z-10 flex h-[100dvh] w-full flex-col overflow-hidden text-slate-100">
       {/* Compact Pinned Metallic Header */}
       <header
-        style={topBannerClearance > 0 ? { paddingTop: `${topBannerClearance}px` } : undefined}
+        style={{ paddingTop: `calc(${topBannerClearance}px + max(12px, var(--safe-area-inset-top, env(safe-area-inset-top, 0px))))` }}
         className="relative z-20 shrink-0 border-b border-amber-200/15 bg-[#190B2A]/82 shadow-[0_10px_30px_rgba(8,2,18,0.58)] backdrop-blur-md"
       >
         <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-2 sm:gap-3 px-3 py-2.5 sm:px-6">
@@ -323,7 +323,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
               </h1>
               <p className="mt-1 text-xs sm:text-sm font-medium text-slate-300 leading-relaxed">
                 {onlineRoom.active
-                  ? `Online Room ${onlineRoom.roomCode} (${onlineRoom.isHost ? 'Host' : `Player ${onlineRoom.localSlotId}`}) · ${onlineRoom.players.filter((p) => p.connected).length}/${onlineRoom.maxPlayers} Connected · Pick any of ${totalPlayableCount} games!`
+                  ? `Online Room ${onlineRoom.roomCode} (${onlineRoom.isHost ? 'Host' : `Player ${onlineRoom.localSlotId}`}) · ${onlineRoom.players.filter((p) => p.connected).length}/${onlineRoom.maxPlayers} Connected · ${onlineRoom.isHost ? `Choose from ${totalPlayableCount} games` : 'Waiting for the Host to choose a game'}`
                   : selectedMode === '2v2'
                     ? `Team Clash active (P1+P3 vs P2+P4) · ${totalPlayableCount} playable games ready!`
                     : selectedMode === 'party'
@@ -347,7 +347,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
               <button
                 type="button"
                 onClick={handleSurprisePick}
-                disabled={isRolling}
+                disabled={isRolling || (onlineRoom.active && !onlineRoom.isHost)}
                 className="btn-play-metallic inline-flex min-h-[44px] items-center gap-2 rounded-xl px-4 py-2 font-display text-xs sm:text-sm font-extrabold transition-all duration-150 hover:scale-[1.03] hover:brightness-105 active:scale-[0.98] disabled:opacity-75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Dices
@@ -419,6 +419,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                   key={game.id}
                   type="button"
                   onClick={() => handleCardClick(game)}
+                  disabled={isRolling || (onlineRoom.active && !onlineRoom.isHost && isPlayable)}
                   style={{
                     borderColor: isHighlighted
                       ? '#FACC15'
@@ -431,7 +432,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                         ? `0 14px 32px rgba(4, 6, 14, 0.72), 0 0 20px ${game.accentHex}24, inset 0 1px 0 rgba(255,255,255,0.22)`
                         : '0 10px 24px rgba(4, 6, 14, 0.55)',
                   }}
-                  className={`lobby-card-shell group relative flex flex-col overflow-hidden rounded-2xl border-2 text-left transition-transform duration-150 hover:-translate-y-1 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 cursor-pointer ${
+                  className={`lobby-card-shell group relative flex flex-col overflow-hidden rounded-2xl border-2 text-left transition-transform duration-150 hover:-translate-y-1 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 cursor-pointer disabled:cursor-not-allowed disabled:opacity-70 ${
                     isHighlighted ? '-translate-y-1 scale-[1.02]' : ''
                   }`}
                 >
@@ -547,6 +548,11 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
         selectedMode={selectedMode}
         lobbyScores={stats.lobbyScores}
         onResetScores={onResetLobbyScores}
+        bottomOffsetPx={
+          bannerState.visible && bannerState.position === 'bottom'
+            ? bannerState.heightPx
+            : 0
+        }
       />
 
       {/* Non-Blocking Coming Soon Toast */}

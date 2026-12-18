@@ -112,18 +112,12 @@ function removeClientFromRoom(ws) {
     return;
   }
 
-  // Promote the lowest remaining slot to host if the previous host disconnected
+  // The room creator remains the only authority. Never promote a guest to Host.
+  // If the creator disconnects, keep the room non-authoritative so guests cannot
+  // launch or rematch on behalf of the original creator.
   if (removed && removed.isHost) {
-    let nextHostEntry = null;
-    for (const entry of room.clients.values()) {
-      if (!nextHostEntry || entry.slotId < nextHostEntry.slotId) {
-        nextHostEntry = entry;
-      }
-    }
-    if (nextHostEntry) {
-      nextHostEntry.isHost = true;
-      nextHostEntry.name = `Player ${nextHostEntry.slotId} (Host)`;
-    }
+    room.status = 'in_room';
+    room.selectedGameId = null;
   }
 
   broadcastRoomState(room);
@@ -350,10 +344,30 @@ wss.on('connection', (ws) => {
 
     // 10. Relay Player Input (P1 - P4) to other players in the same room
     if (type === 'player:input' || type === 'player-input') {
+      const incoming = msg.payload;
+      if (!incoming || typeof incoming !== 'object') return;
+      if (!['key', 'pad'].includes(incoming.kind)) return;
+      if (!['down', 'move', 'up'].includes(incoming.phase)) return;
+
+      const payload = {
+        ...incoming,
+        // The server, not the client, is authoritative for the sender's player slot.
+        slotId: sender.slotId,
+      };
+      if (payload.kind === 'key') {
+        if (typeof payload.key !== 'string' || payload.key.length > 24) return;
+      } else {
+        const aimX = Number(payload.aimX ?? 0);
+        const aimY = Number(payload.aimY ?? 0);
+        if (!Number.isFinite(aimX) || !Number.isFinite(aimY)) return;
+        payload.aimX = Math.max(-1, Math.min(1, aimX));
+        payload.aimY = Math.max(-1, Math.min(1, aimY));
+      }
+
       broadcastToOthers(room, ws, {
-        type,
+        type: 'player:input',
         roomCode: room.roomCode,
-        payload: msg.payload ?? null,
+        payload,
       });
     }
   });

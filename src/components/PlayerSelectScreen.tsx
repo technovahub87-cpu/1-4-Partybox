@@ -180,7 +180,7 @@ export const PlayerSelectScreen: React.FC<PlayerSelectScreenProps> = ({
 
   return (
     <div
-      style={bottomBannerClearance > 0 ? { paddingBottom: `${bottomBannerClearance + 16}px` } : undefined}
+      style={{ paddingTop: "max(1.25rem, var(--safe-area-inset-top, env(safe-area-inset-top, 0px)))", ...(bottomBannerClearance > 0 ? { paddingBottom: `${bottomBannerClearance + 16}px` } : {}) }}
       className="animate-screen-enter relative z-10 flex min-h-[100dvh] w-full flex-col px-4 py-4 sm:px-8 sm:py-6"
     >
       {/* Top Navigation */}

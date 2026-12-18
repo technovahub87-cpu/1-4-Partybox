@@ -125,6 +125,7 @@ export function App() {
   const [screen, setScreen] = useState<AppScreen>('SPLASH');
   const [selectedMode, setSelectedMode] = useState<GameModeId>('2p');
   const [activeGameId, setActiveGameId] = useState<GameId | null>(null);
+  const [rematchSeq, setRematchSeq] = useState(0);
   const [partyRun, setPartyRun] = useState<PartyRunState>(EMPTY_PARTY_RUN);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => soundEngine.isEnabled());
   const [statsOpen, setStatsOpen] = useState<boolean>(false);
@@ -138,13 +139,15 @@ export function App() {
   const [lastWinCallout, setLastWinCallout] = useState<string | null>(null);
   const onlineRoom = useOnlineRoomState();
 
-  const selectedPlayers: PlayerCount = useMemo(
-    () =>
-      onlineRoom.active
-        ? multiplayerService.getEffectivePlayerCount()
-        : modeToPlayerCount(selectedMode),
-    [onlineRoom, selectedMode]
-  );
+  const selectedPlayers: PlayerCount = useMemo(() => {
+    const requestedCount = onlineRoom.active
+      ? multiplayerService.getEffectivePlayerCount()
+      : modeToPlayerCount(selectedMode);
+    const activeGame = activeGameId
+      ? GAMES_CATALOG.find((game) => game.id === activeGameId)
+      : undefined;
+    return Math.min(requestedCount, activeGame?.maxPlayers ?? requestedCount) as PlayerCount;
+  }, [activeGameId, onlineRoom, selectedMode]);
 
   useEffect(() => {
     saveHubStats(stats);
@@ -168,29 +171,6 @@ export function App() {
     return multiplayerService.attachGameplayInputBridge();
   }, [screen, onlineRoom.active]);
 
-  // Listen to inbound online room events (host starts lobby, game launch, return to lobby)
-  useEffect(() => {
-    return multiplayerService.subscribeEvents((ev) => {
-      if (ev.type === 'room:start_lobby') {
-        const count = multiplayerService.getEffectivePlayerCount();
-        setSelectedMode(count === 2 ? '2p' : count === 3 ? '3p' : '4p');
-        setPartyRun(EMPTY_PARTY_RUN);
-        setActiveGameId(null);
-        setScreen('LOBBY');
-      } else if (ev.type === 'game:launch') {
-        soundEngine.playStartGame();
-        adController.markMatchStarted();
-        setPartyRun(EMPTY_PARTY_RUN);
-        setActiveGameId(ev.gameId);
-        setScreen('PLAYING');
-      } else if (ev.type === 'game:exit_lobby') {
-        soundEngine.playBack();
-        setPartyRun(EMPTY_PARTY_RUN);
-        setActiveGameId(null);
-        setScreen('LOBBY');
-      }
-    });
-  }, []);
 
   const handleToggleSound = useCallback(() => {
     const next = soundEngine.toggle();
@@ -271,6 +251,10 @@ export function App() {
 
   const handleLaunchGame = useCallback(
     (id: GameId) => {
+      if (onlineRoom.active && !onlineRoom.isHost) {
+        soundEngine.playLocked();
+        return;
+      }
       soundEngine.playStartGame();
       adController.markMatchStarted();
       if (onlineRoom.active) {
@@ -280,10 +264,22 @@ export function App() {
       setActiveGameId(id);
       setScreen('PLAYING');
     },
-    [onlineRoom.active]
+    [onlineRoom.active, onlineRoom.isHost]
   );
 
   const handleExitToLobby = useCallback(() => {
+    if (onlineRoom.active && !onlineRoom.isHost) {
+      if (onlineRoom.status === 'error') {
+        soundEngine.playBack();
+        multiplayerService.leaveRoom();
+        setPartyRun(EMPTY_PARTY_RUN);
+        setActiveGameId(null);
+        setScreen('PLAYER_SELECT');
+        return;
+      }
+      soundEngine.playLocked();
+      return;
+    }
     const finishExit = () => {
       soundEngine.playBack();
       if (onlineRoom.active) {
@@ -303,15 +299,23 @@ export function App() {
       .maybeShowPostMatchInterstitial('match_complete_exit')
       .catch(() => ({ shown: false, reason: 'error' as const }))
       .finally(finishExit);
-  }, [onlineRoom.active]);
+  }, [onlineRoom.active, onlineRoom.isHost, onlineRoom.status]);
 
   const handleSurpriseNextGame = useCallback(() => {
+    if (onlineRoom.active && !onlineRoom.isHost) {
+      soundEngine.playLocked();
+      return;
+    }
+
     const advanceNext = () => {
       if (partyRun.active) {
         if (partyRun.round < partyRun.totalRounds) {
           const nextRound = partyRun.round + 1;
           const nextId = partyRun.queue[nextRound - 1];
           if (nextId) {
+            if (onlineRoom.active) {
+              multiplayerService.syncGameLaunch(nextId);
+            }
             soundEngine.playStartGame();
             adController.markMatchStarted();
             setPartyRun((prev) => ({
@@ -352,9 +356,13 @@ export function App() {
       .maybeShowPostMatchInterstitial(reason)
       .catch(() => ({ shown: false, reason: 'error' as const }))
       .finally(advanceNext);
-  }, [activeGameId, onlineRoom.active, partyRun]);
+  }, [activeGameId, onlineRoom.active, onlineRoom.isHost, partyRun]);
 
-  const handleMatchComplete = useCallback((result: MatchResult) => {
+  const handleMatchComplete = useCallback((result: MatchResult, fromServer = false) => {
+    if (onlineRoom.active && !onlineRoom.isHost && !fromServer) return;
+    if (onlineRoom.active && onlineRoom.isHost && !fromServer) {
+      multiplayerService.syncMatchResult(result);
+    }
     adController.recordMatchCompleted();
     const winnerSlots = result.entries.filter((e) => e.isWinner).map((e) => e.slotId);
     const nonTieWinners = winnerSlots.length < result.entries.length ? winnerSlots : [];
@@ -467,7 +475,40 @@ export function App() {
         lobbyScores: nextLs,
       };
     });
-  }, [selectedMode]);
+  }, [onlineRoom.active, onlineRoom.isHost, selectedMode]);
+
+  // Keep remote devices in the same room flow and apply the host's final match result once.
+  useEffect(() => {
+    return multiplayerService.subscribeEvents((ev) => {
+      if (ev.type === 'room:start_lobby') {
+        const count = multiplayerService.getEffectivePlayerCount();
+        setSelectedMode(count === 2 ? '2p' : count === 3 ? '3p' : '4p');
+        setPartyRun(EMPTY_PARTY_RUN);
+        setActiveGameId(null);
+        setScreen('LOBBY');
+      } else if (ev.type === 'game:launch') {
+        soundEngine.playStartGame();
+        adController.markMatchStarted();
+        setPartyRun(EMPTY_PARTY_RUN);
+        setActiveGameId(ev.gameId);
+        setRematchSeq(0);
+        setScreen('PLAYING');
+      } else if (ev.type === 'game:rematch') {
+        soundEngine.playStartGame();
+        adController.markMatchStarted();
+        setActiveGameId(ev.gameId);
+        setRematchSeq((n) => n + 1);
+        setScreen('PLAYING');
+      } else if (ev.type === 'match:complete') {
+        handleMatchComplete(ev.result, true);
+      } else if (ev.type === 'game:exit_lobby') {
+        soundEngine.playBack();
+        setPartyRun(EMPTY_PARTY_RUN);
+        setActiveGameId(null);
+        setScreen('LOBBY');
+      }
+    });
+  }, [handleMatchComplete]);
 
   const handleOpenStats = useCallback(() => {
     soundEngine.playTrophy();
@@ -568,9 +609,19 @@ export function App() {
     []
   );
 
+  const activeGameDefinition = activeGameId
+    ? GAMES_CATALOG.find((game) => game.id === activeGameId)
+    : undefined;
+  const effectiveGameMode: GameModeId =
+    activeGameDefinition?.maxPlayers === 2 &&
+    selectedMode !== '1p' &&
+    selectedMode !== 'party'
+      ? '2p'
+      : selectedMode;
+
   const modeContextValue = useMemo(
     () => ({
-      selectedMode,
+      selectedMode: effectiveGameMode,
       partyRun,
       onRestartPartyRun: handleStartPartyRun,
       winStreaks,
@@ -578,7 +629,7 @@ export function App() {
       canClaimRewardedBonus: adController.canShowRewarded(),
       onClaimRewardedBonus: handleClaimRewardedBonus,
     }),
-    [selectedMode, partyRun, handleStartPartyRun, winStreaks, lastWinCallout, handleClaimRewardedBonus]
+    [effectiveGameMode, partyRun, handleStartPartyRun, winStreaks, lastWinCallout, handleClaimRewardedBonus]
   );
 
   const renderPlayableGame = () => {
@@ -593,7 +644,7 @@ export function App() {
       onMatchComplete: handleMatchComplete,
     };
 
-    const keySuffix = partyRun.active ? `party-r${partyRun.round}-${activeGameId}` : activeGameId;
+    const keySuffix = `${partyRun.active ? `party-r${partyRun.round}-` : ''}${activeGameId}-rematch-${rematchSeq}`;
 
     switch (activeGameId) {
       case 'spinner-war':
