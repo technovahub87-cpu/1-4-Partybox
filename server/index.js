@@ -350,10 +350,30 @@ wss.on('connection', (ws) => {
 
     // 10. Relay Player Input (P1 - P4) to other players in the same room
     if (type === 'player:input' || type === 'player-input') {
+      const incoming = msg.payload;
+      if (!incoming || typeof incoming !== 'object') return;
+      if (!['key', 'pad'].includes(incoming.kind)) return;
+      if (!['down', 'move', 'up'].includes(incoming.phase)) return;
+
+      const payload = {
+        ...incoming,
+        // The server, not the client, is authoritative for the sender's player slot.
+        slotId: sender.slotId,
+      };
+      if (payload.kind === 'key') {
+        if (typeof payload.key !== 'string' || payload.key.length > 24) return;
+      } else {
+        const aimX = Number(payload.aimX ?? 0);
+        const aimY = Number(payload.aimY ?? 0);
+        if (!Number.isFinite(aimX) || !Number.isFinite(aimY)) return;
+        payload.aimX = Math.max(-1, Math.min(1, aimX));
+        payload.aimY = Math.max(-1, Math.min(1, aimY));
+      }
+
       broadcastToOthers(room, ws, {
-        type,
+        type: 'player:input',
         roomCode: room.roomCode,
-        payload: msg.payload ?? null,
+        payload,
       });
     }
   });
