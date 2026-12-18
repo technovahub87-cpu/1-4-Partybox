@@ -1354,18 +1354,26 @@ class MultiplayerService {
           }>)
         : [];
       const roomStatus = (msg.status as OnlineRoomStatus | undefined) ?? 'in_room';
+      const hostConnected = rawPlayers.some((player) => player.isHost);
+      const hostDisconnected = !hostConnected;
       const nextState: OnlineRoomState = {
         active: true,
         roomCode,
-        status: roomStatus,
+        status: hostDisconnected ? 'error' : roomStatus,
         transport: 'websocket',
         isHost,
         localSlotId,
         maxPlayers,
         players: createInitialSlots(maxPlayers, localSlotId, rawPlayers),
         selectedGameId: (msg.selectedGameId as GameId | null) ?? null,
-        statusText: isHost ? `Host Ready · Room ${roomCode}` : `Joined Room ${roomCode}`,
-        errorMessage: null,
+        statusText: hostDisconnected
+          ? 'Room creator disconnected · leave this room'
+          : isHost
+            ? `Host Ready · Room ${roomCode}`
+            : `Joined Room ${roomCode}`,
+        errorMessage: hostDisconnected
+          ? 'The room creator disconnected. A guest cannot take over this room. Leave and create a new room to continue.'
+          : null,
       };
       this.emitState(nextState);
       onInitialResolve?.(nextState);
