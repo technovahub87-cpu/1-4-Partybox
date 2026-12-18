@@ -266,6 +266,10 @@ export function App() {
   );
 
   const handleExitToLobby = useCallback(() => {
+    if (onlineRoom.active && !onlineRoom.isHost) {
+      soundEngine.playLocked();
+      return;
+    }
     const finishExit = () => {
       soundEngine.playBack();
       if (onlineRoom.active) {
@@ -285,7 +289,7 @@ export function App() {
       .maybeShowPostMatchInterstitial('match_complete_exit')
       .catch(() => ({ shown: false, reason: 'error' as const }))
       .finally(finishExit);
-  }, [onlineRoom.active]);
+  }, [onlineRoom.active, onlineRoom.isHost]);
 
   const handleSurpriseNextGame = useCallback(() => {
     if (onlineRoom.active && !onlineRoom.isHost) {
