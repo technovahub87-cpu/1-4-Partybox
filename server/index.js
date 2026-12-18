@@ -274,6 +274,7 @@ wss.on('connection', (ws) => {
 
     // 5. Enter Game Lobby
     if (type === 'room:start_lobby') {
+      if (!sender.isHost) return;
       room.status = 'in_lobby';
       broadcastToOthers(room, ws, {
         type: 'room:start_lobby',
@@ -285,6 +286,7 @@ wss.on('connection', (ws) => {
 
     // 6. Select / Launch Game
     if (type === 'game:launch' || type === 'select-game') {
+      if (!sender.isHost) return;
       const gameId = typeof msg.gameId === 'string' ? msg.gameId : null;
       if (!gameId) return;
       room.status = 'playing';
@@ -300,6 +302,7 @@ wss.on('connection', (ws) => {
 
     // 7. Return to Lobby
     if (type === 'game:exit_lobby') {
+      if (!sender.isHost) return;
       room.status = 'in_lobby';
       room.selectedGameId = null;
       broadcastToOthers(room, ws, {
@@ -309,7 +312,33 @@ wss.on('connection', (ws) => {
       return;
     }
 
-    // 8. Relay Room State Sync
+    // 8. Relay match completion and host-authorized rematches
+    if (type === 'match:complete') {
+      if (!sender.isHost || !msg.result || typeof msg.result !== 'object') return;
+      broadcastToOthers(room, ws, {
+        type: 'match:complete',
+        roomCode: room.roomCode,
+        result: msg.result,
+      });
+      return;
+    }
+
+    if (type === 'game:rematch') {
+      if (!sender.isHost) return;
+      const gameId = typeof msg.gameId === 'string' ? msg.gameId : room.selectedGameId;
+      if (!gameId) return;
+      room.status = 'playing';
+      room.selectedGameId = gameId;
+      broadcastToOthers(room, ws, {
+        type: 'game:rematch',
+        roomCode: room.roomCode,
+        gameId,
+      });
+      broadcastRoomState(room);
+      return;
+    }
+
+    // 9. Relay Room State Sync
     if (type === 'room-state') {
       broadcastToOthers(room, ws, {
         type: 'room-state',
@@ -319,7 +348,7 @@ wss.on('connection', (ws) => {
       return;
     }
 
-    // 9. Relay Player Input (P1 - P4) to other players in the same room
+    // 10. Relay Player Input (P1 - P4) to other players in the same room
     if (type === 'player:input' || type === 'player-input') {
       broadcastToOthers(room, ws, {
         type,
