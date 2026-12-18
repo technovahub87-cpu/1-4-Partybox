@@ -944,6 +944,11 @@ class MultiplayerService {
       if (isRemoteDispatchedEvent(e) || e.repeat) return;
       const slot = matchKeyToSlot(e.key);
       if (!slot) return;
+      if (slot !== this.state.localSlotId) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return;
+      }
       this.sendPlayerInput({
         slotId: this.state.localSlotId,
         kind: 'key',
@@ -956,6 +961,11 @@ class MultiplayerService {
       if (isRemoteDispatchedEvent(e)) return;
       const slot = matchKeyToSlot(e.key);
       if (!slot) return;
+      if (slot !== this.state.localSlotId) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return;
+      }
       this.sendPlayerInput({
         slotId: this.state.localSlotId,
         kind: 'key',
@@ -988,6 +998,11 @@ class MultiplayerService {
       if (isRemoteDispatchedEvent(e)) return;
       const slotId = detectPadSlot(e.target);
       if (!slotId) return;
+      if (slotId !== this.state.localSlotId) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return;
+      }
       activePointers.set(e.pointerId, slotId);
       const pad = (e.target as Element).closest('.corner-pad-round');
       const aim = pad ? computePadAim(pad, e.clientX, e.clientY) : { aimX: 0, aimY: 0 };
