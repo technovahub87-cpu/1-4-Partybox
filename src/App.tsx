@@ -269,6 +269,14 @@ export function App() {
 
   const handleExitToLobby = useCallback(() => {
     if (onlineRoom.active && !onlineRoom.isHost) {
+      if (onlineRoom.status === 'error') {
+        soundEngine.playBack();
+        multiplayerService.leaveRoom();
+        setPartyRun(EMPTY_PARTY_RUN);
+        setActiveGameId(null);
+        setScreen('PLAYER_SELECT');
+        return;
+      }
       soundEngine.playLocked();
       return;
     }
@@ -291,7 +299,7 @@ export function App() {
       .maybeShowPostMatchInterstitial('match_complete_exit')
       .catch(() => ({ shown: false, reason: 'error' as const }))
       .finally(finishExit);
-  }, [onlineRoom.active, onlineRoom.isHost]);
+  }, [onlineRoom.active, onlineRoom.isHost, onlineRoom.status]);
 
   const handleSurpriseNextGame = useCallback(() => {
     if (onlineRoom.active && !onlineRoom.isHost) {
