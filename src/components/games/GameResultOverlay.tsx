@@ -34,6 +34,8 @@ export const GameResultOverlay: React.FC<GameResultOverlayProps> = ({
   const rewardedAvailable = canClaimRewardedBonus || adController.canShowRewarded();
   const sorted = [...result.entries].sort((a, b) => b.numericScore - a.numericScore);
   const currentGameId = GAMES_CATALOG.find((game) => game.title === gameTitle)?.id;
+  const roomState = multiplayerService.getState();
+  const isOnlineGuest = roomState.active && !roomState.isHost;
 
   const is2v2 = selectedMode === '2v2';
   const isPartyActive = partyRun.active;
@@ -260,12 +262,13 @@ export const GameResultOverlay: React.FC<GameResultOverlayProps> = ({
           {!isPartyFinal ? (
             <button
               type="button"
+              disabled={isOnlineGuest}
               onClick={() => {
                 adController.markMatchStarted();
                 if (currentGameId) multiplayerService.syncRematch(currentGameId);
                 onPlayAgain();
               }}
-              className="btn-play-metallic inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl px-4 py-2.5 font-display text-sm cursor-pointer"
+              className="btn-play-metallic inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl px-4 py-2.5 font-display text-sm cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
             >
               <RotateCcw className="h-4 w-4" aria-hidden="true" />
               <span>Rematch</span>
@@ -284,8 +287,9 @@ export const GameResultOverlay: React.FC<GameResultOverlayProps> = ({
           {isPartyFinal ? (
             <button
               type="button"
+              disabled={isOnlineGuest}
               onClick={onSurpriseNext}
-              className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-stone-900/15 bg-white px-4 py-2.5 font-display text-sm font-extrabold text-[#141824] shadow-xs transition-colors hover:border-amber-500 hover:bg-amber-50 cursor-pointer"
+              className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-stone-900/15 bg-white px-4 py-2.5 font-display text-sm font-extrabold text-[#141824] shadow-xs transition-colors hover:border-amber-500 hover:bg-amber-50 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Dices className="h-4 w-4 text-amber-600" aria-hidden="true" />
               <span>Freeplay Random</span>
@@ -310,6 +314,10 @@ export const GameResultOverlay: React.FC<GameResultOverlayProps> = ({
             </button>
           )}
         </div>
+
+        {isOnlineGuest && (
+          <p className="mt-3 text-center text-xs font-semibold text-slate-500">Waiting for the host to choose the next action…</p>
+        )}
 
         {rewardedAvailable && (
           <button
@@ -348,7 +356,7 @@ export const GameResultOverlay: React.FC<GameResultOverlayProps> = ({
         <button
           type="button"
           onClick={onBackToLobby}
-          className="mt-2.5 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-stone-900/12 bg-[#EAE4D7] px-4 py-2 text-sm font-semibold text-slate-800 transition-colors hover:bg-[#E1D9C8] cursor-pointer"
+          className="mt-2.5 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-stone-900/12 bg-[#EAE4D7] px-4 py-2 text-sm font-semibold text-slate-800 transition-colors hover:bg-[#E1D9C8] cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
           <span>Back to Lobby</span>
