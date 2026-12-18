@@ -6,6 +6,7 @@ import { GamePauseOverlay } from './GamePauseOverlay';
 import { GameResultOverlay } from './GameResultOverlay';
 import { GameTopBar } from './GameTopBar';
 import { ActiveGameProps, MatchResult } from './types';
+import { useGameModeContext } from './modeContext';
 
 interface HippoPlayer {
   id: 1 | 2 | 3 | 4;
@@ -66,6 +67,7 @@ export const HappyHipposGame: React.FC<ActiveGameProps> = ({
   onSurpriseNextGame,
   onMatchComplete,
 }) => {
+  const { onlineActive, localSlotId } = useGameModeContext();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [matchSeed, setMatchSeed] = useState(0);
   const [timeLeft, setTimeLeft] = useState(MATCH_DURATION);
@@ -922,7 +924,9 @@ export const HappyHipposGame: React.FC<ActiveGameProps> = ({
             : {}),
           color: slotId === 4 ? '#422006' : slotId === 3 ? '#052E16' : '#FFFFFF',
           touchAction: 'none',
+          pointerEvents: onlineActive && localSlotId !== slotId ? 'none' : 'auto',
         }}
+        aria-disabled={onlineActive && localSlotId !== slotId}
         className={`${posClass} corner-pad-round p${slotId} z-20 flex h-[108px] w-[108px] sm:h-[118px] sm:w-[118px] flex-col items-center justify-center font-display font-extrabold transition-transform select-none cursor-pointer active:scale-95`}
       >
         <div className="text-sm sm:text-base font-extrabold">{slot.label}</div>
