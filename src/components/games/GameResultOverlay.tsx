@@ -3,6 +3,7 @@ import { ArrowLeft, Crown, Dices, Gift, RotateCcw, Sparkles, Swords, Trophy } fr
 import { GAMES_CATALOG, PLAYER_SLOTS } from '../../data/games';
 import { useGameModeContext } from './modeContext';
 import { adController } from '../../services/ads';
+import { multiplayerService } from '../../services/multiplayer';
 import { MatchResult } from './types';
 
 interface GameResultOverlayProps {
@@ -32,6 +33,7 @@ export const GameResultOverlay: React.FC<GameResultOverlayProps> = ({
   const [rewardState, setRewardState] = useState<'idle' | 'loading' | 'claimed' | 'unavailable'>('idle');
   const rewardedAvailable = canClaimRewardedBonus || adController.canShowRewarded();
   const sorted = [...result.entries].sort((a, b) => b.numericScore - a.numericScore);
+  const currentGameId = GAMES_CATALOG.find((game) => game.title === gameTitle)?.id;
 
   const is2v2 = selectedMode === '2v2';
   const isPartyActive = partyRun.active;
@@ -253,6 +255,7 @@ export const GameResultOverlay: React.FC<GameResultOverlayProps> = ({
               type="button"
               onClick={() => {
                 adController.markMatchStarted();
+                if (currentGameId) multiplayerService.syncRematch(currentGameId);
                 onPlayAgain();
               }}
               className="btn-play-metallic inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl px-4 py-2.5 font-display text-sm cursor-pointer"
