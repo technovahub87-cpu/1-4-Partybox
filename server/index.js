@@ -112,18 +112,12 @@ function removeClientFromRoom(ws) {
     return;
   }
 
-  // Promote the lowest remaining slot to host if the previous host disconnected
+  // The room creator remains the only authority. Never promote a guest to Host.
+  // If the creator disconnects, keep the room non-authoritative so guests cannot
+  // launch or rematch on behalf of the original creator.
   if (removed && removed.isHost) {
-    let nextHostEntry = null;
-    for (const entry of room.clients.values()) {
-      if (!nextHostEntry || entry.slotId < nextHostEntry.slotId) {
-        nextHostEntry = entry;
-      }
-    }
-    if (nextHostEntry) {
-      nextHostEntry.isHost = true;
-      nextHostEntry.name = `Player ${nextHostEntry.slotId} (Host)`;
-    }
+    room.status = 'in_room';
+    room.selectedGameId = null;
   }
 
   broadcastRoomState(room);
