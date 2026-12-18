@@ -262,7 +262,7 @@ export function App() {
       setActiveGameId(id);
       setScreen('PLAYING');
     },
-    [onlineRoom.active]
+    [onlineRoom.active, onlineRoom.isHost]
   );
 
   const handleExitToLobby = useCallback(() => {
@@ -343,7 +343,7 @@ export function App() {
       .maybeShowPostMatchInterstitial(reason)
       .catch(() => ({ shown: false, reason: 'error' as const }))
       .finally(advanceNext);
-  }, [activeGameId, onlineRoom.active, partyRun]);
+  }, [activeGameId, onlineRoom.active, onlineRoom.isHost, partyRun]);
 
   const handleMatchComplete = useCallback((result: MatchResult, fromServer = false) => {
     if (onlineRoom.active && !onlineRoom.isHost && !fromServer) return;
