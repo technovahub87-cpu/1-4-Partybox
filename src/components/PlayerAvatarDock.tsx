@@ -346,7 +346,7 @@ export const PlayerAvatarDock: React.FC<PlayerAvatarDockProps> = ({
 
   return (
     <div
-      style={{ position: 'fixed', bottom: `calc(${bottomOffsetPx}px + env(safe-area-inset-bottom))`, left: 0, right: 0, zIndex: 40, pointerEvents: 'none' }}
+      style={{ position: 'fixed', bottom: `calc(${bottomOffsetPx}px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)))`, left: 0, right: 0, zIndex: 40, pointerEvents: 'none' }}
       aria-label="Pinned player win-points avatar dock"
       className="bg-gradient-to-t from-[#11061E]/95 via-[#180929]/78 to-transparent pt-5"
     >
