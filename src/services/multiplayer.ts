@@ -944,6 +944,13 @@ class MultiplayerService {
       if (isRemoteDispatchedEvent(e) || e.repeat) return;
       const slot = matchKeyToSlot(e.key);
       if (!slot) return;
+      // In online play, a device may only operate its assigned player slot.
+      // Remote synthetic events are explicitly exempt so the peer can control its slot.
+      if (slot !== this.state.localSlotId) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return;
+      }
       this.sendPlayerInput({
         slotId: this.state.localSlotId,
         kind: 'key',
@@ -956,6 +963,11 @@ class MultiplayerService {
       if (isRemoteDispatchedEvent(e)) return;
       const slot = matchKeyToSlot(e.key);
       if (!slot) return;
+      if (slot !== this.state.localSlotId) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return;
+      }
       this.sendPlayerInput({
         slotId: this.state.localSlotId,
         kind: 'key',
@@ -988,6 +1000,12 @@ class MultiplayerService {
       if (isRemoteDispatchedEvent(e)) return;
       const slotId = detectPadSlot(e.target);
       if (!slotId) return;
+      // Ignore touches on another player's pad on this device.
+      if (slotId !== this.state.localSlotId) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return;
+      }
       activePointers.set(e.pointerId, slotId);
       const pad = (e.target as Element).closest('.corner-pad-round');
       const aim = pad ? computePadAim(pad, e.clientX, e.clientY) : { aimX: 0, aimY: 0 };
