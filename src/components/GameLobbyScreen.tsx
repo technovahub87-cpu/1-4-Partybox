@@ -147,7 +147,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
   };
 
   const handleCardClick = (game: PartyGame) => {
-    if (isRolling) return;
+    if (isRolling || (onlineRoom.active && !onlineRoom.isHost)) return;
     if (game.status === 'playable') {
       onLaunchGame(game.id);
       return;
@@ -157,7 +157,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
   };
 
   const handleSurprisePick = () => {
-    if (isRolling || visibleGames.length === 0) return;
+    if (isRolling || visibleGames.length === 0 || (onlineRoom.active && !onlineRoom.isHost)) return;
 
     timersRef.current.forEach((id) => window.clearTimeout(id));
     timersRef.current = [];
@@ -323,7 +323,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
               </h1>
               <p className="mt-1 text-xs sm:text-sm font-medium text-slate-300 leading-relaxed">
                 {onlineRoom.active
-                  ? `Online Room ${onlineRoom.roomCode} (${onlineRoom.isHost ? 'Host' : `Player ${onlineRoom.localSlotId}`}) · ${onlineRoom.players.filter((p) => p.connected).length}/${onlineRoom.maxPlayers} Connected · Pick any of ${totalPlayableCount} games!`
+                  ? `Online Room ${onlineRoom.roomCode} (${onlineRoom.isHost ? 'Host' : `Player ${onlineRoom.localSlotId}`}) · ${onlineRoom.players.filter((p) => p.connected).length}/${onlineRoom.maxPlayers} Connected · ${onlineRoom.isHost ? `Choose from ${totalPlayableCount} games` : 'Waiting for the Host to choose a game'}`
                   : selectedMode === '2v2'
                     ? `Team Clash active (P1+P3 vs P2+P4) · ${totalPlayableCount} playable games ready!`
                     : selectedMode === 'party'
@@ -347,7 +347,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
               <button
                 type="button"
                 onClick={handleSurprisePick}
-                disabled={isRolling}
+                disabled={isRolling || (onlineRoom.active && !onlineRoom.isHost)}
                 className="btn-play-metallic inline-flex min-h-[44px] items-center gap-2 rounded-xl px-4 py-2 font-display text-xs sm:text-sm font-extrabold transition-all duration-150 hover:scale-[1.03] hover:brightness-105 active:scale-[0.98] disabled:opacity-75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Dices
