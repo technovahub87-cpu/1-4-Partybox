@@ -22,6 +22,8 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: TypeScript check
         run: npm run lint
+      - name: Validate all 60 game registrations
+        run: npm run validate:catalog
       - name: Production build
         run: npm run build
       - name: Relay server syntax check
