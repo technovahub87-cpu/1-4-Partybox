@@ -205,7 +205,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
     <div className="relative z-10 flex h-[100dvh] w-full flex-col overflow-hidden text-slate-100">
       {/* Compact Pinned Metallic Header */}
       <header
-        style={{ paddingTop: `calc(${topBannerClearance}px + max(12px, env(safe-area-inset-top)))` }}
+        style={{ paddingTop: `calc(${topBannerClearance}px + max(12px, var(--safe-area-inset-top, env(safe-area-inset-top, 0px))))` }}
         className="relative z-20 shrink-0 border-b border-amber-200/15 bg-[#190B2A]/82 shadow-[0_10px_30px_rgba(8,2,18,0.58)] backdrop-blur-md"
       >
         <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-2 sm:gap-3 px-3 py-2.5 sm:px-6">
