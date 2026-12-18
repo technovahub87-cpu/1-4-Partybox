@@ -32,7 +32,7 @@ export const GameTopBar: React.FC<GameTopBarProps> = ({
 
   return (
     <header
-      style={{ paddingTop: 'max(0.25rem, env(safe-area-inset-top))' }}
+      style={{ paddingTop: 'max(12px, env(safe-area-inset-top))' }}
       className="relative z-20 flex w-full flex-wrap items-center justify-between gap-2 border-b border-stone-900/12 bg-[#FAF7F0]/92 px-2.5 pb-1 sm:px-4 shadow-[0_4px_16px_rgba(20,24,36,0.06)] backdrop-blur-md"
     >
       <div className="flex min-w-0 flex-1 items-center gap-2">
