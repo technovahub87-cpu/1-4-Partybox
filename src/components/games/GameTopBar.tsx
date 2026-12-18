@@ -1,4 +1,5 @@
 import React from 'react';
+import { multiplayerService } from '../../services/multiplayer';
 import { Pause, Play, RotateCcw, Volume2, VolumeX, X } from 'lucide-react';
 
 interface GameTopBarProps {
@@ -24,6 +25,9 @@ export const GameTopBar: React.FC<GameTopBarProps> = ({
   onExit,
   centerHud,
 }) => {
+  const roomState = multiplayerService.getState();
+  const isOnlineGuest = roomState.active && !roomState.isHost;
+
   return (
     <header
       style={{ paddingTop: 'max(0.25rem, env(safe-area-inset-top))' }}
@@ -33,9 +37,10 @@ export const GameTopBar: React.FC<GameTopBarProps> = ({
         <button
           type="button"
           onClick={onExit}
+          disabled={isOnlineGuest}
           aria-label="Exit to game lobby"
           title="Exit to Lobby"
-          className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center gap-1 rounded-xl border border-stone-900/15 bg-white px-2.5 py-1 text-xs sm:text-sm font-bold text-[#141824] shadow-xs transition-colors hover:border-rose-500 hover:bg-rose-50 hover:text-rose-700 whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center gap-1 rounded-xl border border-stone-900/15 bg-white px-2.5 py-1 text-xs sm:text-sm font-bold text-[#141824] shadow-xs transition-colors hover:border-rose-500 hover:bg-rose-50 hover:text-rose-700 whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
         >
           <X className="h-4 w-4 stroke-[2.6]" aria-hidden="true" />
           <span className="hidden sm:inline">Lobby</span>
@@ -60,8 +65,9 @@ export const GameTopBar: React.FC<GameTopBarProps> = ({
           <button
             type="button"
             onClick={onTogglePause}
+            disabled={isOnlineGuest}
             aria-label={isPaused ? 'Resume match' : 'Pause match'}
-            className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-amber-500/45 bg-amber-50 px-2.5 py-1.5 text-amber-800 shadow-xs transition-colors hover:border-amber-600 hover:bg-amber-100 cursor-pointer"
+            className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-amber-500/45 bg-amber-50 px-2.5 py-1.5 text-amber-800 shadow-xs transition-colors hover:border-amber-600 hover:bg-amber-100 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
           >
             {isPaused ? (
               <Play className="h-4 w-4 fill-current" aria-hidden="true" />
@@ -74,8 +80,9 @@ export const GameTopBar: React.FC<GameTopBarProps> = ({
         <button
           type="button"
           onClick={onRestart}
+          disabled={isOnlineGuest}
           aria-label="Restart match"
-          className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-stone-900/15 bg-white px-2.5 py-1.5 text-[#141824] shadow-xs transition-colors hover:border-amber-500 hover:bg-amber-50/70 cursor-pointer"
+          className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-stone-900/15 bg-white px-2.5 py-1.5 text-[#141824] shadow-xs transition-colors hover:border-amber-500 hover:bg-amber-50/70 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
         >
           <RotateCcw className="h-4 w-4" aria-hidden="true" />
         </button>
