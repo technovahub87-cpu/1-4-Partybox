@@ -340,7 +340,8 @@ class AdController {
       return;
     }
 
-    const position: 'top' | 'bottom' = screen === 'LOBBY' ? 'top' : 'bottom';
+    // Keep native banners below app content on every screen; a top banner can cover Android status icons.
+    const position: 'top' | 'bottom' = 'bottom';
     let bridge: NativeAdBridge | null = null;
     let nativeReady = false;
 
