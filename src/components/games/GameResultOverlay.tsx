@@ -356,6 +356,7 @@ export const GameResultOverlay: React.FC<GameResultOverlayProps> = ({
         <button
           type="button"
           onClick={onBackToLobby}
+          disabled={isOnlineGuest}
           className="mt-2.5 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-stone-900/12 bg-[#EAE4D7] px-4 py-2 text-sm font-semibold text-slate-800 transition-colors hover:bg-[#E1D9C8] cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
