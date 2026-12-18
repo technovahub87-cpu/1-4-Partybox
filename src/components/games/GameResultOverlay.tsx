@@ -277,6 +277,7 @@ export const GameResultOverlay: React.FC<GameResultOverlayProps> = ({
             <button
               type="button"
               onClick={onRestartPartyRun}
+              disabled={isOnlineGuest}
               className="btn-play-metallic inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl px-4 py-2.5 font-display text-sm cursor-pointer"
             >
               <Sparkles className="h-4 w-4" aria-hidden="true" />
@@ -298,7 +299,8 @@ export const GameResultOverlay: React.FC<GameResultOverlayProps> = ({
             <button
               type="button"
               onClick={onSurpriseNext}
-              className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-stone-900/15 bg-white px-4 py-2.5 font-display text-sm font-extrabold text-[#141824] shadow-xs transition-colors hover:border-amber-500 hover:bg-amber-50 cursor-pointer"
+              disabled={isOnlineGuest}
+              className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-stone-900/15 bg-white px-4 py-2.5 font-display text-sm font-extrabold text-[#141824] shadow-xs transition-colors hover:border-amber-500 hover:bg-amber-50 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
             >
               {isPartyActive ? (
                 <>
