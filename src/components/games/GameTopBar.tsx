@@ -25,8 +25,11 @@ export const GameTopBar: React.FC<GameTopBarProps> = ({
   centerHud,
 }) => {
   return (
-    <header className="relative z-20 flex w-full items-center justify-between gap-2 border-b border-stone-900/12 bg-[#FAF7F0]/92 px-2.5 py-1 sm:px-4 shadow-[0_4px_16px_rgba(20,24,36,0.06)] backdrop-blur-md">
-      <div className="flex items-center gap-2 min-w-0">
+    <header
+      style={{ paddingTop: 'max(0.25rem, env(safe-area-inset-top))' }}
+      className="relative z-20 flex w-full flex-wrap items-center justify-between gap-2 border-b border-stone-900/12 bg-[#FAF7F0]/92 px-2.5 pb-1 sm:px-4 shadow-[0_4px_16px_rgba(20,24,36,0.06)] backdrop-blur-md"
+    >
+      <div className="flex min-w-0 flex-1 items-center gap-2">
         <button
           type="button"
           onClick={onExit}
@@ -50,9 +53,9 @@ export const GameTopBar: React.FC<GameTopBarProps> = ({
         </div>
       </div>
 
-      {centerHud && <div className="flex items-center justify-center">{centerHud}</div>}
+      {centerHud && <div className="order-3 flex w-full min-w-0 items-center justify-center sm:order-none sm:w-auto">{centerHud}</div>}
 
-      <div className="flex items-center gap-1.5 shrink-0">
+      <div className="ml-auto flex shrink-0 items-center gap-1.5">
         {onTogglePause && (
           <button
             type="button"
