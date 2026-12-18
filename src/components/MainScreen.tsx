@@ -30,7 +30,7 @@ export const MainScreen: React.FC<MainScreenProps> = ({
 
   return (
     <main
-      style={{ paddingTop: "max(1.25rem, env(safe-area-inset-top))", ...(bottomBannerClearance > 0 ? { paddingBottom: `${bottomBannerClearance + 20}px` } : {}) }}
+      style={{ paddingTop: "max(1.25rem, var(--safe-area-inset-top, env(safe-area-inset-top, 0px)))", ...(bottomBannerClearance > 0 ? { paddingBottom: `${bottomBannerClearance + 20}px` } : {}) }}
       className="animate-screen-enter relative z-10 flex min-h-[100dvh] w-full flex-col justify-between px-4 py-5 sm:px-8 sm:py-7"
     >
       {/* Compact Metallic Top Bar */}
