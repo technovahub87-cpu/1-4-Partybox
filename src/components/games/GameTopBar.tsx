@@ -28,6 +28,7 @@ export const GameTopBar: React.FC<GameTopBarProps> = ({
 }) => {
   const roomState = multiplayerService.getState();
   const isOnlineGuest = roomState.active && !roomState.isHost;
+  const isOrphanedGuest = isOnlineGuest && roomState.status === 'error';
   const currentGameId = GAMES_CATALOG.find((game) => game.title === title)?.id;
 
   return (
@@ -39,7 +40,7 @@ export const GameTopBar: React.FC<GameTopBarProps> = ({
         <button
           type="button"
           onClick={onExit}
-          disabled={isOnlineGuest}
+          disabled={isOnlineGuest && !isOrphanedGuest}
           aria-label="Exit to game lobby"
           title="Exit to Lobby"
           className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center gap-1 rounded-xl border border-stone-900/15 bg-white px-2.5 py-1 text-xs sm:text-sm font-bold text-[#141824] shadow-xs transition-colors hover:border-rose-500 hover:bg-rose-50 hover:text-rose-700 whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
