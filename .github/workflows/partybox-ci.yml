@@ -23,7 +23,9 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: TypeScript check
         run: npm run lint
-      - name: Validate all 60 game registrations
+      - name: Automated Ultimate mechanics, AI, physics and multiplayer coverage
+        run: npm run test:ultimate
+      - name: Validate all 70 game registrations
         run: npm run validate:catalog
       - name: Production build
         run: npm run build
