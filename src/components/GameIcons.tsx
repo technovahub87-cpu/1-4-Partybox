@@ -2152,5 +2152,100 @@ export const GameIcon: React.FC<GameIconProps> = ({
           </g>
         </svg>
       );
+
+    case 'shadow-tag':
+      return (
+        <svg viewBox="0 0 320 180" fill="none" className={className} aria-hidden="true">
+          <defs>
+            <linearGradient id={`st-sky-${uid}`} x1="0" y1="0" x2="0" y2="180" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#0B122A" />
+              <stop offset="60%" stopColor="#1B2852" />
+              <stop offset="100%" stopColor="#2E2058" />
+            </linearGradient>
+            <linearGradient id={`st-beam-${uid}`} x1="0" y1="0" x2="0" y2="1" gradientUnits="objectBoundingBox">
+              <stop offset="0%" stopColor="#FEF08A" stopOpacity="0.65" />
+              <stop offset="100%" stopColor="#FEF08A" stopOpacity="0.04" />
+            </linearGradient>
+          </defs>
+          <rect width="320" height="180" fill={`url(#st-sky-${uid})`} />
+          {/* Luminous full moon */}
+          <circle cx="72" cy="48" r="28" fill="#E0F2FE" fillOpacity="0.92" />
+          <circle cx="72" cy="48" r="42" fill="#93C5FD" fillOpacity="0.16" />
+          {/* Rooftop skyline & clocktower */}
+          <path d="M0 116H64V88H106V116H194V78L216 42L238 78V116H320V180H0Z" fill="#131B36" stroke="#090514" strokeWidth="2.5" />
+          <rect x="208" y="84" width="16" height="16" rx="8" fill="#FDE68A" />
+          {/* Volumetric sweeping searchlight cone */}
+          <polygon points="154,0 242,158 106,158" fill={`url(#st-beam-${uid})`} />
+          {/* Slate roof terrace */}
+          <path d="M0 132H320V180H0Z" fill="#1F2A44" stroke="#64748B" strokeWidth="2" />
+          {/* Brick chimney */}
+          <rect x="24" y="96" width="26" height="44" rx="3" fill="#3F3748" stroke="#090514" strokeWidth="2.5" />
+          {/* Shadow hide alcove pool */}
+          <ellipse cx="102" cy="148" rx="36" ry="11" fill="#4C1D95" stroke="#A78BFA" strokeWidth="2" strokeDasharray="5 4" />
+          {/* Hiding stealth runner (P2 Blue ghosted) */}
+          <g transform="translate(102 122)" opacity="0.62">
+            <path d="M-12 22C-10 -2 10 -2 12 22Z" fill="#1E293B" stroke="#2D8CFF" strokeWidth="2.5" />
+            <circle cx="0" cy="-6" r="11" fill="#2D8CFF" stroke="#090514" strokeWidth="2.2" />
+            <rect x="-5" y="-8" width="10" height="4" rx="2" fill="#E0F2FE" />
+          </g>
+          {/* Hunter (P1 Red with glowing golden lantern halo) */}
+          <g transform="translate(196 118)">
+            <circle cx="0" cy="-24" r="12" stroke="#FBBF24" strokeWidth="3" />
+            <circle cx="0" cy="-24" r="5" fill="#FDE047" />
+            <path d="M-16 26L-10 -2H10L16 26Z" fill="#1F2937" stroke="#090514" strokeWidth="2.5" />
+            <path d="M-12 4L-34 14L-28 -4Z" fill="#FF3B5C" stroke="#090514" strokeWidth="2" />
+            <circle cx="0" cy="-6" r="12" fill="#FF3B5C" stroke="#090514" strokeWidth="2.6" />
+            <rect x="-6" y="-8" width="12" height="4.5" rx="2" fill="#FEF08A" />
+          </g>
+          {/* Expanding sonar detection ring */}
+          <ellipse cx="196" cy="148" rx="46" ry="12" stroke="#FBBF24" strokeWidth="2.5" strokeOpacity="0.8" />
+        </svg>
+      );
+
+    case 'magma-sumo':
+      return (
+        <svg viewBox="0 0 320 180" fill="none" className={className} aria-hidden="true">
+          <defs>
+            <radialGradient id={`ms-lava-${uid}`} cx="50%" cy="62%" r="68%">
+              <stop offset="0%" stopColor="#FACC15" />
+              <stop offset="45%" stopColor="#F97316" />
+              <stop offset="85%" stopColor="#991B1B" />
+              <stop offset="100%" stopColor="#2A090A" />
+            </radialGradient>
+          </defs>
+          <rect width="320" height="180" fill={`url(#ms-lava-${uid})`} />
+          {/* Dark foundry backdrop horizon */}
+          <path d="M0 0H320V82L262 62L218 86L160 54L104 82L48 60L0 86Z" fill="#2A0F10" />
+          {/* Cracked volcanic basalt sumo ring */}
+          <ellipse cx="160" cy="126" rx="118" ry="38" fill="#1F191C" stroke="#FB923C" strokeWidth="4" />
+          <ellipse cx="160" cy="120" rx="108" ry="32" fill="#322B2E" stroke="#FDE047" strokeWidth="2.2" strokeDasharray="10 6" />
+          {/* Glowing fissures */}
+          <path d="M98 118L130 128L118 144M224 114L194 128L206 142" stroke="#FF6B1A" strokeWidth="2.8" strokeLinecap="round" />
+          {/* Clash shockwave ring */}
+          <ellipse cx="160" cy="112" rx="44" ry="18" stroke="#FEF08A" strokeWidth="3.5" fill="#F97316" fillOpacity="0.22" />
+          {/* Left Horned Sumo Brawler (P1 Red) */}
+          <g transform="translate(114 96)">
+            <ellipse cx="0" cy="12" rx="28" ry="24" fill="#26232A" stroke="#090514" strokeWidth="3" />
+            <rect x="-24" y="14" width="48" height="12" rx="6" fill="#FF3B5C" stroke="#090514" strokeWidth="2.5" />
+            <circle cx="-22" cy="-2" r="12" fill="#FF3B5C" stroke="#090514" strokeWidth="2.5" />
+            <circle cx="22" cy="-2" r="12" fill="#FF3B5C" stroke="#090514" strokeWidth="2.5" />
+            <circle cx="0" cy="-16" r="14" fill="#FF3B5C" stroke="#090514" strokeWidth="2.8" />
+            <path d="M-10 -24L-18 -38L-4 -28ZM10 -24L18 -38L4 -28Z" fill="#F59E0B" stroke="#090514" strokeWidth="2" />
+            <rect x="-7" y="-18" width="14" height="5" rx="2" fill="#FEF08A" />
+          </g>
+          {/* Right Horned Sumo Brawler (P2 Blue) */}
+          <g transform="translate(206 96)">
+            <ellipse cx="0" cy="12" rx="28" ry="24" fill="#26232A" stroke="#090514" strokeWidth="3" />
+            <rect x="-24" y="14" width="48" height="12" rx="6" fill="#2D8CFF" stroke="#090514" strokeWidth="2.5" />
+            <circle cx="-22" cy="-2" r="12" fill="#2D8CFF" stroke="#090514" strokeWidth="2.5" />
+            <circle cx="22" cy="-2" r="12" fill="#2D8CFF" stroke="#090514" strokeWidth="2.5" />
+            <circle cx="0" cy="-16" r="14" fill="#2D8CFF" stroke="#090514" strokeWidth="2.8" />
+            <path d="M-10 -24L-18 -38L-4 -28ZM10 -24L18 -38L4 -28Z" fill="#F59E0B" stroke="#090514" strokeWidth="2" />
+            <rect x="-7" y="-18" width="14" height="5" rx="2" fill="#FEF08A" />
+          </g>
+          {/* Center clash spark */}
+          <path d="M160 66L165 86L182 80L168 95L182 110L164 103L160 122L155 103L138 110L151 95L138 80L155 86Z" fill="#FEF08A" stroke="#F97316" strokeWidth="2" />
+        </svg>
+      );
   }
 };

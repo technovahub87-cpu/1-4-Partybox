@@ -151,7 +151,9 @@ export type GameId =
   | 'sky-gliders'
   | 'gem-miner-rush'
   | 'meteor-shield'
-  | 'cannon-clash';
+  | 'cannon-clash'
+  | 'shadow-tag'
+  | 'magma-sumo';
 
 export interface PartyGame {
   id: GameId;
@@ -169,7 +171,7 @@ export interface PartyGame {
 }
 
 export const GAMES_CATALOG: PartyGame[] = [
-  // === 61 PLAYABLE GAMES ===
+  // === 63 PLAYABLE GAMES ===
   {
     id: 'spinner-war',
     title: 'Spinner War',
@@ -1082,6 +1084,36 @@ export const GAMES_CATALOG: PartyGame[] = [
     accentHex: '#F97316',
     cardBgHex: '#1B192B',
     controlsSummary: 'Drag corner pad (or A/D) to aim · Hold to charge · Release to fire!',
+  },
+  {
+    id: 'shadow-tag',
+    title: 'Shadow Tag',
+    category: 'Action',
+    vibe: '3D Rooftop Chase',
+    status: 'playable',
+    tagline: 'Slip into moonlit shadows, dodge searchlights & tag rivals',
+    description:
+      'Race across lantern-lit medieval rooftops in full 3D! Hunters unleash expanding Sonar Pulses while Runners vanish in purple shadow alcoves and drop Smoke Bombs during Midnight Frenzy.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#A78BFA',
+    cardBgHex: '#0F1630',
+    controlsSummary: 'Drag pad (or WASD) to run · Tap / Space for Pulse or Smoke Dash!',
+  },
+  {
+    id: 'magma-sumo',
+    title: 'Magma Sumo',
+    category: 'Arena',
+    vibe: '3D Foundry Brawler',
+    status: 'playable',
+    tagline: 'Charge, feint & slam rivals off a shrinking volcanic ring',
+    description:
+      'Battle over a swirling molten moat on cracked basalt slabs! Hold to charge thunderous slams, tap to feint-hop around attacks, and survive as the outer ring collapses into lava.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#F97316',
+    cardBgHex: '#2A0F0E',
+    controlsSummary: 'Drag pad (or WASD) to move · Tap to Feint · Hold Space to Charge Slam!',
   },
 ];
 

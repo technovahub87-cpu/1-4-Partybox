@@ -67,6 +67,8 @@ import { SkyGlidersGame } from './components/games/SkyGlidersGame';
 import { GemMinerRushGame } from './components/games/GemMinerRushGame';
 import { MeteorShieldGame } from './components/games/MeteorShieldGame';
 import { CannonClashGame } from './components/games/CannonClashGame';
+import { ShadowTagGame } from './components/games/ShadowTagGame';
+import { MagmaSumoGame } from './components/games/MagmaSumoGame';
 import { GameModeProvider, PartyRunState } from './components/games/modeContext';
 import { MatchResult } from './components/games/types';
 import {
@@ -770,6 +772,10 @@ export function App() {
         return <MeteorShieldGame key={`mts-${keySuffix}`} {...sharedProps} />;
       case 'cannon-clash':
         return <CannonClashGame key={`ccl-${keySuffix}`} {...sharedProps} />;
+      case 'shadow-tag':
+        return <ShadowTagGame key={`stg-${keySuffix}`} {...sharedProps} />;
+      case 'magma-sumo':
+        return <MagmaSumoGame key={`msu-${keySuffix}`} {...sharedProps} />;
       default:
         return null;
     }
