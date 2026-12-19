@@ -9,7 +9,7 @@ import { soundEngine } from '../../utils/sound';
 import { chooseUltimateAIInput, resolveUltimateMovement, resolveActorCollision, applyUltimateAction, ULTIMATE_GAME_SPECS, type UltimateGameId } from './ultimateGameRules';
 
 type Point = { x: number; y: number };
-type Runner = { x: number; y: number; score: number; alive: boolean; boost: number; facing: number; vx: number; vy: number; carrying: boolean };
+type Runner = { x: number; y: number; score: number; alive: boolean; boost: number; facing: number; vx: number; vy: number; carrying: boolean; actionCooldown: number };
 type ArenaState = { players: Runner[]; object: Point; timer: number; tick: number; ball: Point; ballV: Point; finished: boolean; hunter: number; progress: number[] };
 const W = 960;
 const H = 600;
@@ -54,7 +54,7 @@ const KEY_DIRS: Record<string, { slot: number; dx: number; dy: number }> = {
 function makeState(count: number): ArenaState {
   const starts: Point[] = [{ x: 140, y: 150 }, { x: 820, y: 450 }, { x: 820, y: 150 }, { x: 140, y: 450 }];
   return {
-    players: Array.from({ length: count }, (_, i) => ({ ...starts[i], score: 0, alive: true, boost: 0, facing: i % 2 ? -1 : 1, vx: 0, vy: 0, carrying: false })),
+    players: Array.from({ length: count }, (_, i) => ({ ...starts[i], score: 0, alive: true, boost: 0, facing: i % 2 ? -1 : 1, vx: 0, vy: 0, carrying: false, actionCooldown: 0 })),
     object: { x: W / 2 + 100, y: H / 2 }, timer: 75, tick: 0,
     ball: { x: W / 2, y: H / 2 }, ballV: { x: 0, y: 0 }, finished: false,
     hunter: 0, progress: Array.from({ length: count }, () => 0),
@@ -140,7 +140,8 @@ export const UltimateGamePack: React.FC<ActiveGameProps> = (props) => {
     const s = stateRef.current;
     if (s.finished || paused) return;
     const p = s.players[slot - 1];
-    if (!p) return;
+    if (!p || p.actionCooldown > 0) return;
+    p.actionCooldown = ULTIMATE_GAME_SPECS[id as UltimateGameId].actionCooldown;
     const outcome = applyUltimateAction(id as UltimateGameId, p, s.players, {
       width: W, height: H, tick: s.tick, timer: s.timer,
       object: s.object, ball: s.ball, ballV: s.ballV,
