@@ -74,7 +74,6 @@ export const UltimateGamePack: React.FC<ActiveGameProps> = (props) => {
   const [hud, setHud] = useState({ time: 75, message: '3 · 2 · 1 · GO!' });
   const [seed, setSeed] = useState(0);
   const activeSlots = room.active ? [room.localSlotId] : PLAYER_SLOTS.slice(0, playerCount).map((p) => p.id);
-  const onlineSlot = room.active ? room.localSlotId : 0;
 
   const finish = useCallback(() => {
     const s = stateRef.current;
