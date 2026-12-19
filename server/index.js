@@ -187,6 +187,7 @@ wss.on('connection', (ws) => {
         isHost: true,
         peerId,
         ready: true,
+        lastInputSeq: 0,
       });
 
       rooms.set(roomCode, room);
@@ -240,6 +241,7 @@ wss.on('connection', (ws) => {
         isHost: false,
         peerId,
         ready: true,
+        lastInputSeq: 0,
       });
       socketMeta.set(ws, { roomCode: code, slotId: openSlot, peerId });
       broadcastRoomState(room);
@@ -345,7 +347,10 @@ wss.on('connection', (ws) => {
     // 10. Relay Player Input (P1 - P4) to other players in the same room
     if (type === 'player:input' || type === 'player-input') {
       const incoming = msg.payload;
+      if (room.status !== 'playing') return;
       if (!incoming || typeof incoming !== 'object') return;
+      if (!Number.isSafeInteger(incoming.seq) || incoming.seq <= (sender.lastInputSeq || 0)) return;
+      sender.lastInputSeq = incoming.seq;
       if (!['key', 'pad'].includes(incoming.kind)) return;
       if (!['down', 'move', 'up'].includes(incoming.phase)) return;
 
