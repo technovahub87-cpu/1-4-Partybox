@@ -35,7 +35,8 @@ export function chooseUltimateAIInput(gameId:UltimateGameId, self:ArenaActor, pl
   case 'collector': target=self.carrying ? ([{x:140,y:150},{x:820,y:450},{x:820,y:150},{x:140,y:450}][players.indexOf(self)] ?? {x:140,y:150}) : world.object; break;
   case 'raider': target=world.object; break;
   case 'striker': target={x:world.ball.x,y:world.ball.y}; break;
-  case 'runner': case 'courier': target={x:world.width-65,y:65}; break;
+  case 'runner': target={x:world.width-65,y:65}; break;
+  case 'courier': { const route=[{x:world.width-90,y:100},{x:world.width-90,y:world.height-100},{x:90,y:world.height-100},{x:90,y:100}]; target=route[Math.min(3,Math.floor((world.progress[players.indexOf(self)]??0)/25))]; break; }
   case 'capturer': target={x:world.width/2,y:world.height/2}; break;
   case 'hunter': target=(players.indexOf(self)===world.hunter)?(rival??world.object):(rival??world.object); break;
   case 'duelist': target=rival??world.object; break;
