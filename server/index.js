@@ -313,8 +313,15 @@ wss.on('connection', (ws) => {
     // 8. Relay match completion and host-authorized rematches
     if (type === 'match:complete') {
       if (!sender.isHost || !msg.result || typeof msg.result !== 'object') return;
-      const matchId = typeof msg.matchId === 'string' ? msg.matchId.trim() : '';
-      const seq = msg.seq;
+      // New clients provide stable matchId/seq values. Keep older clients
+      // compatible by assigning a relay-scoped envelope when those fields are absent.
+      const legacyPacket = msg.matchId === undefined && msg.seq === undefined;
+      const seq = legacyPacket ? room.lastMatchCompleteSeq + 1 : msg.seq;
+      const matchId = legacyPacket
+        ? `legacy-${room.roomCode}-${seq}`
+        : typeof msg.matchId === 'string'
+          ? msg.matchId.trim()
+          : '';
       if (!matchId || matchId.length > 128) return;
       if (!Number.isSafeInteger(seq) || seq <= room.lastMatchCompleteSeq) return;
       if (room.completedMatchIds.has(matchId)) return;
