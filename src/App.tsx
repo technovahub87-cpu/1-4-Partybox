@@ -6,6 +6,7 @@ import { PlayerSelectScreen } from './components/PlayerSelectScreen';
 import { GameLobbyScreen } from './components/GameLobbyScreen';
 import { StatsModal } from './components/StatsModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { GameResultOverlay } from './components/games/GameResultOverlay';
 import { SpinnerWarGame } from './components/games/SpinnerWarGame';
 import { PaintFightGame } from './components/games/PaintFightGame';
 import { TugOfWarGame } from './components/games/TugOfWarGame';
@@ -126,6 +127,7 @@ export function App() {
   const [selectedMode, setSelectedMode] = useState<GameModeId>('2p');
   const [activeGameId, setActiveGameId] = useState<GameId | null>(null);
   const [rematchSeq, setRematchSeq] = useState(0);
+  const [remoteMatchResult, setRemoteMatchResult] = useState<MatchResult | null>(null);
   const [partyRun, setPartyRun] = useState<PartyRunState>(EMPTY_PARTY_RUN);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => soundEngine.isEnabled());
   const [statsOpen, setStatsOpen] = useState<boolean>(false);
@@ -492,19 +494,27 @@ export function App() {
         setPartyRun(EMPTY_PARTY_RUN);
         setActiveGameId(ev.gameId);
         setRematchSeq(0);
+        setRemoteMatchResult(null);
         setScreen('PLAYING');
       } else if (ev.type === 'game:rematch') {
         soundEngine.playStartGame();
         adController.markMatchStarted();
         setActiveGameId(ev.gameId);
+        setRemoteMatchResult(null);
         setRematchSeq((n) => n + 1);
         setScreen('PLAYING');
       } else if (ev.type === 'match:complete') {
+        // The host's result is authoritative. Unmount the guest's local simulation
+        // immediately so it cannot keep accepting input or produce a different score.
+        if (multiplayerService.getState().active && !multiplayerService.getState().isHost) {
+          setRemoteMatchResult(ev.result);
+        }
         handleMatchComplete(ev.result, true);
       } else if (ev.type === 'game:exit_lobby') {
         soundEngine.playBack();
         setPartyRun(EMPTY_PARTY_RUN);
         setActiveGameId(null);
+        setRemoteMatchResult(null);
         setScreen('LOBBY');
       }
     });
@@ -835,7 +845,15 @@ export function App() {
           />
         )}
 
-        {screen === 'PLAYING' && renderPlayableGame()}
+        {screen === 'PLAYING' && (remoteMatchResult ? (
+          <GameResultOverlay
+            gameTitle={GAMES_CATALOG.find((game) => game.id === activeGameId)?.title ?? 'Match'}
+            result={remoteMatchResult}
+            onPlayAgain={() => {}}
+            onSurpriseNext={() => {}}
+            onBackToLobby={() => {}}
+          />
+        ) : renderPlayableGame())}
 
         {screen !== 'PLAYING' && <OfflineIndicator />}
 
