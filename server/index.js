@@ -178,6 +178,8 @@ wss.on('connection', (ws) => {
         maxPlayers,
         status: 'in_room',
         selectedGameId: null,
+        lastMatchCompleteSeq: 0,
+        completedMatchIds: new Set(),
         clients: new Map(),
       };
 
@@ -311,9 +313,25 @@ wss.on('connection', (ws) => {
     // 8. Relay match completion and host-authorized rematches
     if (type === 'match:complete') {
       if (!sender.isHost || !msg.result || typeof msg.result !== 'object') return;
+      const matchId = typeof msg.matchId === 'string' ? msg.matchId.trim() : '';
+      const seq = msg.seq;
+      if (!matchId || matchId.length > 128) return;
+      if (!Number.isSafeInteger(seq) || seq <= room.lastMatchCompleteSeq) return;
+      if (room.completedMatchIds.has(matchId)) return;
+
+      // The relay is authoritative: accept each host completion once, in order,
+      // then broadcast the validated envelope (including to every guest).
+      room.lastMatchCompleteSeq = seq;
+      room.completedMatchIds.add(matchId);
+      if (room.completedMatchIds.size > 100) {
+        const oldest = room.completedMatchIds.values().next().value;
+        room.completedMatchIds.delete(oldest);
+      }
       broadcastToOthers(room, ws, {
         type: 'match:complete',
         roomCode: room.roomCode,
+        matchId,
+        seq,
         result: msg.result,
       });
       return;
