@@ -30,7 +30,7 @@ const normalize=(x:number,y:number)=>{const m=Math.hypot(x,y)||1;return {x:x/m,y
 export function chooseUltimateAIInput(gameId:UltimateGameId, self:ArenaActor, players:ArenaActor[], world:ArenaWorld, random:()=>number):ArenaInput {
  const spec=ULTIMATE_GAME_SPECS[gameId];
  const rival=players.filter(p=>p!==self&&p.alive).sort((a,b)=>Math.hypot(a.x-self.x,a.y-self.y)-Math.hypot(b.x-self.x,b.y-self.y))[0];
- let target:ArenaPoint;
+ let target:ArenaPoint={x:self.x,y:self.y};
  switch(spec.ai){
   case 'collector': target=self.carrying ? ([{x:140,y:150},{x:820,y:450},{x:820,y:150},{x:140,y:450}][players.indexOf(self)] ?? {x:140,y:150}) : world.object; break;
   case 'raider': target=world.object; break;
