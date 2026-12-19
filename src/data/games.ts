@@ -172,6 +172,7 @@ export interface PartyGame {
   description: string;
   minPlayers: number;
   maxPlayers: number;
+  supportedPlayerCounts?: PlayerCount[];
   accentHex: string;
   cardBgHex: string;
   controlsSummary: string;
@@ -197,7 +198,7 @@ export const GAMES_CATALOG: PartyGame[] = [
     id: 'neon-goal-rush', title: 'Neon Goal Rush', category: 'Sports', vibe: 'Cyber Stadium',
     status: 'playable', tagline: 'Blast the energy ball through the rival goal with turbo shots',
     description: 'A neon-lit arena football showdown with a live energy ball, wall rebounds, team scoring, turbo strikes and dramatic goal bursts.',
-    minPlayers: 2, maxPlayers: 4, accentHex: '#22D3EE', cardBgHex: '#061B2C',
+    minPlayers: 2, maxPlayers: 4, supportedPlayerCounts: [2, 4], accentHex: '#22D3EE', cardBgHex: '#061B2C',
     controlsSummary: 'Move to line up the energy ball · ACT fires a powerful shot',
   },
   {
@@ -225,7 +226,7 @@ export const GAMES_CATALOG: PartyGame[] = [
     id: 'rocket-relay', title: 'Rocket Relay', category: 'Sports', vibe: 'Turbo Team Race',
     status: 'playable', tagline: 'Pass the boost baton and rocket your squad to the finish',
     description: 'A team relay across a multi-lane sci-fi track with boost charges, baton hand-offs, moving gates and a photo-finish sprint.',
-    minPlayers: 2, maxPlayers: 4, accentHex: '#38BDF8', cardBgHex: '#091B2A',
+    minPlayers: 4, maxPlayers: 4, supportedPlayerCounts: [4], accentHex: '#38BDF8', cardBgHex: '#091B2A',
     controlsSummary: 'Steer along the track · ACT burns a rocket boost',
   },
   {
