@@ -6,6 +6,8 @@ import { PlayerSelectScreen } from './components/PlayerSelectScreen';
 import { GameLobbyScreen } from './components/GameLobbyScreen';
 import { StatsModal } from './components/StatsModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { GameResultOverlay } from './components/games/GameResultOverlay';
+import { UltimateGamePack } from './components/games/UltimateGamePack';
 import { SpinnerWarGame } from './components/games/SpinnerWarGame';
 import { PaintFightGame } from './components/games/PaintFightGame';
 import { TugOfWarGame } from './components/games/TugOfWarGame';
@@ -126,6 +128,7 @@ export function App() {
   const [selectedMode, setSelectedMode] = useState<GameModeId>('2p');
   const [activeGameId, setActiveGameId] = useState<GameId | null>(null);
   const [rematchSeq, setRematchSeq] = useState(0);
+  const [remoteMatchResult, setRemoteMatchResult] = useState<MatchResult | null>(null);
   const [partyRun, setPartyRun] = useState<PartyRunState>(EMPTY_PARTY_RUN);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => soundEngine.isEnabled());
   const [statsOpen, setStatsOpen] = useState<boolean>(false);
@@ -492,19 +495,27 @@ export function App() {
         setPartyRun(EMPTY_PARTY_RUN);
         setActiveGameId(ev.gameId);
         setRematchSeq(0);
+        setRemoteMatchResult(null);
         setScreen('PLAYING');
       } else if (ev.type === 'game:rematch') {
         soundEngine.playStartGame();
         adController.markMatchStarted();
         setActiveGameId(ev.gameId);
+        setRemoteMatchResult(null);
         setRematchSeq((n) => n + 1);
         setScreen('PLAYING');
       } else if (ev.type === 'match:complete') {
+        // The host's result is authoritative. Unmount the guest's local simulation
+        // immediately so it cannot keep accepting input or produce a different score.
+        if (multiplayerService.getState().active && !multiplayerService.getState().isHost) {
+          setRemoteMatchResult(ev.result);
+        }
         handleMatchComplete(ev.result, true);
       } else if (ev.type === 'game:exit_lobby') {
         soundEngine.playBack();
         setPartyRun(EMPTY_PARTY_RUN);
         setActiveGameId(null);
+        setRemoteMatchResult(null);
         setScreen('LOBBY');
       }
     });
@@ -647,6 +658,26 @@ export function App() {
     const keySuffix = `${partyRun.active ? `party-r${partyRun.round}-` : ''}${activeGameId}-rematch-${rematchSeq}`;
 
     switch (activeGameId) {
+      case 'crystal-heist':
+        return <UltimateGamePack key={`crystal-${keySuffix}`} {...sharedProps} />;
+      case 'orbital-knockout':
+        return <UltimateGamePack key={`orbital-${keySuffix}`} {...sharedProps} />;
+      case 'neon-goal-rush':
+        return <UltimateGamePack key={`neon-goal-${keySuffix}`} {...sharedProps} />;
+      case 'lava-bridge-blitz':
+        return <UltimateGamePack key={`lava-bridge-${keySuffix}`} {...sharedProps} />;
+      case 'cannon-clash':
+        return <UltimateGamePack key={`cannon-${keySuffix}`} {...sharedProps} />;
+      case 'shadow-tag':
+        return <UltimateGamePack key={`shadow-${keySuffix}`} {...sharedProps} />;
+      case 'rocket-relay':
+        return <UltimateGamePack key={`rocket-${keySuffix}`} {...sharedProps} />;
+      case 'portal-panic':
+        return <UltimateGamePack key={`portal-${keySuffix}`} {...sharedProps} />;
+      case 'treasure-train':
+        return <UltimateGamePack key={`treasure-${keySuffix}`} {...sharedProps} />;
+      case 'skyhook-capture':
+        return <UltimateGamePack key={`skyhook-${keySuffix}`} {...sharedProps} />;
       case 'spinner-war':
         return <SpinnerWarGame key={`sw-${keySuffix}`} {...sharedProps} />;
       case 'paint-fight':
@@ -835,7 +866,15 @@ export function App() {
           />
         )}
 
-        {screen === 'PLAYING' && renderPlayableGame()}
+        {screen === 'PLAYING' && (remoteMatchResult ? (
+          <GameResultOverlay
+            gameTitle={GAMES_CATALOG.find((game) => game.id === activeGameId)?.title ?? 'Match'}
+            result={remoteMatchResult}
+            onPlayAgain={() => {}}
+            onSurpriseNext={() => {}}
+            onBackToLobby={() => {}}
+          />
+        ) : renderPlayableGame())}
 
         {screen !== 'PLAYING' && <OfflineIndicator />}
 

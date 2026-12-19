@@ -30,8 +30,8 @@ const routes = new Map(
 const errors = [];
 const ids = new Set();
 
-if (games.length !== 60) {
-  errors.push(`Expected 60 catalog games, found ${games.length}.`);
+if (games.length !== 70) {
+  errors.push(`Expected 70 catalog games, found ${games.length}.`);
 }
 
 for (const game of games) {
@@ -78,7 +78,7 @@ console.log(`Validated ${games.length} catalog entries and ${routes.size} App ro
 console.log(`Two-player-limited games: ${twoPlayerGames.map((game) => game.title).join(', ') || 'none'}`);
 
 if (errors.length) {
-  console.error('\nGame catalog validation failed:');
+  console.error('\\nGame catalog validation failed:');
   for (const error of errors) console.error(`- ${error}`);
   process.exit(1);
 }
