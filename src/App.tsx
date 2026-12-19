@@ -167,9 +167,9 @@ export function App() {
 
   // Attach global remote input relay during active online gameplay
   useEffect(() => {
-    if (screen !== 'PLAYING' || !onlineRoom.active) return;
+    if (screen !== 'PLAYING' || !onlineRoom.active || onlineRoom.status !== 'playing') return;
     return multiplayerService.attachGameplayInputBridge();
-  }, [screen, onlineRoom.active]);
+  }, [screen, onlineRoom.active, onlineRoom.status, onlineRoom.localSlotId]);
 
 
   const handleToggleSound = useCallback(() => {
