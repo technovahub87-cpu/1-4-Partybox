@@ -111,9 +111,13 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
   const totalWins = Object.values(stats.wins).reduce((sum, v) => sum + v, 0);
 
   const visibleGames = useMemo(() => {
-    if (category === 'All') return GAMES_CATALOG;
-    return GAMES_CATALOG.filter((g) => g.category === category);
-  }, [category]);
+    return GAMES_CATALOG.filter((game) => {
+      const categoryMatches = category === 'All' || game.category === category;
+      const playerCountMatches =
+        selectedPlayers >= game.minPlayers && selectedPlayers <= game.maxPlayers;
+      return categoryMatches && playerCountMatches;
+    });
+  }, [category, selectedPlayers]);
 
   const totalPlayableCount = useMemo(
     () => GAMES_CATALOG.filter((g) => g.status === 'playable').length,
