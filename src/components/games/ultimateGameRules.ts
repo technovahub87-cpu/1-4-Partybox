@@ -1,0 +1,91 @@
+export const ULTIMATE_GAME_IDS = [
+  'crystal-heist','orbital-knockout','neon-goal-rush','lava-bridge-blitz','cannon-clash',
+  'shadow-tag','rocket-relay','portal-panic','treasure-train','skyhook-capture',
+] as const;
+export type UltimateGameId = typeof ULTIMATE_GAME_IDS[number];
+export type ArenaPoint = { x:number; y:number };
+export type ArenaActor = ArenaPoint & { score:number; alive:boolean; boost:number; facing:number };
+export type ArenaInput = { x:number; y:number; action:boolean };
+export type ArenaWorld = { width:number; height:number; tick:number; timer:number; object:ArenaPoint; ball:ArenaPoint; hunter:number; progress:number[] };
+
+export interface UltimateGameSpec {
+  title:string; objective:string; action:string; win:string; ai:'collector'|'duelist'|'striker'|'runner'|'hunter'|'courier'|'rider'|'raider'|'interceptor'|'capturer';
+  speed:number; acceleration:number; drag:number; collisionRadius:number; actionCooldown:number;
+}
+export const ULTIMATE_GAME_SPECS: Record<UltimateGameId,UltimateGameSpec> = {
+ 'crystal-heist':{title:'Crystal Heist',objective:'Collect crystals and bank them at your vault.',action:'Vault dash: burst toward the vault while carrying a crystal.',win:'Most banked crystals when the vault timer ends.',ai:'collector',speed:190,acceleration:720,drag:5.8,collisionRadius:26,actionCooldown:1.1},
+ 'orbital-knockout':{title:'Orbital Knockout',objective:'Shove rivals off the shrinking orbital platform.',action:'Impact pulse: knock a nearby rival outward.',win:'Last player alive; survival breaks ties.',ai:'duelist',speed:215,acceleration:820,drag:4.1,collisionRadius:28,actionCooldown:1.25},
+ 'neon-goal-rush':{title:'Neon Goal Rush',objective:'Work as a team to drive the energy ball into the opposing goal.',action:'Charged kick: impart directional force to the ball.',win:'Most team goals at full time.',ai:'striker',speed:205,acceleration:760,drag:4.8,collisionRadius:25,actionCooldown:.7},
+ 'lava-bridge-blitz':{title:'Lava Bridge Blitz',objective:'Cross the bridge by timing safe tiles and avoiding collapsing ones.',action:'Precision leap: jump the next tile section.',win:'First to finish; otherwise farthest bridge progress.',ai:'runner',speed:220,acceleration:900,drag:4.4,collisionRadius:24,actionCooldown:1},
+ 'cannon-clash':{title:'Cannon Clash',objective:'Aim at opponents and land cannon hits to score.',action:'Fire cannon: launch a projectile toward the aimed direction.',win:'Most direct hits when time expires.',ai:'duelist',speed:175,acceleration:680,drag:5.2,collisionRadius:29,actionCooldown:1.4},
+ 'shadow-tag':{title:'Shadow Tag',objective:'Hunters tag runners; runners survive and score until roles rotate.',action:'Tag burst: short lunge toward a nearby runner.',win:'Highest survival and tag score.',ai:'hunter',speed:225,acceleration:940,drag:4.2,collisionRadius:24,actionCooldown:.9},
+ 'rocket-relay':{title:'Rocket Relay',objective:'Sprint through checkpoints and boost your two-player team.',action:'Rocket boost: accelerate along the next checkpoint lane.',win:'First team to complete the relay.',ai:'courier',speed:215,acceleration:880,drag:4.6,collisionRadius:24,actionCooldown:1.5},
+ 'portal-panic':{title:'Portal Panic',objective:'Use paired rifts to collect moving energy shards.',action:'Rift blink: teleport to the linked portal.',win:'Most shards collected before the rift closes.',ai:'rider',speed:205,acceleration:800,drag:4.8,collisionRadius:24,actionCooldown:1.2},
+ 'treasure-train':{title:'Treasure Train',objective:'Intercept the moving train and grab its exposed treasure.',action:'Boarding dash: lunge toward the nearest train car.',win:'Most treasure collected before the train leaves.',ai:'raider',speed:200,acceleration:780,drag:4.9,collisionRadius:25,actionCooldown:1},
+ 'skyhook-capture':{title:'Skyhook Capture',objective:'Grapple between sky platforms and hold the flag zone.',action:'Skyhook: pull toward the flag or next platform.',win:'Longest flag control; captures break ties.',ai:'capturer',speed:210,acceleration:850,drag:4.5,collisionRadius:25,actionCooldown:1.1},
+};
+
+const clamp=(n:number,min:number,max:number)=>Math.max(min,Math.min(max,n));
+const normalize=(x:number,y:number)=>{const m=Math.hypot(x,y)||1;return {x:x/m,y:y/m};};
+export function chooseUltimateAIInput(gameId:UltimateGameId, self:ArenaActor, players:ArenaActor[], world:ArenaWorld, random:()=>number):ArenaInput {
+ const spec=ULTIMATE_GAME_SPECS[gameId];
+ const rival=players.filter(p=>p!==self&&p.alive).sort((a,b)=>Math.hypot(a.x-self.x,a.y-self.y)-Math.hypot(b.x-self.x,b.y-self.y))[0];
+ let target:ArenaPoint;
+ switch(spec.ai){
+  case 'collector': case 'raider': target=world.object; break;
+  case 'striker': target={x:world.ball.x,y:world.ball.y}; break;
+  case 'runner': case 'courier': target={x:world.width-65,y:65}; break;
+  case 'capturer': target={x:world.width/2,y:world.height/2}; break;
+  case 'hunter': target=(players.indexOf(self)===world.hunter)?(rival??world.object):(rival??world.object); break;
+  case 'duelist': target=rival??world.object; break;
+  case 'rider': target=world.object; break;
+ }
+ // Runners evade the current hunter; hunter AI pursues the closest living runner.
+ if(gameId==='shadow-tag' && players.indexOf(self)!==world.hunter && rival){
+   const dx=self.x-rival.x,dy=self.y-rival.y,d=Math.hypot(dx,dy)||1;
+   target={x:clamp(self.x+dx/d*190,55,world.width-55),y:clamp(self.y+dy/d*150,65,world.height-65)};
+ }
+ const dx=target.x-self.x,dy=target.y-self.y,distance=Math.hypot(dx,dy);
+ const desired=normalize(dx,dy);
+ const precision=gameId==='lava-bridge-blitz'?0.72:gameId==='cannon-clash'?0.9:1;
+ const wobble=(random()-.5)*.12;
+ const action=distance< (gameId==='cannon-clash'?330:gameId==='shadow-tag'?100:85) && random()<.035;
+ return {x:clamp(desired.x*precision+wobble,-1,1),y:clamp(desired.y*precision-wobble,-1,1),action};
+}
+export function resolveUltimateMovement(gameId:UltimateGameId, actor:ArenaActor, input:ArenaInput, dt:number, world:ArenaWorld):void {
+ const spec=ULTIMATE_GAME_SPECS[gameId];
+ const len=Math.hypot(input.x,input.y)||1;
+ const ix=len>1?input.x/len:input.x, iy=len>1?input.y/len:input.y;
+ const boost=actor.boost>0?1.55:1;
+ const accel=spec.acceleration*boost;
+ // Acceleration + exponential drag gives consistent, frame-rate-independent arcade movement.
+ const currentX=(actor as ArenaActor & {vx?:number}).vx??0;
+ const currentY=(actor as ArenaActor & {vy?:number}).vy??0;
+ const velocity=(actor as ArenaActor & {vx?:number;vy?:number});
+ velocity.vx=(currentX+ix*accel*dt)*Math.exp(-spec.drag*dt);
+ velocity.vy=(currentY+iy*accel*dt)*Math.exp(-spec.drag*dt);
+ const maxSpeed=spec.speed*boost, speed=Math.hypot(velocity.vx,velocity.vy);
+ if(speed>maxSpeed){velocity.vx=velocity.vx!/speed*maxSpeed;velocity.vy=velocity.vy!/speed*maxSpeed;}
+ actor.x=clamp(actor.x+velocity.vx!*dt,45,world.width-45);
+ actor.y=clamp(actor.y+velocity.vy!*dt,65,world.height-55);
+ if(Math.abs(velocity.vx!)>2) actor.facing=velocity.vx!>0?1:-1;
+ actor.boost=Math.max(0,actor.boost-dt);
+}
+export function resolveActorCollision(a:ArenaActor,b:ArenaActor,radius:number):boolean {
+ if(!a.alive||!b.alive)return false;
+ const dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy),min=radius*2;
+ if(d>=min||d===0)return false;
+ const nx=dx/d,ny=dy/d,overlap=(min-d)/2;
+ a.x-=nx*overlap;a.y-=ny*overlap;b.x+=nx*overlap;b.y+=ny*overlap;
+ const av=a as ArenaActor & {vx?:number;vy?:number},bv=b as ArenaActor & {vx?:number;vy?:number};
+ const impulse=gameCollisionImpulse(a,b);
+ av.vx=(av.vx??0)-nx*impulse;av.vy=(av.vy??0)-ny*impulse;
+ bv.vx=(bv.vx??0)+nx*impulse;bv.vy=(bv.vy??0)+ny*impulse;
+ return true;
+}
+function gameCollisionImpulse(a:ArenaActor,b:ArenaActor){return 48+Math.min(45,Math.abs((a as any).vx??0)*.12+Math.abs((b as any).vx??0)*.12);}
+export function validateUltimateGameCatalog(ids:readonly string[]):string[] {
+ const errors:string[]=[];
+ for(const id of ULTIMATE_GAME_IDS){if(!ids.includes(id))errors.push('Missing game: '+id);if(!ULTIMATE_GAME_SPECS[id])errors.push('Missing mechanics: '+id);}
+ return errors;
+}
