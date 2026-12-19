@@ -70,8 +70,8 @@ export const UltimateGamePack: React.FC<ActiveGameProps> = (props) => {
   const soloVsAi = playerCount === 1 && !room.active;
   const simulationPlayerCount = soloVsAi ? 2 : playerCount;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const getArenaSnapshot = useCallback(() => stateRef.current, []);
   const stateRef = useRef<ArenaState>(makeState(simulationPlayerCount));
+  const getArenaSnapshot = useCallback(() => stateRef.current, []);
   const inputsRef = useRef<Record<number, { x: number; y: number; action: boolean }>>({});
   const [result, setResult] = useState<MatchResult | null>(null);
   const [paused, setPaused] = useState(false);
