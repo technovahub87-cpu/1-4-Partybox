@@ -280,8 +280,8 @@ class MultiplayerService {
   private channel: BroadcastChannel | null = null;
   private inputSeq = 0;
   private matchCompletionSeq = 0;
-  private lastReceivedMatchCompletionSeq = 0;
-  private receivedMatchCompletionIds = new Set<string>();
+  private receivedMatchCompletionSeqByRoom = new Map<string, number>();
+  private receivedMatchCompletionIdsByRoom = new Map<string, Set<string>>();
   private activeRemoteAimKey: Record<number, string | null> = {};
   private activeRemotePadIds: Record<number, boolean> = {};
 
@@ -731,17 +731,14 @@ class MultiplayerService {
     }
   }
 
-  private acceptMatchCompletion(matchId: string, seq: number): boolean {
-    if (!matchId || !Number.isSafeInteger(seq) || seq <= this.lastReceivedMatchCompletionSeq) {
-      return false;
-    }
-    if (this.receivedMatchCompletionIds.has(matchId)) return false;
-    this.lastReceivedMatchCompletionSeq = seq;
-    this.receivedMatchCompletionIds.add(matchId);
-    if (this.receivedMatchCompletionIds.size > 100) {
-      const oldest = this.receivedMatchCompletionIds.values().next().value;
-      if (oldest) this.receivedMatchCompletionIds.delete(oldest);
-    }
+  private acceptMatchCompletion(roomCode: string, matchId: string, seq: number): boolean {
+    const lastSeq = this.receivedMatchCompletionSeqByRoom.get(roomCode) ?? 0;
+    const receivedIds = this.receivedMatchCompletionIdsByRoom.get(roomCode) ?? new Set<string>();
+    if (!roomCode || !matchId || !Number.isSafeInteger(seq) || seq <= lastSeq) return false;
+    if (receivedIds.has(matchId)) return false;
+    this.receivedMatchCompletionSeqByRoom.set(roomCode, seq);
+    receivedIds.add(matchId);
+    this.receivedMatchCompletionIdsByRoom.set(roomCode, receivedIds);
     return true;
   }
 
@@ -1166,7 +1163,7 @@ class MultiplayerService {
     if (
       packet.channelType === 'match:complete' &&
       packet.roomCode === this.state.roomCode &&
-      this.acceptMatchCompletion(packet.matchId, packet.seq)
+      this.acceptMatchCompletion(packet.roomCode, packet.matchId, packet.seq)
     ) {
       this.emitInboundEvent({
         type: 'match:complete',
@@ -1491,7 +1488,7 @@ class MultiplayerService {
       typeof msg.result === 'object' &&
       typeof msg.matchId === 'string' &&
       Number.isSafeInteger(msg.seq) &&
-      this.acceptMatchCompletion(msg.matchId, msg.seq as number)
+      this.acceptMatchCompletion(String(msg.roomCode ?? this.state.roomCode), msg.matchId, msg.seq as number)
     ) {
       const code = String(msg.roomCode ?? this.state.roomCode);
       this.emitInboundEvent({
