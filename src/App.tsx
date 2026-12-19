@@ -7,6 +7,7 @@ import { GameLobbyScreen } from './components/GameLobbyScreen';
 import { StatsModal } from './components/StatsModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { GameResultOverlay } from './components/games/GameResultOverlay';
+import { UltimateGamePack } from './components/games/UltimateGamePack';
 import { SpinnerWarGame } from './components/games/SpinnerWarGame';
 import { PaintFightGame } from './components/games/PaintFightGame';
 import { TugOfWarGame } from './components/games/TugOfWarGame';
@@ -657,6 +658,17 @@ export function App() {
     const keySuffix = `${partyRun.active ? `party-r${partyRun.round}-` : ''}${activeGameId}-rematch-${rematchSeq}`;
 
     switch (activeGameId) {
+      case 'crystal-heist':
+      case 'orbital-knockout':
+      case 'neon-goal-rush':
+      case 'lava-bridge-blitz':
+      case 'cannon-clash':
+      case 'shadow-tag':
+      case 'rocket-relay':
+      case 'portal-panic':
+      case 'treasure-train':
+      case 'skyhook-capture':
+        return <UltimateGamePack key={`ultimate-${keySuffix}`} {...sharedProps} />;
       case 'spinner-war':
         return <SpinnerWarGame key={`sw-${keySuffix}`} {...sharedProps} />;
       case 'paint-fight':
