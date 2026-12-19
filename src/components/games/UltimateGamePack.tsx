@@ -6,7 +6,7 @@ import { ActiveGameProps, MatchResult } from './types';
 import { PLAYER_SLOTS } from '../../data/games';
 import { multiplayerService, useOnlineRoomState } from '../../services/multiplayer';
 import { soundEngine } from '../../utils/sound';
-import { chooseUltimateAIInput, resolveUltimateMovement, resolveActorCollision, ULTIMATE_GAME_SPECS, type UltimateGameId } from './ultimateGameRules';
+import { chooseUltimateAIInput, resolveUltimateMovement, resolveActorCollision, applyUltimateAction, ULTIMATE_GAME_SPECS, type UltimateGameId } from './ultimateGameRules';
 
 type Point = { x: number; y: number };
 type Runner = { x: number; y: number; score: number; alive: boolean; boost: number; facing: number; vx: number; vy: number };
@@ -141,34 +141,21 @@ export const UltimateGamePack: React.FC<ActiveGameProps> = (props) => {
     if (s.finished || paused) return;
     const p = s.players[slot - 1];
     if (!p) return;
-    const target = s.players.find((other, i) => i !== slot - 1 && other.alive && Math.hypot(other.x - p.x, other.y - p.y) < 155);
-    if (id === 'crystal-heist') {
-      if (Math.hypot(p.x - s.object.x, p.y - s.object.y) < 115) { p.score += 3; s.object = { x: 70 + random() * 820, y: 90 + random() * 420 }; soundEngine.playPowerUp(); }
-      else p.boost = 0.9;
-    } else if (id === 'orbital-knockout') {
-      if (target) { target.x += Math.sign(target.x - p.x) * 115; target.y += Math.sign(target.y - p.y) * 90; target.boost = 1.2; p.score += 2; soundEngine.playClash(1.3); }
-    } else if (id === 'neon-goal-rush') {
-      s.ballV.x += p.x < W / 2 ? 230 : -230; s.ballV.y += (H / 2 - p.y) * 0.8; soundEngine.playSoccerKick();
-    } else if (id === 'lava-bridge-blitz') {
-      const safe = Math.sin((Math.floor(p.x / 95) + Math.floor(p.y / 85) + Math.floor(s.tick / 2)) * 12.9898) > -0.18;
-      p.y = Math.max(72, p.y - 95);
-      if (safe) { p.score += 2; s.progress[slot - 1] = Math.min(100, s.progress[slot - 1] + 18); soundEngine.playPowerUp(); }
-      else { p.y = Math.min(H - 90, p.y + 180); soundEngine.playTileCrack(); }
-    } else if (id === 'cannon-clash') {
-      if (target) { target.boost = 1.4; target.x += (target.x - p.x) * 0.28; target.y += (target.y - p.y) * 0.28; p.score += 2; }
-      soundEngine.playCannonFire();
-    } else if (id === 'shadow-tag') {
-      if (slot - 1 === s.hunter && target) { target.alive = false; p.score += 4; soundEngine.playEliminate(); }
-      else p.boost = 1;
-    } else if (id === 'rocket-relay') {
-      p.boost = 1.8; s.progress[slot - 1] = Math.min(100, s.progress[slot - 1] + 12); soundEngine.playEngineBoost();
-    } else if (id === 'portal-panic') {
-      p.x = p.x < W / 2 ? W - p.x : W - p.x; p.y = H - p.y; p.score += 1; soundEngine.playPowerUp();
-    } else if (id === 'treasure-train') {
-      p.score += 2; s.object = { x: 100 + random() * 760, y: 110 + random() * 380 }; p.boost = 0.8; soundEngine.playBankPoints();
-    } else if (id === 'skyhook-capture') {
-      p.x = W / 2 + (random() - 0.5) * 180; p.y = H / 2 + (random() - 0.5) * 120; p.score += 3; soundEngine.playDash();
-    }
+    const outcome = applyUltimateAction(id as UltimateGameId, p, s.players, {
+      width: W, height: H, tick: s.tick, timer: s.timer,
+      object: s.object, ball: s.ball, ballV: s.ballV,
+      hunter: s.hunter, progress: s.progress,
+    }, slot - 1, random);
+    if (id === 'crystal-heist' && outcome.event === 'collect') soundEngine.playPowerUp();
+    else if (id === 'orbital-knockout') soundEngine.playClash(outcome.hit ? 1.3 : 0.8);
+    else if (id === 'neon-goal-rush' && outcome.hit) soundEngine.playSoccerKick();
+    else if (id === 'lava-bridge-blitz') soundEngine.playTileCrack();
+    else if (id === 'cannon-clash') soundEngine.playCannonFire();
+    else if (id === 'shadow-tag' && outcome.hit) soundEngine.playEliminate();
+    else if (id === 'rocket-relay') soundEngine.playEngineBoost();
+    else if (id === 'portal-panic') soundEngine.playPowerUp();
+    else if (id === 'treasure-train' && outcome.hit) soundEngine.playBankPoints();
+    else if (id === 'skyhook-capture') soundEngine.playDash();
   }, [id, paused, random]);
 
   useEffect(() => {
