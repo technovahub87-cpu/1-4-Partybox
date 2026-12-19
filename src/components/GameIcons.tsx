@@ -2094,5 +2094,63 @@ export const GameIcon: React.FC<GameIconProps> = ({
           <polygon points="62,114 84,108 90,126 74,138 56,130" fill="#FACC15" stroke="#090514" strokeWidth="2.8" strokeLinejoin="round" />
         </svg>
       );
+
+    case 'cannon-clash':
+      return (
+        <svg viewBox="0 0 320 180" fill="none" className={className} aria-hidden="true">
+          <defs>
+            <linearGradient id={`cc-sky-${uid}`} x1="0" y1="0" x2="0" y2="180" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#1E2B4F" />
+              <stop offset="52%" stopColor="#6C3B5B" />
+              <stop offset="100%" stopColor="#D97B48" />
+            </linearGradient>
+            <linearGradient id={`cc-sea-${uid}`} x1="0" y1="120" x2="0" y2="180" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#0E7490" />
+              <stop offset="100%" stopColor="#082F49" />
+            </linearGradient>
+          </defs>
+          <rect width="320" height="180" fill={`url(#cc-sky-${uid})`} />
+          {/* Sunset disc & horizon clouds */}
+          <circle cx="160" cy="108" r="34" fill="#FDE68A" fillOpacity="0.88" />
+          <path d="M0 124H320V180H0Z" fill={`url(#cc-sea-${uid})`} />
+          <path d="M18 144Q60 138 102 144M212 152Q262 146 306 152" stroke="#7DD3FC" strokeOpacity="0.45" strokeWidth="2.5" strokeLinecap="round" />
+          {/* Coastal stone island citadel */}
+          <ellipse cx="160" cy="136" rx="126" ry="30" fill="#574B42" stroke="#090514" strokeWidth="3" />
+          <ellipse cx="160" cy="128" rx="116" ry="24" fill="#9E8B70" stroke="#090514" strokeWidth="2.5" />
+          {/* Center stone cover bastion */}
+          <rect x="138" y="96" width="44" height="30" rx="4" fill="#7D7265" stroke="#090514" strokeWidth="2.8" />
+          <rect x="138" y="88" width="12" height="10" rx="2" fill="#9C8F7F" stroke="#090514" strokeWidth="2.2" />
+          <rect x="154" y="88" width="12" height="10" rx="2" fill="#9C8F7F" stroke="#090514" strokeWidth="2.2" />
+          <rect x="170" y="88" width="12" height="10" rx="2" fill="#9C8F7F" stroke="#090514" strokeWidth="2.2" />
+          {/* Crossing fiery ballistic shot arcs */}
+          <path d="M84 94Q158 14 238 82" stroke="#FACC15" strokeWidth="3.5" strokeDasharray="7 6" strokeLinecap="round" />
+          <path d="M236 94Q162 24 92 86" stroke="#FB923C" strokeWidth="3" strokeDasharray="6 6" strokeLinecap="round" />
+          {/* Mid-air cannonball clash burst */}
+          <g transform="translate(160 48)">
+            <circle r="18" fill="#F97316" fillOpacity="0.45" />
+            <circle r="10" fill="#FEF08A" stroke="#090514" strokeWidth="2.5" />
+            <circle cx="-12" cy="8" r="7" fill="#1F2937" stroke="#090514" strokeWidth="2.2" />
+            <circle cx="12" cy="6" r="7" fill="#1F2937" stroke="#090514" strokeWidth="2.2" />
+          </g>
+          {/* Left Red Team Cannon */}
+          <g transform="translate(76 112)">
+            <path d="M-24 2L22 -24L30 -6L-16 18Z" fill="#374151" stroke="#090514" strokeWidth="2.8" strokeLinejoin="round" />
+            <rect x="14" y="-26" width="8" height="22" rx="3" transform="rotate(-29 18 -15)" fill="#EAB308" stroke="#090514" strokeWidth="2" />
+            <path d="M-26 6H12V20H-26Z" fill="#92400E" stroke="#090514" strokeWidth="2.5" />
+            <circle cx="-16" cy="20" r="11" fill="#78350F" stroke="#090514" strokeWidth="2.8" />
+            <circle cx="6" cy="20" r="12" fill="#FF3B5C" stroke="#090514" strokeWidth="2.8" />
+            <circle cx="6" cy="20" r="4" fill="#FDE047" />
+          </g>
+          {/* Right Blue Team Cannon */}
+          <g transform="translate(244 112) scale(-1 1)">
+            <path d="M-24 2L22 -24L30 -6L-16 18Z" fill="#374151" stroke="#090514" strokeWidth="2.8" strokeLinejoin="round" />
+            <rect x="14" y="-26" width="8" height="22" rx="3" transform="rotate(-29 18 -15)" fill="#EAB308" stroke="#090514" strokeWidth="2" />
+            <path d="M-26 6H12V20H-26Z" fill="#92400E" stroke="#090514" strokeWidth="2.5" />
+            <circle cx="-16" cy="20" r="11" fill="#78350F" stroke="#090514" strokeWidth="2.8" />
+            <circle cx="6" cy="20" r="12" fill="#2D8CFF" stroke="#090514" strokeWidth="2.8" />
+            <circle cx="6" cy="20" r="4" fill="#FDE047" />
+          </g>
+        </svg>
+      );
   }
 };

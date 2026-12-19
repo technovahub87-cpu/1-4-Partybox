@@ -30,8 +30,8 @@ const routes = new Map(
 const errors = [];
 const ids = new Set();
 
-if (games.length !== 60) {
-  errors.push(`Expected 60 catalog games, found ${games.length}.`);
+if (games.length !== 61) {
+  errors.push(`Expected 61 catalog games, found ${games.length}.`);
 }
 
 for (const game of games) {

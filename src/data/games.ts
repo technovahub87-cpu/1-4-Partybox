@@ -150,7 +150,8 @@ export type GameId =
   | 'ghost-busters-dash'
   | 'sky-gliders'
   | 'gem-miner-rush'
-  | 'meteor-shield';
+  | 'meteor-shield'
+  | 'cannon-clash';
 
 export interface PartyGame {
   id: GameId;
@@ -168,7 +169,7 @@ export interface PartyGame {
 }
 
 export const GAMES_CATALOG: PartyGame[] = [
-  // === 60 PLAYABLE GAMES ===
+  // === 61 PLAYABLE GAMES ===
   {
     id: 'spinner-war',
     title: 'Spinner War',
@@ -1066,6 +1067,21 @@ export const GAMES_CATALOG: PartyGame[] = [
     accentHex: '#60A5FA',
     cardBgHex: '#0A1026',
     controlsSummary: 'Drag Left/Right to orbit shield · Tap / Space for Pulse Smash!',
+  },
+  {
+    id: 'cannon-clash',
+    title: 'Cannon Clash',
+    category: 'Arena',
+    vibe: '3D Siege Duel',
+    status: 'playable',
+    tagline: 'Aim fortress cannons & blast rival towers across a coastal island',
+    description:
+      'Command a brass-and-oak naval cannon in a full 3D sea citadel! Drag to aim your ballistic arc, hold to charge shots, shatter stone cover bastions, and claim Triple, Mega, Rapid & Repair crates.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#F97316',
+    cardBgHex: '#1B192B',
+    controlsSummary: 'Drag corner pad (or A/D) to aim · Hold to charge · Release to fire!',
   },
 ];
 

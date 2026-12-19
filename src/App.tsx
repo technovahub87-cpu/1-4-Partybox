@@ -66,6 +66,7 @@ import { GhostBustersDashGame } from './components/games/GhostBustersDashGame';
 import { SkyGlidersGame } from './components/games/SkyGlidersGame';
 import { GemMinerRushGame } from './components/games/GemMinerRushGame';
 import { MeteorShieldGame } from './components/games/MeteorShieldGame';
+import { CannonClashGame } from './components/games/CannonClashGame';
 import { GameModeProvider, PartyRunState } from './components/games/modeContext';
 import { MatchResult } from './components/games/types';
 import {
@@ -767,6 +768,8 @@ export function App() {
         return <GemMinerRushGame key={`gmr-${keySuffix}`} {...sharedProps} />;
       case 'meteor-shield':
         return <MeteorShieldGame key={`mts-${keySuffix}`} {...sharedProps} />;
+      case 'cannon-clash':
+        return <CannonClashGame key={`ccl-${keySuffix}`} {...sharedProps} />;
       default:
         return null;
     }
