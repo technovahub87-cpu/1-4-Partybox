@@ -79,16 +79,36 @@ export const UltimateGamePack: React.FC<ActiveGameProps> = (props) => {
     const s = stateRef.current;
     if (s.finished) return;
     s.finished = true;
-    const top = Math.max(...s.players.map((p) => p.score));
-    const winners = s.players.map((p, i) => ({ p, i })).filter(({ p }) => p.score === top);
+    const ranking = s.players.map((p, i) => {
+      if (id === 'rocket-relay') {
+        return s.players.reduce((sum, teammate, teamIndex) =>
+          teamIndex % 2 === i % 2 ? sum + s.progress[teamIndex] : sum, 0);
+      }
+      if (id === 'neon-goal-rush') {
+        return s.players.reduce((sum, teammate, teamIndex) =>
+          teamIndex % 2 === i % 2 ? sum + teammate.score : sum, 0);
+      }
+      if (id === 'orbital-knockout') return p.alive ? 100 + p.score : p.score;
+      if (id === 'lava-bridge-blitz') return s.progress[i] * 5 + p.score;
+      return p.score + (id === 'shadow-tag' && p.alive ? 2 : 0);
+    });
+    const top = Math.max(...ranking);
+    const winningIndexes = s.players.map((_, i) => i).filter((i) => ranking[i] === top);
     const entries = s.players.map((p, i) => ({
       slotId: (i + 1) as 1 | 2 | 3 | 4,
       name: `Player ${i + 1}`,
       isAi: false,
       colorHex: PLAYER_SLOTS[i].hex,
-      scoreLabel: id === 'rocket-relay' ? `${Math.round(s.progress[i])}%` : `${p.score} pts`,
-      numericScore: id === 'rocket-relay' ? Math.round(s.progress[i]) : p.score,
-      isWinner: winners.some((w) => w.i === i),
+      scoreLabel:
+        id === 'rocket-relay' ? `${Math.round(s.progress[i])}% relay` :
+        id === 'lava-bridge-blitz' ? `${Math.round(s.progress[i])}% bridge` :
+        `${p.score} pts`,
+      numericScore: Math.round(ranking[i]),
+      isWinner: winningIndexes.some((winnerIndex) =>
+        id === 'rocket-relay' || id === 'neon-goal-rush'
+          ? winnerIndex % 2 === i % 2
+          : winnerIndex === i
+      ),
     }));
     const winningHumanIds = entries.filter((e) => e.isWinner).map((e) => e.slotId);
     const match: MatchResult = {
