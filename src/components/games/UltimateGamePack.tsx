@@ -6,9 +6,10 @@ import { ActiveGameProps, MatchResult } from './types';
 import { PLAYER_SLOTS } from '../../data/games';
 import { multiplayerService, useOnlineRoomState } from '../../services/multiplayer';
 import { soundEngine } from '../../utils/sound';
+import { chooseUltimateAIInput, resolveUltimateMovement, resolveActorCollision, ULTIMATE_GAME_SPECS, type UltimateGameId } from './ultimateGameRules';
 
 type Point = { x: number; y: number };
-type Runner = { x: number; y: number; score: number; alive: boolean; boost: number; facing: number };
+type Runner = { x: number; y: number; score: number; alive: boolean; boost: number; facing: number; vx: number; vy: number };
 type ArenaState = { players: Runner[]; object: Point; timer: number; tick: number; ball: Point; ballV: Point; finished: boolean; hunter: number; progress: number[] };
 const W = 960;
 const H = 600;
@@ -53,7 +54,7 @@ const KEY_DIRS: Record<string, { slot: number; dx: number; dy: number }> = {
 function makeState(count: number): ArenaState {
   const starts: Point[] = [{ x: 140, y: 150 }, { x: 820, y: 450 }, { x: 820, y: 150 }, { x: 140, y: 450 }];
   return {
-    players: Array.from({ length: count }, (_, i) => ({ ...starts[i], score: 0, alive: true, boost: 0, facing: i % 2 ? -1 : 1 })),
+    players: Array.from({ length: count }, (_, i) => ({ ...starts[i], score: 0, alive: true, boost: 0, facing: i % 2 ? -1 : 1, vx: 0, vy: 0 })),
     object: { x: W / 2 + 100, y: H / 2 }, timer: 75, tick: 0,
     ball: { x: W / 2, y: H / 2 }, ballV: { x: 0, y: 0 }, finished: false,
     hunter: 0, progress: Array.from({ length: count }, () => 0),
@@ -204,25 +205,16 @@ export const UltimateGamePack: React.FC<ActiveGameProps> = (props) => {
         s.players.forEach((p, i) => {
           let input = inputsRef.current[i + 1] ?? { x: 0, y: 0, action: false };
           if (soloVsAi && i === 1) {
-            const target = id === 'neon-goal-rush' ? s.ball
-              : id === 'crystal-heist' || id === 'treasure-train' || id === 'portal-panic' ? s.object
-              : id === 'skyhook-capture' ? { x: W / 2, y: H / 2 }
-              : id === 'lava-bridge-blitz' || id === 'rocket-relay' ? { x: W - 70, y: 70 }
-              : { x: s.players[0].x, y: s.players[0].y };
-            const dx = target.x - p.x;
-            const dy = target.y - p.y;
-            const distance = Math.hypot(dx, dy) || 1;
-            const aggression = id === 'cannon-clash' || id === 'orbital-knockout' || id === 'shadow-tag' ? 1 : 0.82;
-            input = { x: Math.abs(dx) > 18 ? Math.sign(dx) * aggression : 0, y: Math.abs(dy) > 18 ? Math.sign(dy) * aggression : 0, action: false };
-            if (distance < 115 && random() < 0.018) triggerAction(2);
+            input = chooseUltimateAIInput(id as UltimateGameId, p, s.players, {
+              width: W, height: H, tick: s.tick, timer: s.timer,
+              object: s.object, ball: s.ball, hunter: s.hunter, progress: s.progress,
+            }, random);
+            if (input.action) triggerAction(2);
           }
-          const speed = 205 * (p.boost > 0 ? 1.75 : 1);
-          const inputLength = Math.hypot(input.x, input.y);
-          const moveX = inputLength > 1 ? input.x / inputLength : input.x;
-          const moveY = inputLength > 1 ? input.y / inputLength : input.y;
-          p.x = Math.max(45, Math.min(W - 45, p.x + moveX * speed * dt));
-          p.y = Math.max(65, Math.min(H - 55, p.y + moveY * speed * dt));
-          p.boost = Math.max(0, p.boost - dt);
+          resolveUltimateMovement(id as UltimateGameId, p, input, dt, {
+            width: W, height: H, tick: s.tick, timer: s.timer,
+            object: s.object, ball: s.ball, hunter: s.hunter, progress: s.progress,
+          });
           if (id === 'crystal-heist' && Math.hypot(p.x - s.object.x, p.y - s.object.y) < 42) {
             p.score += 1; s.object = { x: 60 + random() * 840, y: 80 + random() * 430 };
           }
@@ -240,6 +232,13 @@ export const UltimateGamePack: React.FC<ActiveGameProps> = (props) => {
           if (id === 'skyhook-capture' && Math.hypot(p.x - W / 2, p.y - H / 2) < 55) p.score += dt * 1.4;
           if (id === 'rocket-relay') s.progress[i] = Math.min(100, s.progress[i] + dt * (p.boost > 0 ? 30 : 9));
         });
+        for (let a = 0; a < s.players.length; a++) {
+          for (let b = a + 1; b < s.players.length; b++) {
+            if (resolveActorCollision(s.players[a], s.players[b], ULTIMATE_GAME_SPECS[id as UltimateGameId].collisionRadius)) {
+              if (id === 'orbital-knockout' || id === 'cannon-clash') s.players[a].score += 1;
+            }
+          }
+        }
         if (id === 'neon-goal-rush') {
           s.ball.x += s.ballV.x * dt; s.ball.y += s.ballV.y * dt;
           s.ballV.x *= 0.985; s.ballV.y *= 0.985;
