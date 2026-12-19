@@ -188,8 +188,8 @@ export function createFoundryArena(materials: MagmaSumoMaterials): FoundryArena 
   // 4 Heroic Industrial Foundry Pylons with heavy hanging chains rising from molten moat
   const pylonCorners = [Math.PI * 0.25, Math.PI * 0.75, Math.PI * 1.25, Math.PI * 1.75];
   for (const ang of pylonCorners) {
-    const px = Math.cos(ang) * 16.5;
-    const pz = Math.sin(ang) * 16.5;
+    const px = Math.cos(ang) * 18.5;
+    const pz = Math.sin(ang) * 18.5;
 
     const tower = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 2.2, 13, 6), materials.iron);
     tower.position.set(px, 2.5, pz);

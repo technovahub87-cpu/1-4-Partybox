@@ -105,7 +105,7 @@ export const CrystalHeistGame: React.FC<ActiveGameProps> = ({ playerCount, sound
           <span className="mt-0.5 text-[9px] font-black uppercase">{pl.dashCooldown <= 0.05 ? 'TACKLE' : `${pl.dashCooldown.toFixed(1)}s`}</span>
         </button>
       )}
-      <div className="flex min-w-[94px] sm:min-w-[110px] flex-col rounded-2xl border-2 px-2.5 py-1.5 shadow-md" style={{ backgroundColor: 'rgba(10,26,28,0.9)', borderColor: pl.carrying ? '#34d399' : pl.color }}>
+      <div className="flex min-w-[82px] sm:min-w-[96px] flex-col rounded-xl border-2 px-2 py-1 shadow-md" style={{ backgroundColor: 'rgba(10,26,28,0.9)', borderColor: pl.carrying ? '#34d399' : pl.color }}>
         <div className="flex items-center justify-between gap-2 text-[11px] font-black text-white">
           <span>{pl.label}{pl.isAi ? ' AI' : ''}</span><span className="font-mono text-emerald-300 tabular-nums">{pl.score}</span>
         </div>
@@ -121,7 +121,7 @@ export const CrystalHeistGame: React.FC<ActiveGameProps> = ({ playerCount, sound
     <div className="fixed inset-0 h-[100dvh] w-full overflow-hidden bg-[#09181b] select-none">
       <div ref={mountRef} className="absolute inset-0 h-full w-full" />
       <div className="relative z-30">
-        <GameTopBar title="Crystal Heist" subtitle="Steal crystals · Tackle rivals · Bank in your corner vault!" soundEnabled={soundEnabled} isPaused={paused} onToggleSound={onToggleSound} onTogglePause={togglePause} onRestart={restart} onExit={onExitLobby}
+        <GameTopBar title="Crystal Heist" subtitle="Steal & bank · Tap to tackle" soundEnabled={soundEnabled} isPaused={paused} onToggleSound={onToggleSound} onTogglePause={togglePause} onRestart={restart} onExit={onExitLobby}
           centerHud={<div className="inline-flex items-center gap-1.5 rounded-xl border-2 border-emerald-400/60 bg-[#0d2224] px-3 py-1 font-mono text-xs sm:text-sm font-black text-emerald-200"><Timer className="h-3.5 w-3.5" /><span className="tabular-nums">{Math.ceil(hud.timeRemaining)}s</span></div>}
         />
       </div>

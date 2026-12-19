@@ -152,19 +152,22 @@ export function createReactorEngine(options: {
   scene.environment = envTex;
 
   const camera = new THREE.PerspectiveCamera(44, cw / ch, 0.5, 120);
-  camera.position.set(0, 19.5, 17.5);
-  camera.lookAt(0, 0.8, 0);
+  camera.position.set(0, 22.0, 21.5);
+  camera.lookAt(0, 0.8, -0.4);
 
-  scene.add(new THREE.HemisphereLight('#bae6fd', '#0f172a', 0.95));
-  const key = new THREE.DirectionalLight('#e0f2fe', 1.85);
-  key.position.set(14, 24, 12);
+  scene.add(new THREE.HemisphereLight('#bae6fd', '#0f172a', 1.05));
+  const key = new THREE.DirectionalLight('#e0f2fe', 2.15);
+  key.position.set(14, 26, 14);
   key.castShadow = !isSoftwareGl;
   key.shadow.mapSize.set(1024, 1024);
-  key.shadow.camera.left = -16;
-  key.shadow.camera.right = 16;
-  key.shadow.camera.top = 16;
-  key.shadow.camera.bottom = -16;
+  key.shadow.camera.left = -18;
+  key.shadow.camera.right = 18;
+  key.shadow.camera.top = 18;
+  key.shadow.camera.bottom = -18;
   scene.add(key);
+  const rim = new THREE.DirectionalLight('#38bdf8', 1.45);
+  rim.position.set(-16, 12, -16);
+  scene.add(rim);
 
   const textures = createReactorTextures(renderer.capabilities.getMaxAnisotropy());
   const arena = createReactorArena(textures);
@@ -541,12 +544,9 @@ export function createReactorEngine(options: {
         e.x = nx * 3.45;
         e.z = nz * 3.45;
       }
-      // Keep within outer deck ring
-      const od = Math.hypot(e.x, e.z);
-      if (od > 11.2) {
-        e.x = (e.x / od) * 11.2;
-        e.z = (e.z / od) * 11.2;
-      }
+      // Keep within wide rectangular industrial control deck
+      e.x = Math.max(-11.1, Math.min(11.1, e.x));
+      e.z = Math.max(-7.3, Math.min(7.3, e.z));
 
       // Vent blast knockback
       for (let i = 0; i < ventStates.length; i++) {
@@ -655,9 +655,19 @@ export function createReactorEngine(options: {
   const onResize = () => {
     const nw = Math.max(1, container.clientWidth || window.innerWidth);
     const nh = Math.max(1, container.clientHeight || window.innerHeight);
-    camera.aspect = nw / nh;
-    camera.position.set(0, nw / nh < 1.1 ? 24 : 19.5, nw / nh < 1.1 ? 22 : 17.5);
-    camera.lookAt(0, 0.8, 0);
+    const aspect = nw / nh;
+    camera.aspect = aspect;
+    if (aspect < 0.85) {
+      camera.position.set(0, 31, 29);
+      camera.fov = 54;
+    } else if (aspect < 1.2) {
+      camera.position.set(0, 25, 24.5);
+      camera.fov = 48;
+    } else {
+      camera.position.set(0, 22, 21.5);
+      camera.fov = 44;
+    }
+    camera.lookAt(0, 0.8, -0.4);
     camera.updateProjectionMatrix();
     renderer.setSize(nw, nh, false);
   };

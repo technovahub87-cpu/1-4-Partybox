@@ -209,7 +209,7 @@ export const ReactorDefuseGame: React.FC<ActiveGameProps> = ({
         </button>
       )}
       <div
-        className="flex min-w-[96px] sm:min-w-[112px] flex-col rounded-2xl border-2 px-2.5 py-1.5 shadow-md"
+        className="flex min-w-[82px] sm:min-w-[96px] flex-col rounded-xl border-2 px-2 py-1 shadow-md"
         style={{ backgroundColor: 'rgba(10,20,34,0.9)', borderColor: pl.stunned ? '#facc15' : pl.color }}
       >
         <div className="flex items-center justify-between gap-2 text-[11px] font-black text-white">
@@ -236,7 +236,7 @@ export const ReactorDefuseGame: React.FC<ActiveGameProps> = ({
       <div className="relative z-30">
         <GameTopBar
           title="Reactor Defuse"
-          subtitle="Race to the glowing console · Tap to lock or sabotage rivals!"
+          subtitle="Lock lit console · Zap rivals"
           soundEnabled={soundEnabled}
           isPaused={paused}
           onToggleSound={onToggleSound}

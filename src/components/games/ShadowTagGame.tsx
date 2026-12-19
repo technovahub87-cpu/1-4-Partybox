@@ -328,7 +328,7 @@ export const ShadowTagGame: React.FC<ActiveGameProps> = ({
       <div className="relative z-30">
         <GameTopBar
           title="Shadow Tag"
-          subtitle="Drag pad or WASD to move · Tap / Space for Pulse or Smoke Dash"
+          subtitle="Move & tap for Pulse or Smoke"
           soundEnabled={soundEnabled}
           isPaused={paused}
           onToggleSound={onToggleSound}

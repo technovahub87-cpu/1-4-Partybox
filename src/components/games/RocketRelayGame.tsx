@@ -162,7 +162,7 @@ export const RocketRelayGame: React.FC<ActiveGameProps> = ({
         </button>
       )}
       <div
-        className="flex min-w-[94px] sm:min-w-[110px] flex-col rounded-2xl border-2 px-2.5 py-1.5 shadow-md"
+        className="flex min-w-[82px] sm:min-w-[96px] flex-col rounded-xl border-2 px-2 py-1 shadow-md"
         style={{ backgroundColor: 'rgba(12, 22, 46, 0.9)', borderColor: pl.inGate ? '#facc15' : pl.color }}
       >
         <div className="flex items-center justify-between gap-2 text-[11px] font-black text-white">
@@ -188,7 +188,7 @@ export const RocketRelayGame: React.FC<ActiveGameProps> = ({
       <div className="relative z-30">
         <GameTopBar
           title="Rocket Relay"
-          subtitle="Tap fast to sprint · Hit timing gates for Perfect Pass Turbo!"
+          subtitle="Tap to sprint · Pass in gates"
           soundEnabled={soundEnabled}
           isPaused={paused}
           onToggleSound={onToggleSound}

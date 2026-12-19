@@ -375,7 +375,7 @@ export const CannonClashGame: React.FC<ActiveGameProps> = ({
       <div className="relative z-30">
         <GameTopBar
           title="Cannon Clash"
-          subtitle="Drag pad or A/D to aim · Hold to charge · Release to fire"
+          subtitle="Aim · Hold charge · Fire"
           soundEnabled={soundEnabled}
           isPaused={paused}
           onToggleSound={onToggleSound}

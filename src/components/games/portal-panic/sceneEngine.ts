@@ -172,25 +172,29 @@ export function createPortalPanicEngine(options: {
   scene.environment = envTarget.texture;
   roomEnv.dispose();
 
-  const camera = new THREE.PerspectiveCamera(44, w / h, 0.5, 190);
-  const baseCamPos = new THREE.Vector3(0, 22.5, 21.5);
+  const camera = new THREE.PerspectiveCamera(45, w / h, 0.5, 190);
+  const baseCamPos = new THREE.Vector3(0, 23.5, 25.0);
   const updateCam = (cw: number, ch: number) => {
     const aspect = cw / Math.max(1, ch);
     camera.aspect = aspect;
-    if (aspect < 0.85) { baseCamPos.set(0, 30, 26); camera.fov = 52; }
-    else { baseCamPos.set(0, 22, 21); camera.fov = 44; }
+    if (aspect < 0.85) { baseCamPos.set(0, 32, 29.5); camera.fov = 54; }
+    else if (aspect < 1.2) { baseCamPos.set(0, 26.5, 27); camera.fov = 48; }
+    else { baseCamPos.set(0, 23.5, 25.0); camera.fov = 45; }
     camera.updateProjectionMatrix();
   };
   updateCam(w, h);
 
-  scene.add(new THREE.HemisphereLight('#c4b5fd', '#1e1b4b', 1.05));
-  const key = new THREE.DirectionalLight('#f8fafc', 2.0);
-  key.position.set(14, 24, 16);
+  scene.add(new THREE.HemisphereLight('#c4b5fd', '#1e1b4b', 1.12));
+  const key = new THREE.DirectionalLight('#f8fafc', 2.2);
+  key.position.set(14, 26, 16);
   if (!isSoftwareGl) {
     key.castShadow = true;
     key.shadow.mapSize.set(1024, 1024);
   }
   scene.add(key);
+  const rim = new THREE.DirectionalLight('#e879f9', 1.3);
+  rim.position.set(-16, 14, -18);
+  scene.add(rim);
 
   const textures = createPortalPanicTextures(renderer.capabilities.getMaxAnisotropy());
   const arena = createRiftArena(textures);

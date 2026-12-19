@@ -202,7 +202,7 @@ export const SkyhookCaptureGame: React.FC<ActiveGameProps> = ({
         </button>
       )}
       <div
-        className="flex min-w-[96px] sm:min-w-[112px] flex-col rounded-2xl border-2 px-2.5 py-1.5 shadow-md"
+        className="flex min-w-[82px] sm:min-w-[96px] flex-col rounded-xl border-2 px-2 py-1 shadow-md"
         style={{ backgroundColor: 'rgba(12,32,58,0.9)', borderColor: pl.hasFlag ? '#fde047' : pl.color }}
       >
         <div className="flex items-center justify-between gap-2 text-[11px] font-black text-white">
@@ -229,7 +229,7 @@ export const SkyhookCaptureGame: React.FC<ActiveGameProps> = ({
       <div className="relative z-30">
         <GameTopBar
           title="Skyhook Capture"
-          subtitle="Hold & drag pad to grapple-swing · Snatch the Sky Flag · Return home!"
+          subtitle="Hold to swing · Capture flag"
           soundEnabled={soundEnabled}
           isPaused={paused}
           onToggleSound={onToggleSound}

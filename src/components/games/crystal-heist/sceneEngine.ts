@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { GameModeId, PLAYER_SLOTS, PlayerSlot } from '../../../data/games';
 import { createCrystalHeistTextures } from './textures';
-import { createThiefRig, createVaultArena, ThiefRig } from './models';
+import { createThiefRig, createVaultArena, ThiefRig, VAULT_PILLARS } from './models';
 
 export interface HeistPlayerHud {
   slotId: 1 | 2 | 3 | 4;
@@ -129,20 +129,23 @@ export function createCrystalHeistEngine(options: {
   env.dispose();
 
   const camera = new THREE.PerspectiveCamera(44, w / h, 0.5, 180);
-  const camPos = new THREE.Vector3(0, 22, 22);
+  const camPos = new THREE.Vector3(0, 23.5, 24.5);
   const updCam = (cw: number, ch: number) => {
     camera.aspect = cw / Math.max(1, ch);
-    camera.fov = camera.aspect < 0.85 ? 52 : 44;
-    camPos.set(0, camera.aspect < 0.85 ? 30 : 22, camera.aspect < 0.85 ? 26 : 22);
+    camera.fov = camera.aspect < 0.85 ? 54 : camera.aspect < 1.2 ? 48 : 44;
+    camPos.set(0, camera.aspect < 0.85 ? 32 : 23.5, camera.aspect < 0.85 ? 29 : 24.5);
     camera.updateProjectionMatrix();
   };
   updCam(w, h);
 
-  scene.add(new THREE.HemisphereLight('#99f6e4', '#0d2624', 1.0));
-  const key = new THREE.DirectionalLight('#fef3c7', 2.2);
-  key.position.set(14, 24, 14);
+  scene.add(new THREE.HemisphereLight('#99f6e4', '#0d2624', 1.1));
+  const key = new THREE.DirectionalLight('#fef3c7', 2.35);
+  key.position.set(14, 26, 16);
   if (!isSoftwareGl) { key.castShadow = true; key.shadow.mapSize.set(1024, 1024); }
   scene.add(key);
+  const rim = new THREE.DirectionalLight('#2dd4bf', 1.25);
+  rim.position.set(-16, 12, -16);
+  scene.add(rim);
 
   const textures = createCrystalHeistTextures(renderer.capabilities.getMaxAnisotropy());
   const slotConfigs = getSlots(mode);
@@ -293,6 +296,18 @@ export function createCrystalHeistEngine(options: {
         t.vz = THREE.MathUtils.lerp(t.vz, iz * spd, dt * 11);
         t.x = Math.max(-11.4, Math.min(11.4, t.x + t.vx * dt));
         t.z = Math.max(-9.4, Math.min(9.4, t.z + t.vz * dt));
+        for (const p of VAULT_PILLARS) {
+          const dx = t.x - p.x;
+          const dz = t.z - p.z;
+          const dist = Math.hypot(dx, dz);
+          const minD = p.r + 0.65;
+          if (dist < minD) {
+            const nx = dx / (dist || 0.01);
+            const nz = dz / (dist || 0.01);
+            t.x = p.x + nx * minD;
+            t.z = p.z + nz * minD;
+          }
+        }
         if (Math.hypot(t.vx, t.vz) > 0.35) t.facing = Math.atan2(t.vx, t.vz);
 
         if (!t.carrying) {

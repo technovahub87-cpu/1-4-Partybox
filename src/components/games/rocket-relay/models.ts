@@ -40,39 +40,71 @@ export function createStadiumArena(textures: RocketRelayTextures): StadiumArena 
   apron.position.set(TRACK_LENGTH * 0.5, -1.05, 0);
   root.add(apron);
 
-  // Beveled metallic curbs flanking the 4 lanes
-  const curbMat = new THREE.MeshStandardMaterial({ color: 0x3b4d70, roughness: 0.35, metalness: 0.8 });
-  for (const sz of [-(LANE_WIDTH * 2 + 0.65), LANE_WIDTH * 2 + 0.65]) {
-    const curb = new THREE.Mesh(new THREE.BoxGeometry(TRACK_LENGTH + 26, 0.55, 0.55), curbMat);
-    curb.position.set(TRACK_LENGTH * 0.5 + 4, 0.2, sz);
-    curb.castShadow = true;
+  // Sleek beveled metallic curbs with continuous glowing LED track-edge rim strips
+  const curbMat = new THREE.MeshStandardMaterial({ color: 0x3b4d70, roughness: 0.35, metalness: 0.82 });
+  const rimStripMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+  const farRimMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+  for (const side of [-1, 1]) {
+    const sz = side * (LANE_WIDTH * 2 + 0.65);
+    // Low profile barrier so near-side runners and outer lanes are never occluded
+    const curb = new THREE.Mesh(new THREE.BoxGeometry(TRACK_LENGTH + 28, side > 0 ? 0.34 : 0.72, 0.48), curbMat);
+    curb.position.set(TRACK_LENGTH * 0.5 + 4, side > 0 ? 0.14 : 0.34, sz);
+    curb.castShadow = side < 0;
     root.add(curb);
+
+    const ledStrip = new THREE.Mesh(
+      new THREE.BoxGeometry(TRACK_LENGTH + 28, 0.12, 0.16),
+      side > 0 ? rimStripMat : farRimMat
+    );
+    ledStrip.position.set(TRACK_LENGTH * 0.5 + 4, side > 0 ? 0.32 : 0.74, sz - side * 0.22);
+    root.add(ledStrip);
+
+    // Subtle low track-edge distance bollard beacons
+    for (let x = 0; x <= TRACK_LENGTH; x += 14) {
+      const bollard = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.55, 0.45), curbMat);
+      bollard.position.set(x, 0.28, sz + side * 0.48);
+      root.add(bollard);
+      const cap = new THREE.Mesh(
+        new THREE.BoxGeometry(0.38, 0.14, 0.38),
+        side > 0 ? rimStripMat : farRimMat
+      );
+      cap.position.set(x, 0.62, sz + side * 0.48);
+      root.add(cap);
+    }
   }
 
-  // Tiered grandstands with crowd dots
+  // Far-side only low-slung tiered grandstand (keeps near camera completely clear!)
   const crowdMat = new THREE.MeshStandardMaterial({
     map: textures.crowdAlbedo,
     roughness: 0.85,
-    emissive: new THREE.Color('#2d4a7c'),
-    emissiveIntensity: 0.22,
+    emissive: new THREE.Color('#233c68'),
+    emissiveIntensity: 0.26,
   });
-  for (const side of [-1, 1]) {
-    const stand = new THREE.Mesh(new THREE.BoxGeometry(TRACK_LENGTH + 28, 7.5, 6.2), crowdMat);
-    stand.position.set(TRACK_LENGTH * 0.5 + 4, 3.2, side * 12.2);
-    stand.rotation.x = side * -0.42;
-    root.add(stand);
+  const farStand = new THREE.Mesh(new THREE.BoxGeometry(TRACK_LENGTH + 32, 5.4, 5.4), crowdMat);
+  farStand.position.set(TRACK_LENGTH * 0.5 + 4, 2.3, -15.8);
+  farStand.rotation.x = 0.48;
+  root.add(farStand);
 
-    // Floodlight towers
-    for (let x = 10; x <= TRACK_LENGTH; x += 28) {
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.42, 16, 8), curbMat);
-      pole.position.set(x, 7.5, side * 16.5);
-      root.add(pole);
-      const lamp = new THREE.Mesh(
-        new THREE.BoxGeometry(2.6, 1.1, 0.6),
-        new THREE.MeshBasicMaterial({ color: 0xe0f2fe })
-      );
-      lamp.position.set(x, 15.6, side * 16.2);
-      root.add(lamp);
+  // Far-side floodlight towers casting clean stadium atmosphere without cluttering near lanes
+  for (let x = 12; x <= TRACK_LENGTH; x += 26) {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.36, 15, 8), curbMat);
+    pole.position.set(x, 7.2, -19.8);
+    root.add(pole);
+    const lamp = new THREE.Mesh(
+      new THREE.BoxGeometry(3.2, 1.0, 0.5),
+      new THREE.MeshBasicMaterial({ color: 0xe0f2fe })
+    );
+    lamp.position.set(x, 14.8, -19.5);
+    root.add(lamp);
+  }
+
+  // Crisp glowing dashed lane dividers between the 4 lanes
+  const dividerMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.72 });
+  for (const lz of [-LANE_WIDTH, 0, LANE_WIDTH]) {
+    for (let x = 2; x < TRACK_LENGTH; x += 6) {
+      const dash = new THREE.Mesh(new THREE.PlaneGeometry(3.0, 0.14).rotateX(-Math.PI / 2), dividerMat);
+      dash.position.set(x, 0.035, lz);
+      root.add(dash);
     }
   }
 
@@ -156,6 +188,9 @@ export function createStadiumArena(textures: RocketRelayTextures): StadiumArena 
       apronMat.dispose();
       curbMat.dispose();
       crowdMat.dispose();
+      rimStripMat.dispose();
+      farRimMat.dispose();
+      dividerMat.dispose();
       chevMat.dispose();
       finishMat.dispose();
       for (const m of gateMats) m.dispose();

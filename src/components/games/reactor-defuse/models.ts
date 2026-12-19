@@ -44,10 +44,10 @@ export interface ReactorArena {
 }
 
 const CONSOLE_DEFS = [
-  { label: 'ALPHA', colorHex: '#ff3b5c', angle: -Math.PI * 0.75 },
-  { label: 'BETA', colorHex: '#2d8cff', angle: -Math.PI * 0.25 },
-  { label: 'GAMMA', colorHex: '#22c55e', angle: Math.PI * 0.25 },
-  { label: 'DELTA', colorHex: '#facc15', angle: Math.PI * 0.75 },
+  { label: 'ALPHA', colorHex: '#ff3b5c', x: -8.6, z: -5.2 },
+  { label: 'BETA', colorHex: '#2d8cff', x: 8.6, z: -5.2 },
+  { label: 'GAMMA', colorHex: '#22c55e', x: 8.6, z: 5.0 },
+  { label: 'DELTA', colorHex: '#facc15', x: -8.6, z: 5.0 },
 ];
 
 export function createReactorArena(tex: ReactorTextures): ReactorArena {
@@ -59,46 +59,100 @@ export function createReactorArena(tex: ReactorTextures): ReactorArena {
     metalness: 0.55,
     roughness: 0.42,
   });
-  const ironMat = new THREE.MeshStandardMaterial({ color: '#1e293b', metalness: 0.75, roughness: 0.34 });
+  const ironMat = new THREE.MeshStandardMaterial({ color: '#1e293b', metalness: 0.78, roughness: 0.34 });
+  const steelMat = new THREE.MeshStandardMaterial({ color: '#334155', metalness: 0.72, roughness: 0.4 });
   const cautionMat = new THREE.MeshStandardMaterial({ map: tex.cautionStripe, roughness: 0.52, metalness: 0.15 });
+  const cyanLampMat = new THREE.MeshStandardMaterial({ color: '#38bdf8', emissive: '#0284c7', emissiveIntensity: 1.25 });
 
-  // Main circular industrial reactor deck
-  const deck = new THREE.Mesh(new THREE.CylinderGeometry(12.2, 12.9, 1.0, 32), floorMat);
-  deck.position.y = -0.5;
+  // Wide rectangular Industrial Reactor Control Deck (completely distinct from circular arenas!)
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(24.0, 1.2, 16.4), floorMat);
+  deck.position.y = -0.6;
   deck.receiveShadow = true;
   group.add(deck);
 
-  // Caution stripe outer bumper ring
-  const outerRing = new THREE.Mesh(new THREE.TorusGeometry(12.15, 0.38, 10, 48), cautionMat);
-  outerRing.rotation.x = Math.PI / 2;
-  outerRing.position.y = 0.08;
-  group.add(outerRing);
+  // Lower turbine under-chassis skirt overhanging the shaft
+  const chassis = new THREE.Mesh(new THREE.BoxGeometry(22.6, 2.2, 14.8), ironMat);
+  chassis.position.y = -2.3;
+  group.add(chassis);
 
-  // Raised perimeter guardrail struts
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2;
-    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.9, 2.4, 0.9), ironMat);
-    pillar.position.set(Math.cos(a) * 12.3, 1.2, Math.sin(a) * 12.3);
-    pillar.castShadow = true;
-    group.add(pillar);
-    const bulb = new THREE.Mesh(
-      new THREE.SphereGeometry(0.24, 8, 8),
-      new THREE.MeshStandardMaterial({ color: '#38bdf8', emissive: '#0284c7', emissiveIntensity: 1.0 })
-    );
-    bulb.position.set(Math.cos(a) * 12.3, 2.55, Math.sin(a) * 12.3);
-    group.add(bulb);
+  // Side cantilevered steel catwalk wings for unmistakable industrial silhouette
+  for (const sx of [-1, 1]) {
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.5, 9.6), steelMat);
+    wing.position.set(sx * 13.2, -0.35, 0);
+    wing.castShadow = true;
+    wing.receiveShadow = true;
+    group.add(wing);
+
+    const wingRail = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 9.8), cautionMat);
+    wingRail.position.set(sx * 14.5, 0.32, 0);
+    group.add(wingRail);
   }
 
-  // Central Reactor Containment Core Tower
-  const coreBase = new THREE.Mesh(new THREE.CylinderGeometry(2.85, 3.25, 0.75, 16), ironMat);
-  coreBase.position.y = 0.38;
+  // Straight caution-striped perimeter curb rails framing the command deck
+  const curbs: Array<[number, number, number, number]> = [
+    [0, -8.35, 24.4, 0.55],
+    [0, 8.35, 24.4, 0.55],
+    [-12.15, 0, 0.55, 16.8],
+    [12.15, 0, 0.55, 16.8],
+  ];
+  for (const [cx, cz, w, d] of curbs) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(w, 0.42, d), cautionMat);
+    rail.position.set(cx, 0.16, cz);
+    rail.receiveShadow = true;
+    group.add(rail);
+  }
+
+  // Industrial Rear Bulkhead Wall with giant coolant silos & overhead exhaust pipes
+  const bulkhead = new THREE.Mesh(new THREE.BoxGeometry(25.2, 5.2, 1.2), ironMat);
+  bulkhead.position.set(0, 2.6, -9.2);
+  bulkhead.castShadow = true;
+  group.add(bulkhead);
+
+  const warningStrip = new THREE.Mesh(new THREE.BoxGeometry(24.0, 0.32, 0.25), cyanLampMat);
+  warningStrip.position.set(0, 4.4, -8.52);
+  group.add(warningStrip);
+
+  for (const sx of [-9.4, 9.4]) {
+    const silo = new THREE.Mesh(new THREE.CylinderGeometry(1.85, 2.05, 7.6, 16), steelMat);
+    silo.position.set(sx, 3.6, -10.8);
+    silo.castShadow = true;
+    group.add(silo);
+    const band = new THREE.Mesh(new THREE.TorusGeometry(1.98, 0.18, 8, 22).rotateX(Math.PI / 2), cautionMat);
+    band.position.set(sx, 5.1, -10.8);
+    group.add(band);
+    // Overhead curved pipe linking silo toward core cap
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 8.8, 10).rotateZ(Math.PI / 2), ironMat);
+    pipe.position.set(sx * 0.48, 6.2, -5.2);
+    pipe.rotation.y = sx > 0 ? 0.55 : -0.55;
+    group.add(pipe);
+  }
+
+  // Corner bumper bollards with cyan beacon bulbs
+  for (const bx of [-11.8, 11.8]) {
+    for (const bz of [-8.0, 8.0]) {
+      const p = new THREE.Mesh(new THREE.BoxGeometry(0.85, 2.2, 0.85), ironMat);
+      p.position.set(bx, 1.1, bz);
+      group.add(p);
+      const b = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), cyanLampMat);
+      b.position.set(bx, 2.35, bz);
+      group.add(b);
+    }
+  }
+
+  // Central Reactor Containment Core Tower on raised stepped gantry dais
+  const coreBase = new THREE.Mesh(new THREE.BoxGeometry(5.8, 0.72, 5.2), ironMat);
+  coreBase.position.y = 0.36;
   coreBase.receiveShadow = true;
   coreBase.castShadow = true;
   group.add(coreBase);
 
-  const coreBaseStripe = new THREE.Mesh(new THREE.TorusGeometry(2.95, 0.16, 8, 32), cautionMat);
+  const coreCollar = new THREE.Mesh(new THREE.CylinderGeometry(2.45, 2.85, 0.5, 16), steelMat);
+  coreCollar.position.y = 0.85;
+  group.add(coreCollar);
+
+  const coreBaseStripe = new THREE.Mesh(new THREE.TorusGeometry(2.65, 0.16, 8, 32), cautionMat);
   coreBaseStripe.rotation.x = Math.PI / 2;
-  coreBaseStripe.position.y = 0.65;
+  coreBaseStripe.position.y = 0.78;
   group.add(coreBaseStripe);
 
   // Plasma energy core column (color changes with stability!)
@@ -107,12 +161,12 @@ export function createReactorArena(tex: ReactorTextures): ReactorArena {
     new THREE.MeshStandardMaterial({
       color: '#38bdf8',
       emissive: '#0ea5e9',
-      emissiveIntensity: 1.4,
+      emissiveIntensity: 1.45,
       roughness: 0.15,
       metalness: 0.1,
     })
   );
-  plasmaCore.position.y = 3.3;
+  plasmaCore.position.y = 3.5;
   group.add(plasmaCore);
 
   // Translucent glass containment sleeve
@@ -128,17 +182,17 @@ export function createReactorArena(tex: ReactorTextures): ReactorArena {
       depthWrite: false,
     })
   );
-  glass.position.y = 3.3;
+  glass.position.y = 3.5;
   group.add(glass);
 
   // Core cap & steel ribs
   const cap = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.0, 0.72, 16), ironMat);
-  cap.position.y = 6.1;
+  cap.position.y = 6.3;
   group.add(cap);
   for (let r = 0; r < 4; r++) {
     const a = (r / 4) * Math.PI * 2;
     const rib = new THREE.Mesh(new THREE.BoxGeometry(0.28, 5.6, 0.42), ironMat);
-    rib.position.set(Math.cos(a) * 1.9, 3.3, Math.sin(a) * 1.9);
+    rib.position.set(Math.cos(a) * 1.9, 3.5, Math.sin(a) * 1.9);
     rib.rotation.y = -a;
     group.add(rib);
   }
@@ -147,55 +201,55 @@ export function createReactorArena(tex: ReactorTextures): ReactorArena {
   const coilMat = new THREE.MeshStandardMaterial({ color: '#eab308', metalness: 0.84, roughness: 0.2 });
   const coilLower = new THREE.Mesh(new THREE.TorusGeometry(2.2, 0.16, 10, 28), coilMat);
   coilLower.rotation.x = Math.PI / 2;
-  coilLower.position.y = 2.0;
+  coilLower.position.y = 2.2;
   group.add(coilLower);
   const coilUpper = new THREE.Mesh(new THREE.TorusGeometry(2.2, 0.16, 10, 28), coilMat);
   coilUpper.rotation.x = Math.PI / 2;
-  coilUpper.position.y = 4.55;
+  coilUpper.position.y = 4.75;
   group.add(coilUpper);
 
-  const coreLight = new THREE.PointLight('#38bdf8', 3.4, 24);
-  coreLight.position.set(0, 3.8, 0);
+  const coreLight = new THREE.PointLight('#38bdf8', 3.6, 26);
+  coreLight.position.set(0, 4.0, 0);
   group.add(coreLight);
 
-  // 4 Color-Coded Sequence Consoles
+  // 4 Color-Coded Sequence Consoles positioned cleanly at the 4 deck corners
   const consoles: ConsoleNode[] = CONSOLE_DEFS.map((def, index) => {
-    const dist = 8.4;
-    const x = Math.cos(def.angle) * dist;
-    const z = Math.sin(def.angle) * dist;
+    const { x, z } = def;
+    const angle = Math.atan2(z, x);
+    const dist = Math.hypot(x, z);
     const cg = new THREE.Group();
     cg.position.set(x, 0, z);
     cg.lookAt(0, 0, 0);
 
     // Beveled terminal desk
-    const desk = new THREE.Mesh(new THREE.BoxGeometry(2.15, 1.45, 1.25), ironMat);
-    desk.position.y = 0.72;
+    const desk = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.5, 1.35), ironMat);
+    desk.position.y = 0.75;
     desk.castShadow = true;
     desk.receiveShadow = true;
     cg.add(desk);
 
     const screen = new THREE.Mesh(
-      new THREE.BoxGeometry(1.75, 0.72, 0.16),
-      new THREE.MeshStandardMaterial({ color: def.colorHex, emissive: def.colorHex, emissiveIntensity: 0.65, roughness: 0.2 })
+      new THREE.BoxGeometry(1.9, 0.76, 0.16),
+      new THREE.MeshStandardMaterial({ color: def.colorHex, emissive: def.colorHex, emissiveIntensity: 0.72, roughness: 0.2 })
     );
-    screen.position.set(0, 1.2, 0.56);
+    screen.position.set(0, 1.24, 0.58);
     screen.rotation.x = -0.35;
     cg.add(screen);
 
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 1.45, 8), ironMat);
-    pole.position.set(0, 2.0, -0.35);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 1.55, 8), ironMat);
+    pole.position.set(0, 2.05, -0.35);
     cg.add(pole);
 
     const beacon = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.42, 0),
-      new THREE.MeshStandardMaterial({ color: def.colorHex, emissive: def.colorHex, emissiveIntensity: 0.9, roughness: 0.2 })
+      new THREE.OctahedronGeometry(0.45, 0),
+      new THREE.MeshStandardMaterial({ color: def.colorHex, emissive: def.colorHex, emissiveIntensity: 1.0, roughness: 0.2 })
     );
-    beacon.position.set(0, 2.85, -0.35);
+    beacon.position.set(0, 2.95, -0.35);
     cg.add(beacon);
 
     // Glowing floor target ring (pulses bright gold when active sequence lock!)
     const targetRing = new THREE.Mesh(
-      new THREE.TorusGeometry(2.0, 0.16, 10, 32),
+      new THREE.TorusGeometry(2.05, 0.17, 10, 32),
       new THREE.MeshStandardMaterial({ color: '#fde047', emissive: '#f59e0b', emissiveIntensity: 0.2, roughness: 0.2 })
     );
     targetRing.rotation.x = Math.PI / 2;
@@ -204,24 +258,24 @@ export function createReactorArena(tex: ReactorTextures): ReactorArena {
 
     group.add(cg);
 
-    // Radial floor power cable linking core to console
+    // Radial floor power cable linking core gantry to console
     const cable = new THREE.Mesh(
-      new THREE.BoxGeometry(0.42, 0.12, dist - 2.6),
-      new THREE.MeshStandardMaterial({ color: def.colorHex, emissive: def.colorHex, emissiveIntensity: 0.25, roughness: 0.35 })
+      new THREE.BoxGeometry(0.46, 0.12, dist - 3.0),
+      new THREE.MeshStandardMaterial({ color: def.colorHex, emissive: def.colorHex, emissiveIntensity: 0.3, roughness: 0.35 })
     );
-    const mid = (dist + 2.4) / 2;
-    cable.position.set(Math.cos(def.angle) * mid, 0.04, Math.sin(def.angle) * mid);
-    cable.rotation.y = -def.angle + Math.PI / 2;
+    const mid = (dist + 2.6) / 2;
+    cable.position.set(Math.cos(angle) * mid, 0.04, Math.sin(angle) * mid);
+    cable.rotation.y = -angle + Math.PI / 2;
     group.add(cable);
 
     return { index, label: def.label, colorHex: def.colorHex, x, z, screen, beacon, targetRing, cable };
   });
 
-  // 4 Floor Steam Vent Overload Grates placed at N, E, S, W between consoles
+  // 4 Floor Steam Vent Overload Grates placed cleanly along cardinal lanes
   const vents: VentNode[] = [0, 1, 2, 3].map((index) => {
     const a = index * (Math.PI / 2);
-    const x = Math.cos(a) * 6.4;
-    const z = Math.sin(a) * 6.4;
+    const x = Math.cos(a) * (index % 2 === 0 ? 7.6 : 5.2);
+    const z = Math.sin(a) * (index % 2 === 0 ? 7.6 : 5.2);
     const vg = new THREE.Group();
     vg.position.set(x, 0.04, z);
 

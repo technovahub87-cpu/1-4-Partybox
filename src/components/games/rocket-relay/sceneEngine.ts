@@ -161,22 +161,26 @@ export function createRocketRelayEngine(options: {
   scene.environment = envTarget.texture;
   roomEnv.dispose();
 
-  const camera = new THREE.PerspectiveCamera(46, w / h, 0.5, 220);
+  const camera = new THREE.PerspectiveCamera(48, w / h, 0.5, 220);
   const updateCam = (cw: number, ch: number) => {
     camera.aspect = cw / Math.max(1, ch);
-    camera.fov = camera.aspect < 0.9 ? 58 : 46;
+    camera.fov = camera.aspect < 0.9 ? 62 : camera.aspect < 1.25 ? 52 : 46;
     camera.updateProjectionMatrix();
   };
   updateCam(w, h);
 
-  scene.add(new THREE.HemisphereLight('#a5c8ff', '#1e2c4a', 1.05));
-  const sun = new THREE.DirectionalLight('#fff2d6', 2.2);
-  sun.position.set(16, 26, 20);
+  scene.add(new THREE.HemisphereLight('#b8d4ff', '#162442', 1.1));
+  const sun = new THREE.DirectionalLight('#fff5db', 2.35);
+  sun.position.set(16, 28, 22);
   if (!isSoftwareGl) {
     sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024);
   }
   scene.add(sun);
+
+  const rimLight = new THREE.DirectionalLight('#38bdf8', 1.35);
+  rimLight.position.set(-18, 12, -22);
+  scene.add(rimLight);
 
   const textures = createRocketRelayTextures(renderer.capabilities.getMaxAnisotropy());
   const arena = createStadiumArena(textures);
@@ -420,8 +424,9 @@ export function createRocketRelayEngine(options: {
       emitHud();
     }
 
-    camera.position.set(camX - 10.5, 11.2, 20.5);
-    camera.lookAt(camX + 8.5, 1.0, 0);
+    const camBack = camera.aspect < 0.9 ? 29.5 : camera.aspect < 1.25 ? 26.5 : 24.5;
+    camera.position.set(camX - 13.0, camera.aspect < 0.9 ? 15.5 : 13.2, camBack);
+    camera.lookAt(camX + 6.5, 0.9, 0);
   };
 
   let rafId = 0;

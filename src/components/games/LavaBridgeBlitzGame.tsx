@@ -211,7 +211,7 @@ export const LavaBridgeBlitzGame: React.FC<ActiveGameProps> = ({
       <div className="relative z-30">
         <GameTopBar
           title="Lava Bridge Blitz"
-          subtitle="Follow jade rune slabs · Drag pad or WASD to run · Tap / Space to Vault"
+          subtitle="Follow jade tiles · Tap to vault"
           soundEnabled={soundEnabled}
           isPaused={paused}
           onToggleSound={onToggleSound}

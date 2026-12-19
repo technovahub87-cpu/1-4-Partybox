@@ -50,59 +50,115 @@ export function createRiftArena(textures: PortalPanicTextures): RiftArena {
     metalness: 0.9,
   });
 
-  // Floating sky-citadel hexagonal platform
-  const deck = new THREE.Mesh(new THREE.CylinderGeometry(12.8, 12.2, 1.4, 24), marbleMat);
+  // Floating sky-citadel tiered platform with beveled stone rim
+  const deck = new THREE.Mesh(new THREE.CylinderGeometry(12.8, 11.8, 1.4, 24), marbleMat);
   deck.position.y = -0.7;
   deck.receiveShadow = true;
   root.add(deck);
 
+  const subDeck = new THREE.Mesh(
+    new THREE.CylinderGeometry(10.6, 8.8, 1.2, 12),
+    new THREE.MeshStandardMaterial({ color: 0x261d4a, roughness: 0.72, metalness: 0.35 })
+  );
+  subDeck.position.y = -2.0;
+  root.add(subDeck);
+
   // Under-island crystalline spire base
   const spire = new THREE.Mesh(
-    new THREE.ConeGeometry(11.6, 12, 12).rotateX(Math.PI),
+    new THREE.ConeGeometry(10.2, 11.5, 12).rotateX(Math.PI),
     new THREE.MeshStandardMaterial({ color: 0x1e1840, roughness: 0.85, metalness: 0.2 })
   );
-  spire.position.y = -7.2;
+  spire.position.y = -8.0;
   root.add(spire);
 
-  // Brass perimeter rail ring
+  // Brass perimeter rail ring + decorative vertical stone fin pylons
   const rail = new THREE.Mesh(new THREE.TorusGeometry(12.75, 0.24, 10, 48).rotateX(Math.PI / 2), brassMat);
   rail.position.y = 0.2;
   root.add(rail);
 
+  // 4 Detached floating satellite islands connected by elevated arched sky-bridges
+  const satMat = new THREE.MeshStandardMaterial({ color: 0x2d2458, roughness: 0.76, metalness: 0.22 });
+  const satPositions: Array<[number, number, number]> = [
+    [-16.4, -0.8, -9.2],
+    [16.4, 0.6, -9.2],
+    [-16.2, -1.6, 8.8],
+    [16.2, -0.2, 8.8],
+  ];
+  for (let i = 0; i < satPositions.length; i++) {
+    const [sx, sy, sz] = satPositions[i];
+    const sg = new THREE.Group();
+    sg.position.set(sx, sy, sz);
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 2.8, 0.9, 8), marbleMat);
+    top.receiveShadow = true;
+    sg.add(top);
+    const under = new THREE.Mesh(new THREE.ConeGeometry(2.6, 5.2, 7).rotateX(Math.PI), satMat);
+    under.position.y = -3.0;
+    sg.add(under);
+    // Floating obelisk tower for strong vertical silhouette
+    const ob = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.55, 3.8 + (i % 2) * 1.4, 6), satMat);
+    ob.position.set(0, 2.1, -0.6);
+    sg.add(ob);
+    const crystal = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.45, 0),
+      new THREE.MeshBasicMaterial({ color: PORTAL_COLORS[i % 3] })
+    );
+    crystal.position.set(0, 4.4 + (i % 2) * 1.4, -0.6);
+    sg.add(crystal);
+    root.add(sg);
+
+    // Arched glowing sky-bridge linking satellite island to main citadel deck
+    const start = new THREE.Vector3(sx * 0.72, 0.05, sz * 0.72);
+    const end = new THREE.Vector3(sx * 0.88, sy + 0.35, sz * 0.88);
+    const mid = start.clone().lerp(end, 0.5);
+    mid.y += 1.4;
+    const bridgeCurve = new THREE.QuadraticBezierCurve3(start, mid, end);
+    const bridge = new THREE.Mesh(
+      new THREE.TubeGeometry(bridgeCurve, 12, 0.55, 6, false),
+      brassMat
+    );
+    root.add(bridge);
+  }
+
+  // Grand Rear Elevated Citadel Arch rising behind the arena for vertical framing
+  const archMat = new THREE.MeshStandardMaterial({ color: 0x3b2f6e, roughness: 0.55, metalness: 0.4 });
+  const rearArch = new THREE.Mesh(new THREE.TorusGeometry(9.2, 0.65, 8, 28, Math.PI), archMat);
+  rearArch.position.set(0, 1.2, -13.2);
+  root.add(rearArch);
+
   // Central Rift Reactor Core (score drop-off!)
-  const reactorBase = new THREE.Mesh(new THREE.CylinderGeometry(1.85, 2.35, 0.4, 16), brassMat);
-  reactorBase.position.y = 0.2;
+  const reactorBase = new THREE.Mesh(new THREE.CylinderGeometry(1.95, 2.55, 0.52, 12), brassMat);
+  reactorBase.position.y = 0.26;
   root.add(reactorBase);
 
   const dropRing = new THREE.Mesh(
-    new THREE.RingGeometry(2.0, 2.45, 32).rotateX(-Math.PI / 2),
+    new THREE.RingGeometry(2.15, 2.65, 32).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })
   );
   dropRing.position.y = 0.05;
   root.add(dropRing);
 
-  const reactorGyroA = new THREE.Mesh(new THREE.TorusGeometry(1.38, 0.12, 8, 24), brassMat);
-  reactorGyroA.position.y = 1.9;
+  const reactorGyroA = new THREE.Mesh(new THREE.TorusGeometry(1.45, 0.14, 8, 24), brassMat);
+  reactorGyroA.position.y = 2.15;
   root.add(reactorGyroA);
 
-  const reactorGyroB = new THREE.Mesh(new THREE.TorusGeometry(1.05, 0.1, 8, 20), brassMat);
-  reactorGyroB.position.y = 1.9;
+  const reactorGyroB = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.12, 8, 20), brassMat);
+  reactorGyroB.position.y = 2.15;
   root.add(reactorGyroB);
 
   const reactorCore = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.68, 0),
+    new THREE.OctahedronGeometry(0.76, 0),
     new THREE.MeshStandardMaterial({
       color: 0x38bdf8,
       emissive: 0x06b6d4,
-      emissiveIntensity: 1.1,
+      emissiveIntensity: 1.25,
       roughness: 0.15,
       metalness: 0.2,
     })
   );
-  reactorCore.position.y = 1.9;
+  reactorCore.position.y = 2.15;
   root.add(reactorCore);
 
-  // 3 Color-Linked Swirling Portal Pairs around the courtyard
+  // 3 Color-Linked Swirling Portal Pairs with tall Sky Beacons & linked energy arcs!
   const portalCoords = [
     { id: 0, pairId: 0, linkedId: 1, x: -9.4, z: -3.2 },
     { id: 1, pairId: 0, linkedId: 0, x: 9.4, z: 3.2 },
@@ -112,38 +168,88 @@ export function createRiftArena(textures: PortalPanicTextures): RiftArena {
     { id: 5, pairId: 2, linkedId: 4, x: 7.8, z: -6.2 },
   ];
 
+  const beaconMats: THREE.Material[] = [];
   for (const pc of portalCoords) {
     const col = PORTAL_COLORS[pc.pairId];
     const g = new THREE.Group();
     g.position.set(pc.x, 0, pc.z);
     g.lookAt(0, 0, 0);
 
-    const arch = new THREE.Mesh(new THREE.TorusGeometry(1.32, 0.2, 8, 20, Math.PI), brassMat);
-    arch.position.y = 1.15;
+    // Elevated portal plinth
+    const plinth = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.85, 0.34, 8), satMat);
+    plinth.position.y = 0.17;
+    g.add(plinth);
+
+    const arch = new THREE.Mesh(new THREE.TorusGeometry(1.42, 0.24, 10, 22, Math.PI), brassMat);
+    arch.position.y = 1.25;
     g.add(arch);
 
     const pMat = new THREE.MeshBasicMaterial({
       map: textures.vortexTex,
       color: col,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.95,
       side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    const vortex = new THREE.Mesh(new THREE.CircleGeometry(1.22, 24), pMat);
-    vortex.position.y = 1.25;
+    const vortex = new THREE.Mesh(new THREE.CircleGeometry(1.32, 24), pMat);
+    vortex.position.y = 1.35;
     g.add(vortex);
 
     const floorRing = new THREE.Mesh(
-      new THREE.RingGeometry(1.15, 1.48, 24).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.85, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })
+      new THREE.RingGeometry(1.22, 1.65, 24).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.92, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })
     );
-    floorRing.position.y = 0.05;
+    floorRing.position.y = 0.06;
     g.add(floorRing);
+
+    // Tall translucent vertical Portal Beacon pillar so color pairs read immediately
+    const bMat = new THREE.MeshBasicMaterial({
+      color: col,
+      transparent: true,
+      opacity: 0.22,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    beaconMats.push(bMat);
+    const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.95, 9.5, 12, 1, true), bMat);
+    beacon.position.y = 5.0;
+    g.add(beacon);
+
+    // Glowing keystone diamond perched atop each portal arch
+    const keystone = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.42, 0),
+      new THREE.MeshBasicMaterial({ color: col })
+    );
+    keystone.position.y = 3.15;
+    g.add(keystone);
 
     root.add(g);
     portals.push({ id: pc.id, pairId: pc.pairId, linkedId: pc.linkedId, x: pc.x, z: pc.z, color: col, vortex });
+  }
+
+  // Paired overhead translucent energy tether arcs linking matching color portals
+  for (let p = 0; p < 3; p++) {
+    const a = portalCoords[p * 2];
+    const b = portalCoords[p * 2 + 1];
+    const p1 = new THREE.Vector3(a.x, 3.2, a.z);
+    const p2 = new THREE.Vector3(b.x, 3.2, b.z);
+    const mid = new THREE.Vector3(0, 6.2 + p * 0.95, 0);
+    const tetherMat = new THREE.MeshBasicMaterial({
+      color: PORTAL_COLORS[p],
+      transparent: true,
+      opacity: 0.34,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    beaconMats.push(tetherMat);
+    const arc = new THREE.Mesh(
+      new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(p1, mid, p2), 20, 0.08, 6, false),
+      tetherMat
+    );
+    root.add(arc);
   }
 
   // 3 Patrolling Arcane Saw-Orb Hazards orbiting mid-ring
@@ -187,8 +293,11 @@ export function createRiftArena(textures: PortalPanicTextures): RiftArena {
       });
       marbleMat.dispose();
       brassMat.dispose();
+      satMat.dispose();
+      archMat.dispose();
       droneMat.dispose();
       hazardGlow.dispose();
+      for (const m of beaconMats) m.dispose();
     },
   };
 }

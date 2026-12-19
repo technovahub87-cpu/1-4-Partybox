@@ -281,7 +281,7 @@ export const MagmaSumoGame: React.FC<ActiveGameProps> = ({
       )}
 
       <div
-        className="flex min-w-[96px] sm:min-w-[112px] flex-col rounded-2xl border-2 px-2.5 py-1.5 shadow-md"
+        className="flex min-w-[82px] sm:min-w-[96px] flex-col rounded-xl border-2 px-2 py-1 shadow-md"
         style={{ backgroundColor: 'rgba(28, 12, 12, 0.9)', borderColor: pl.alive ? pl.color : '#64748b' }}
       >
         <div className="flex items-center justify-between gap-2 text-[11px] font-black text-white">
@@ -319,7 +319,7 @@ export const MagmaSumoGame: React.FC<ActiveGameProps> = ({
       <div className="relative z-30">
         <GameTopBar
           title="Magma Sumo"
-          subtitle="Drag pad or WASD to move · Tap to Feint · Hold Space to Charge Slam"
+          subtitle="Move & slam · Knock rivals out"
           soundEnabled={soundEnabled}
           isPaused={paused}
           onToggleSound={onToggleSound}

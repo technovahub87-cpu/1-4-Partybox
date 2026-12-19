@@ -217,39 +217,39 @@ export function createMagmaSumoEngine(options: MagmaSumoEngineOptions): MagmaSum
   scene.environment = envTarget.texture;
   roomEnv.dispose();
 
-  // Distinct low-tilted foundry battle camera
-  const camera = new THREE.PerspectiveCamera(42, w / h, 0.5, 190);
-  const baseCamPos = new THREE.Vector3(0, 17.5, 22.8);
-  const camTarget = new THREE.Vector3(0, 0.4, 0.5);
+  // Distinct foundry battle camera with generous edge/ring-out clearance
+  const camera = new THREE.PerspectiveCamera(45, w / h, 0.5, 190);
+  const baseCamPos = new THREE.Vector3(0, 20.5, 25.5);
+  const camTarget = new THREE.Vector3(0, 0.2, 0.3);
   const updateCamera = (cw: number, ch: number) => {
     const aspect = cw / Math.max(1, ch);
     camera.aspect = aspect;
     if (aspect < 0.85) {
-      baseCamPos.set(0, 26.5, 27.5);
-      camera.fov = 50;
+      baseCamPos.set(0, 30.0, 31.0);
+      camera.fov = 52;
     } else if (aspect < 1.2) {
-      baseCamPos.set(0, 20.5, 24.5);
-      camera.fov = 45;
+      baseCamPos.set(0, 24.0, 28.0);
+      camera.fov = 48;
     } else {
-      baseCamPos.set(0, 17.0, 22.2);
-      camera.fov = 42;
+      baseCamPos.set(0, 20.5, 25.5);
+      camera.fov = 45;
     }
     camera.updateProjectionMatrix();
   };
   updateCamera(w, h);
 
-  // Fiery volcanic foundry 3-point lighting
-  const hemi = new THREE.HemisphereLight('#ffb87a', '#7c1a0a', 1.05);
+  // Fiery volcanic foundry 3-point lighting with crisp rim separation
+  const hemi = new THREE.HemisphereLight('#ffc78f', '#7c1a0a', 1.12);
   scene.add(hemi);
 
-  const keyLight = new THREE.DirectionalLight('#ffd7a8', 2.25);
-  keyLight.position.set(14, 24, 14);
+  const keyLight = new THREE.DirectionalLight('#ffdfba', 2.35);
+  keyLight.position.set(14, 26, 15);
   if (!isSoftwareGl) {
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(1024, 1024);
     keyLight.shadow.camera.near = 4;
-    keyLight.shadow.camera.far = 65;
-    const d = 14.5;
+    keyLight.shadow.camera.far = 68;
+    const d = 15.5;
     keyLight.shadow.camera.left = -d;
     keyLight.shadow.camera.right = d;
     keyLight.shadow.camera.top = d;
@@ -258,8 +258,8 @@ export function createMagmaSumoEngine(options: MagmaSumoEngineOptions): MagmaSum
   }
   scene.add(keyLight);
 
-  const rimLight = new THREE.DirectionalLight('#ff6b2b', 1.25);
-  rimLight.position.set(-18, 9, -14);
+  const rimLight = new THREE.DirectionalLight('#ff8038', 1.65);
+  rimLight.position.set(-18, 12, -16);
   scene.add(rimLight);
 
   const textures = createMagmaSumoTextures(renderer.capabilities.getMaxAnisotropy());
