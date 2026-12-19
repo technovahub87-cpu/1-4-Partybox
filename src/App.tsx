@@ -870,9 +870,10 @@ export function App() {
           <GameResultOverlay
             gameTitle={GAMES_CATALOG.find((game) => game.id === activeGameId)?.title ?? 'Match'}
             result={remoteMatchResult}
+            showRemoteResult
             onPlayAgain={() => {}}
             onSurpriseNext={() => {}}
-            onBackToLobby={() => {}}
+            onBackToLobby={handleExitToLobby}
           />
         ) : renderPlayableGame())}
 
