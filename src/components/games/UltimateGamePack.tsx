@@ -71,6 +71,13 @@ export const UltimateGamePack: React.FC<ActiveGameProps> = (props) => {
   const simulationPlayerCount = soloVsAi ? 2 : playerCount;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stateRef = useRef<ArenaState>(makeState(simulationPlayerCount));
+  const rngRef = useRef(id.split('').reduce((seed, char) => Math.imul(seed ^ char.charCodeAt(0), 16777619) >>> 0, 2166136261));
+  const random = useCallback(() => {
+    let value = rngRef.current || 1;
+    value ^= value << 13; value ^= value >>> 17; value ^= value << 5;
+    rngRef.current = value >>> 0;
+    return rngRef.current / 4294967296;
+  }, []);
   const getArenaSnapshot = useCallback(() => stateRef.current, []);
   const inputsRef = useRef<Record<number, { x: number; y: number; action: boolean }>>({});
   const [result, setResult] = useState<MatchResult | null>(null);
@@ -135,7 +142,7 @@ export const UltimateGamePack: React.FC<ActiveGameProps> = (props) => {
     if (!p) return;
     const target = s.players.find((other, i) => i !== slot - 1 && other.alive && Math.hypot(other.x - p.x, other.y - p.y) < 155);
     if (id === 'crystal-heist') {
-      if (Math.hypot(p.x - s.object.x, p.y - s.object.y) < 115) { p.score += 3; s.object = { x: 70 + Math.random() * 820, y: 90 + Math.random() * 420 }; soundEngine.playPowerUp(); }
+      if (Math.hypot(p.x - s.object.x, p.y - s.object.y) < 115) { p.score += 3; s.object = { x: 70 + random() * 820, y: 90 + Math.random() * 420 }; soundEngine.playPowerUp(); }
       else p.boost = 0.9;
     } else if (id === 'orbital-knockout') {
       if (target) { target.x += Math.sign(target.x - p.x) * 115; target.y += Math.sign(target.y - p.y) * 90; target.boost = 1.2; p.score += 2; soundEngine.playClash(1.3); }
@@ -161,7 +168,7 @@ export const UltimateGamePack: React.FC<ActiveGameProps> = (props) => {
     } else if (id === 'skyhook-capture') {
       p.x = W / 2 + (Math.random() - 0.5) * 180; p.y = H / 2 + (Math.random() - 0.5) * 120; p.score += 3; soundEngine.playDash();
     }
-  }, [id, paused]);
+  }, [id, paused, random]);
 
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
@@ -308,10 +315,11 @@ export const UltimateGamePack: React.FC<ActiveGameProps> = (props) => {
     };
     raf=requestAnimationFrame(draw);
     return ()=>cancelAnimationFrame(raf);
-  }, [id, palette, playerCount, simulationPlayerCount, soloVsAi, paused, result, seed, finish]);
+  }, [id, palette, playerCount, simulationPlayerCount, soloVsAi, paused, result, seed, finish, random]);
 
   const reset = () => {
     stateRef.current = makeState(simulationPlayerCount);
+    rngRef.current = id.split('').reduce((value, char) => Math.imul(value ^ char.charCodeAt(0), 16777619) >>> 0, 2166136261) ^ (seed + 1);
     inputsRef.current = {};
     setResult(null); setPaused(false); setSeed((v)=>v+1);
   };
