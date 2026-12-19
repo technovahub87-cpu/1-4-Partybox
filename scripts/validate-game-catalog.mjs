@@ -30,9 +30,7 @@ const routes = new Map(
 const errors = [];
 const ids = new Set();
 
-if (games.length !== 60) {
-  errors.push(`Expected 60 catalog games, found ${games.length}.`);
-}
+if (games.length !== 70) {\n  errors.push(`Expected 70 catalog games, found ${games.length}.`);\n}
 
 for (const game of games) {
   if (ids.has(game.id)) errors.push(`Duplicate game id: ${game.id}`);
