@@ -63,11 +63,13 @@ function rounded(ctx: CanvasRenderingContext2D, x: number, y: number, w: number,
 }
 export const UltimateGamePack: React.FC<ActiveGameProps> = (props) => {
   const { gameId, playerCount, soundEnabled, onToggleSound, onExitLobby, onSurpriseNextGame, onMatchComplete } = props;
+  const soloVsAi = playerCount === 1 && !useOnlineRoomState().active;
+  const simulationPlayerCount = soloVsAi ? 2 : playerCount;
   const id = String(gameId);
   const palette = PALETTE[id];
   const room = useOnlineRoomState();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const stateRef = useRef<ArenaState>(makeState(playerCount));
+  const stateRef = useRef<ArenaState>(makeState(simulationPlayerCount));
   const inputsRef = useRef<Record<number, { x: number; y: number; action: boolean }>>({});
   const [result, setResult] = useState<MatchResult | null>(null);
   const [paused, setPaused] = useState(false);
@@ -97,7 +99,7 @@ export const UltimateGamePack: React.FC<ActiveGameProps> = (props) => {
     const entries = s.players.map((p, i) => ({
       slotId: (i + 1) as 1 | 2 | 3 | 4,
       name: `Player ${i + 1}`,
-      isAi: false,
+      isAi: soloVsAi && i === 1,
       colorHex: PLAYER_SLOTS[i].hex,
       scoreLabel:
         id === 'rocket-relay' ? `${Math.round(s.progress[i])}% relay` :
@@ -110,9 +112,10 @@ export const UltimateGamePack: React.FC<ActiveGameProps> = (props) => {
           : winnerIndex === i
       ),
     }));
-    const winningHumanIds = entries.filter((e) => e.isWinner).map((e) => e.slotId);
+    const winningHumanIds = entries.filter((e) => e.isWinner && !e.isAi).map((e) => e.slotId);
+    const aiWon = entries.some((e) => e.isWinner && e.isAi);
     const match: MatchResult = {
-      headline: winningHumanIds.length > 1 ? 'A Perfect Draw!' : `Player ${winningHumanIds[0]} Wins!`,
+      headline: aiWon ? 'AI Rival Wins!' : winningHumanIds.length > 1 ? 'A Perfect Draw!' : `Player ${winningHumanIds[0] ?? 1} Wins!`,
       subline: `${TITLES[id]} · Final score locked`,
       highlights: [`75-second arena`, 'Combo bonus', 'Host-synced result'],
       winningHumanIds,
@@ -121,7 +124,7 @@ export const UltimateGamePack: React.FC<ActiveGameProps> = (props) => {
     setResult(match);
     soundEngine.playVictory();
     onMatchComplete(match);
-  }, [id, onMatchComplete]);
+  }, [id, onMatchComplete, soloVsAi]);
 
   const triggerAction = useCallback((slot: number) => {
     const s = stateRef.current;
@@ -190,7 +193,20 @@ export const UltimateGamePack: React.FC<ActiveGameProps> = (props) => {
         s.tick += dt;
         s.timer = Math.max(0, s.timer - dt);
         s.players.forEach((p, i) => {
-          const input = inputsRef.current[i + 1] ?? { x: 0, y: 0, action: false };
+          let input = inputsRef.current[i + 1] ?? { x: 0, y: 0, action: false };
+          if (soloVsAi && i === 1) {
+            const target = id === 'neon-goal-rush' ? s.ball
+              : id === 'crystal-heist' || id === 'treasure-train' || id === 'portal-panic' ? s.object
+              : id === 'skyhook-capture' ? { x: W / 2, y: H / 2 }
+              : id === 'lava-bridge-blitz' || id === 'rocket-relay' ? { x: W - 70, y: 70 }
+              : { x: s.players[0].x, y: s.players[0].y };
+            const dx = target.x - p.x;
+            const dy = target.y - p.y;
+            const distance = Math.hypot(dx, dy) || 1;
+            const aggression = id === 'cannon-clash' || id === 'orbital-knockout' || id === 'shadow-tag' ? 1 : 0.82;
+            input = { x: Math.abs(dx) > 18 ? Math.sign(dx) * aggression : 0, y: Math.abs(dy) > 18 ? Math.sign(dy) * aggression : 0, action: false };
+            if (distance < 115 && Math.random() < 0.018) triggerAction(2);
+          }
           const speed = 205 * (p.boost > 0 ? 1.75 : 1);
           p.x = Math.max(45, Math.min(W - 45, p.x + input.x * speed * dt));
           p.y = Math.max(65, Math.min(H - 55, p.y + input.y * speed * dt));
@@ -290,10 +306,10 @@ export const UltimateGamePack: React.FC<ActiveGameProps> = (props) => {
     };
     raf=requestAnimationFrame(draw);
     return ()=>cancelAnimationFrame(raf);
-  }, [id, palette, playerCount, paused, result, seed, finish]);
+  }, [id, palette, playerCount, simulationPlayerCount, soloVsAi, paused, result, seed, finish]);
 
   const reset = () => {
-    stateRef.current = makeState(playerCount);
+    stateRef.current = makeState(simulationPlayerCount);
     inputsRef.current = {};
     setResult(null); setPaused(false); setSeed((v)=>v+1);
   };
