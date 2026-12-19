@@ -150,7 +150,17 @@ export type GameId =
   | 'ghost-busters-dash'
   | 'sky-gliders'
   | 'gem-miner-rush'
-  | 'meteor-shield';
+  | 'meteor-shield'
+  | 'crystal-heist'
+  | 'orbital-knockout'
+  | 'neon-goal-rush'
+  | 'lava-bridge-blitz'
+  | 'cannon-clash'
+  | 'shadow-tag'
+  | 'rocket-relay'
+  | 'portal-panic'
+  | 'treasure-train'
+  | 'skyhook-capture';
 
 export interface PartyGame {
   id: GameId;
@@ -162,13 +172,86 @@ export interface PartyGame {
   description: string;
   minPlayers: number;
   maxPlayers: number;
+  supportedPlayerCounts?: PlayerCount[];
   accentHex: string;
   cardBgHex: string;
   controlsSummary: string;
 }
 
 export const GAMES_CATALOG: PartyGame[] = [
-  // === 60 PLAYABLE GAMES ===
+  // === 10 NEW ULTIMATE ARENA GAMES — PRIORITY ROW ===
+  {
+    id: 'crystal-heist', title: 'Crystal Heist', category: 'Arena', vibe: 'Vault Raid',
+    status: 'playable', tagline: 'Steal the radiant core and bank it before rivals intercept you',
+    description: 'A high-speed crystal raid across a luminous vault arena. Collect shards, carry the core, use boost bursts and return treasure to score.',
+    minPlayers: 1, maxPlayers: 4, supportedPlayerCounts: [1, 2, 4], accentHex: '#31E6FF', cardBgHex: '#07172B',
+    controlsSummary: 'Move with your directional pad · ACT to burst, steal or bank the crystal',
+  },
+  {
+    id: 'orbital-knockout', title: 'Orbital Knockout', category: 'Arena', vibe: 'Zero-G Survival',
+    status: 'playable', tagline: 'Stay on the shrinking orbital ring and launch rivals into space',
+    description: 'A rotating zero-gravity arena with a shrinking perimeter, impact waves, last-player-standing scoring and escalating orbital hazards.',
+    minPlayers: 1, maxPlayers: 4, supportedPlayerCounts: [1, 2, 4], accentHex: '#C084FC', cardBgHex: '#100B2B',
+    controlsSummary: 'Steer around the orbit · ACT triggers a timed knockback pulse',
+  },
+  {
+    id: 'neon-goal-rush', title: 'Neon Goal Rush', category: 'Sports', vibe: 'Cyber Stadium',
+    status: 'playable', tagline: 'Blast the energy ball through the rival goal with turbo shots',
+    description: 'A neon-lit arena football showdown with a live energy ball, wall rebounds, team scoring, turbo strikes and dramatic goal bursts.',
+    minPlayers: 1, maxPlayers: 4, supportedPlayerCounts: [1, 2, 4], accentHex: '#22D3EE', cardBgHex: '#061B2C',
+    controlsSummary: 'Move to line up the energy ball · ACT fires a powerful shot',
+  },
+  {
+    id: 'lava-bridge-blitz', title: 'Lava Bridge Blitz', category: 'Action', vibe: 'Risk Run',
+    status: 'playable', tagline: 'Leap across a shifting bridge above a volcanic abyss',
+    description: 'Read the glowing bridge pattern, leap tile to tile, avoid collapsing plates and race to the far platform for bonus points.',
+    minPlayers: 1, maxPlayers: 4, supportedPlayerCounts: [1, 2, 4], accentHex: '#FB923C', cardBgHex: '#260C16',
+    controlsSummary: 'Move across the bridge · ACT jumps to the next tile',
+  },
+  {
+    id: 'cannon-clash', title: 'Cannon Clash', category: 'Arena', vibe: 'Siege Showdown',
+    status: 'playable', tagline: 'Outmaneuver rival crews and fire precision energy shells',
+    description: 'A tactical cannon arena with moving firing lanes, charged blasts, impact knockback, reload windows and precision-hit bonuses.',
+    minPlayers: 1, maxPlayers: 4, supportedPlayerCounts: [1, 2, 4], accentHex: '#FBBF24', cardBgHex: '#1C1420',
+    controlsSummary: 'Move to reposition · ACT fires a charged cannon blast',
+  },
+  {
+    id: 'shadow-tag', title: 'Shadow Tag', category: 'Action', vibe: 'Hunter Protocol',
+    status: 'playable', tagline: 'One hunter, three runners, and a role that changes every round',
+    description: 'A tense pursuit arena. The hunter tags runners for points while runners evade, use decoys and survive rotating hunter phases.',
+    minPlayers: 1, maxPlayers: 4, supportedPlayerCounts: [1, 2, 4], accentHex: '#A78BFA', cardBgHex: '#080F1D',
+    controlsSummary: 'Dodge and chase with your pad · ACT performs a close-range tag or dash',
+  },
+  {
+    id: 'rocket-relay', title: 'Rocket Relay', category: 'Sports', vibe: 'Turbo Team Race',
+    status: 'playable', tagline: 'Pass the boost baton and rocket your squad to the finish',
+    description: 'A team relay across a multi-lane sci-fi track with boost charges, baton hand-offs, moving gates and a photo-finish sprint.',
+    minPlayers: 1, maxPlayers: 4, supportedPlayerCounts: [1, 2, 4], accentHex: '#38BDF8', cardBgHex: '#091B2A',
+    controlsSummary: 'Steer along the track · ACT burns a rocket boost',
+  },
+  {
+    id: 'portal-panic', title: 'Portal Panic', category: 'Arena', vibe: 'Rift Rumble',
+    status: 'playable', tagline: 'Blink through unstable portals and snatch energy shards',
+    description: 'A portal arena with shifting rifts, timed teleports, moving hazards, shard combos and risk-reward routes.',
+    minPlayers: 1, maxPlayers: 4, supportedPlayerCounts: [1, 2, 4], accentHex: '#E879F9', cardBgHex: '#160B2C',
+    controlsSummary: 'Navigate the arena · ACT triggers a rift jump',
+  },
+  {
+    id: 'treasure-train', title: 'Treasure Train', category: 'Action', vibe: 'Gold Rush',
+    status: 'playable', tagline: 'Raid moving treasure wagons and escape with the biggest haul',
+    description: 'A moving armored treasure train crosses the arena. Collect gold, intercept wagons, steal bonus cargo and chain coin streaks.',
+    minPlayers: 1, maxPlayers: 4, supportedPlayerCounts: [1, 2, 4], accentHex: '#FACC15', cardBgHex: '#201306',
+    controlsSummary: 'Move beside the wagons · ACT grabs or snatches bonus cargo',
+  },
+  {
+    id: 'skyhook-capture', title: 'Skyhook Capture', category: 'Arena', vibe: 'Cloudfront Flag Run',
+    status: 'playable', tagline: 'Swing between floating platforms and seize the sky flag',
+    description: 'A vertical sky arena with hook points, aerial routes, floating platforms, a contested flag and capture streak bonuses.',
+    minPlayers: 1, maxPlayers: 4, supportedPlayerCounts: [1, 2, 4], accentHex: '#67E8F9', cardBgHex: '#081A2C',
+    controlsSummary: 'Move between platforms · ACT hooks, swings and captures the flag',
+  },
+
+  // === 60 EXISTING PLAYABLE GAMES ===
   {
     id: 'spinner-war',
     title: 'Spinner War',

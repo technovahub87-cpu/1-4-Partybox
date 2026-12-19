@@ -2094,5 +2094,43 @@ export const GameIcon: React.FC<GameIconProps> = ({
           <polygon points="62,114 84,108 90,126 74,138 56,130" fill="#FACC15" stroke="#090514" strokeWidth="2.8" strokeLinejoin="round" />
         </svg>
       );
+    default: {
+      const iconMeta: Record<string, { bg: string; glow: string; accent: string; label: string }> = {
+        'crystal-heist': { bg: '#07172B', glow: '#31E6FF', accent: '#7C5CFF', label: 'CRYSTAL HEIST' },
+        'orbital-knockout': { bg: '#100B2B', glow: '#C084FC', accent: '#F472B6', label: 'ORBITAL KNOCKOUT' },
+        'neon-goal-rush': { bg: '#061B2C', glow: '#22D3EE', accent: '#A3E635', label: 'NEON GOAL RUSH' },
+        'lava-bridge-blitz': { bg: '#260C16', glow: '#FB923C', accent: '#FDE047', label: 'LAVA BRIDGE' },
+        'cannon-clash': { bg: '#1C1420', glow: '#FBBF24', accent: '#FB7185', label: 'CANNON CLASH' },
+        'shadow-tag': { bg: '#080F1D', glow: '#A78BFA', accent: '#38BDF8', label: 'SHADOW TAG' },
+        'rocket-relay': { bg: '#091B2A', glow: '#38BDF8', accent: '#F472B6', label: 'ROCKET RELAY' },
+        'portal-panic': { bg: '#160B2C', glow: '#E879F9', accent: '#22D3EE', label: 'PORTAL PANIC' },
+        'treasure-train': { bg: '#201306', glow: '#FACC15', accent: '#FB923C', label: 'TREASURE TRAIN' },
+        'skyhook-capture': { bg: '#081A2C', glow: '#67E8F9', accent: '#F9A8D4', label: 'SKYHOOK CAPTURE' },
+      };
+      const meta = iconMeta[String(id)] ?? { bg: '#101827', glow: '#67E8F9', accent: '#F9A8D4', label: String(id).toUpperCase() };
+      return (
+        <svg viewBox="0 0 320 180" fill="none" className={className} aria-hidden="true">
+          <defs>
+            <linearGradient id={`ultimate-bg-${uid}`} x1="0" y1="0" x2="320" y2="180" gradientUnits="userSpaceOnUse">
+              <stop stopColor={meta.bg} /><stop offset="1" stopColor="#050814" />
+            </linearGradient>
+            <radialGradient id={`ultimate-core-${uid}`} cx="50%" cy="45%" r="60%">
+              <stop stopColor={meta.glow} /><stop offset="1" stopColor={meta.accent} />
+            </radialGradient>
+          </defs>
+          <rect width="320" height="180" fill={`url(#ultimate-bg-${uid})`} />
+          <path d="M0 142L80 104L160 142L240 104L320 142V180H0Z" fill={meta.accent} fillOpacity=".12" />
+          <path d="M0 36H320M0 72H320M0 108H320M64 0V180M128 0V180M192 0V180M256 0V180" stroke={meta.glow} strokeOpacity=".13" />
+          <ellipse cx="160" cy="94" rx="104" ry="57" stroke={meta.glow} strokeWidth="3" strokeOpacity=".65" />
+          <ellipse cx="160" cy="94" rx="74" ry="39" stroke={meta.accent} strokeWidth="2" strokeDasharray="8 7" />
+          <path d="M160 30L181 72L226 78L193 108L202 150L160 128L118 150L127 108L94 78L139 72Z" fill={`url(#ultimate-core-${uid})`} stroke="#FFFFFF" strokeWidth="2.5" />
+          <circle cx="160" cy="94" r="17" fill="#07111F" stroke="#FFFFFF" strokeWidth="2" />
+          <circle cx="160" cy="94" r="6" fill={meta.glow} />
+          <circle cx="70" cy="54" r="7" fill={meta.glow} /><circle cx="250" cy="132" r="8" fill={meta.accent} />
+          <path d="M26 155L54 139L82 155M238 25L264 40L294 24" stroke={meta.glow} strokeWidth="4" strokeLinecap="round" />
+          <text x="160" y="169" fill="#FFFFFF" fontSize="11" fontWeight="800" textAnchor="middle" letterSpacing="2">{meta.label}</text>
+        </svg>
+      );
+    }
   }
 };

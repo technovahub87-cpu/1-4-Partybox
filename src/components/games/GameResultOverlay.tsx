@@ -12,6 +12,7 @@ interface GameResultOverlayProps {
   onPlayAgain: () => void;
   onSurpriseNext: () => void;
   onBackToLobby: () => void;
+  showRemoteResult?: boolean;
 }
 
 export const GameResultOverlay: React.FC<GameResultOverlayProps> = ({
@@ -20,6 +21,7 @@ export const GameResultOverlay: React.FC<GameResultOverlayProps> = ({
   onPlayAgain,
   onSurpriseNext,
   onBackToLobby,
+  showRemoteResult = false,
 }) => {
   const {
     selectedMode,
@@ -37,6 +39,30 @@ export const GameResultOverlay: React.FC<GameResultOverlayProps> = ({
   const roomState = multiplayerService.getState();
   const isOnlineGuest = roomState.active && !roomState.isHost;
   const isOrphanedGuest = isOnlineGuest && roomState.status === 'error';
+
+  // A guest must never display a locally calculated winner/score. Wait for the
+  // host's authoritative match:complete packet, which is rendered by App.
+  if (isOnlineGuest && !isOrphanedGuest && !showRemoteResult) {
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className="fixed inset-0 z-40 flex items-center justify-center bg-[#141824]/75 px-5 text-center backdrop-blur-md"
+        style={{
+          paddingTop: 'max(1rem, var(--safe-area-inset-top, env(safe-area-inset-top, 0px)))',
+          paddingBottom: 'max(1rem, var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)))',
+        }}
+      >
+        <div className="w-full max-w-sm rounded-2xl border border-amber-500/45 bg-[#FAF7F0] p-6 text-[#141824] shadow-2xl">
+          <div className="text-3xl" aria-hidden="true">⌛</div>
+          <h2 className="mt-3 font-display text-xl font-extrabold">Match Finished</h2>
+          <p className="mt-2 text-sm font-medium text-slate-600">
+            Waiting for the host to confirm the final winner and score…
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   const is2v2 = selectedMode === '2v2';
   const isPartyActive = partyRun.active;
@@ -363,7 +389,7 @@ export const GameResultOverlay: React.FC<GameResultOverlayProps> = ({
         <button
           type="button"
           onClick={onBackToLobby}
-          disabled={isOnlineGuest && !isOrphanedGuest}
+          disabled={isOnlineGuest && !isOrphanedGuest && !showRemoteResult}
           className="mt-2.5 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-stone-900/12 bg-[#EAE4D7] px-4 py-2 text-sm font-semibold text-slate-800 transition-colors hover:bg-[#E1D9C8] cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
