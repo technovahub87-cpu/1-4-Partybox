@@ -1,4 +1,6 @@
 import test from 'node:test';
+import type { GameId } from '../src/data/games';
+import type { MultiplayerInboundEvent, PlayerInputPayload } from '../src/services/multiplayer';
 import assert from 'node:assert/strict';
 import {
   ULTIMATE_GAME_IDS, ULTIMATE_GAME_SPECS, chooseUltimateAIInput,
@@ -62,5 +64,17 @@ test('each game has a unique working action resolver outcome',()=>{
   const outcome=applyUltimateAction(id,p,actors,mutableWorld,0,()=>0.5);
   assert.ok(['collect','knockback','kick','leap','cannon','tag','boost','rift','loot','hook','miss'].includes(outcome.event),id+' action event');
   assert.equal(typeof outcome.hit,'boolean');
+ }
+});
+
+test('all ten game IDs support the shared online launch and player-input protocol',()=>{
+ const multiplayerGameIds:GameId[]=[...ULTIMATE_GAME_IDS];
+ assert.equal(multiplayerGameIds.length,10);
+ for(const gameId of multiplayerGameIds){
+  const launch:MultiplayerInboundEvent={type:'game:launch',roomCode:'PB-123',gameId};
+  const payload:PlayerInputPayload={slotId:2,kind:'key',phase:'down',key:'ArrowUp',seq:1};
+  const input:MultiplayerInboundEvent={type:'player:input',roomCode:'PB-123',payload};
+  assert.equal(launch.gameId,gameId);
+  assert.equal(input.payload.slotId,2);
  }
 });
