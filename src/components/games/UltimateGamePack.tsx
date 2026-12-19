@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { GameTopBar } from './GameTopBar';
+import { Ultimate3DArena } from './Ultimate3DArena';
 import { GameResultOverlay } from './GameResultOverlay';
 import { ActiveGameProps, MatchResult } from './types';
 import { PLAYER_SLOTS } from '../../data/games';
@@ -69,6 +70,7 @@ export const UltimateGamePack: React.FC<ActiveGameProps> = (props) => {
   const soloVsAi = playerCount === 1 && !room.active;
   const simulationPlayerCount = soloVsAi ? 2 : playerCount;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const getArenaSnapshot = useCallback(() => stateRef.current, []);
   const stateRef = useRef<ArenaState>(makeState(simulationPlayerCount));
   const inputsRef = useRef<Record<number, { x: number; y: number; action: boolean }>>({});
   const [result, setResult] = useState<MatchResult | null>(null);
@@ -329,7 +331,7 @@ export const UltimateGamePack: React.FC<ActiveGameProps> = (props) => {
         centerHud={<span className="rounded-lg border border-white/15 bg-black/30 px-3 py-1 text-xs font-bold text-cyan-100">{hud.time}s · {hud.message}</span>} />
       <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col justify-center gap-3 px-2 py-3">
         <div className="overflow-hidden rounded-2xl border border-white/15 shadow-[0_20px_70px_rgba(0,0,0,.55)]">
-          <canvas ref={canvasRef} width={W} height={H} className="block h-auto max-h-[62dvh] w-full object-contain" />
+          <canvas ref={canvasRef} width={W} height={H} className="hidden" aria-hidden="true" /><Ultimate3DArena gameId={id} palette={palette} getSnapshot={getArenaSnapshot} />
         </div>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {activeSlots.map((slotId)=>{
