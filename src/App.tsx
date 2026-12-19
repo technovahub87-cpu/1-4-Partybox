@@ -659,16 +659,25 @@ export function App() {
 
     switch (activeGameId) {
       case 'crystal-heist':
+        return <UltimateGamePack key={`crystal-${keySuffix}`} {...sharedProps} />;
       case 'orbital-knockout':
+        return <UltimateGamePack key={`orbital-${keySuffix}`} {...sharedProps} />;
       case 'neon-goal-rush':
+        return <UltimateGamePack key={`neon-goal-${keySuffix}`} {...sharedProps} />;
       case 'lava-bridge-blitz':
+        return <UltimateGamePack key={`lava-bridge-${keySuffix}`} {...sharedProps} />;
       case 'cannon-clash':
+        return <UltimateGamePack key={`cannon-${keySuffix}`} {...sharedProps} />;
       case 'shadow-tag':
+        return <UltimateGamePack key={`shadow-${keySuffix}`} {...sharedProps} />;
       case 'rocket-relay':
+        return <UltimateGamePack key={`rocket-${keySuffix}`} {...sharedProps} />;
       case 'portal-panic':
+        return <UltimateGamePack key={`portal-${keySuffix}`} {...sharedProps} />;
       case 'treasure-train':
+        return <UltimateGamePack key={`treasure-${keySuffix}`} {...sharedProps} />;
       case 'skyhook-capture':
-        return <UltimateGamePack key={`ultimate-${keySuffix}`} {...sharedProps} />;
+        return <UltimateGamePack key={`skyhook-${keySuffix}`} {...sharedProps} />;
       case 'spinner-war':
         return <SpinnerWarGame key={`sw-${keySuffix}`} {...sharedProps} />;
       case 'paint-fight':
