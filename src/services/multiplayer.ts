@@ -796,7 +796,7 @@ class MultiplayerService {
   }
 
   public sendPlayerInput(payload: Omit<PlayerInputPayload, 'seq'>): void {
-    if (!this.state.active) return;
+    if (!this.state.active || this.state.status !== 'playing') return;
     const packetPayload: PlayerInputPayload = {
       ...payload,
       seq: ++this.inputSeq,
@@ -940,10 +940,20 @@ class MultiplayerService {
       return () => {};
     }
 
+    const blockForeignInput = (event: Event) => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (isRemoteDispatchedEvent(e) || e.repeat) return;
+      if (isRemoteDispatchedEvent(e)) return;
       const slot = matchKeyToSlot(e.key);
       if (!slot) return;
+      if (slot !== this.state.localSlotId) {
+        blockForeignInput(e);
+        return;
+      }
+      if (e.repeat) return;
       this.sendPlayerInput({
         slotId: this.state.localSlotId,
         kind: 'key',
@@ -956,6 +966,10 @@ class MultiplayerService {
       if (isRemoteDispatchedEvent(e)) return;
       const slot = matchKeyToSlot(e.key);
       if (!slot) return;
+      if (slot !== this.state.localSlotId) {
+        blockForeignInput(e);
+        return;
+      }
       this.sendPlayerInput({
         slotId: this.state.localSlotId,
         kind: 'key',
@@ -988,6 +1002,10 @@ class MultiplayerService {
       if (isRemoteDispatchedEvent(e)) return;
       const slotId = detectPadSlot(e.target);
       if (!slotId) return;
+      if (slotId !== this.state.localSlotId) {
+        blockForeignInput(e);
+        return;
+      }
       activePointers.set(e.pointerId, slotId);
       const pad = (e.target as Element).closest('.corner-pad-round');
       const aim = pad ? computePadAim(pad, e.clientX, e.clientY) : { aimX: 0, aimY: 0 };
@@ -1004,6 +1022,10 @@ class MultiplayerService {
       if (isRemoteDispatchedEvent(e)) return;
       const slotId = activePointers.get(e.pointerId);
       if (!slotId) return;
+      if (slotId !== this.state.localSlotId) {
+        blockForeignInput(e);
+        return;
+      }
       const pad = document.querySelector(`.corner-pad-round.p${slotId}`);
       if (!pad) return;
       const aim = computePadAim(pad, e.clientX, e.clientY);
@@ -1020,6 +1042,11 @@ class MultiplayerService {
       if (isRemoteDispatchedEvent(e)) return;
       const slotId = activePointers.get(e.pointerId);
       if (!slotId) return;
+      if (slotId !== this.state.localSlotId) {
+        blockForeignInput(e);
+        activePointers.delete(e.pointerId);
+        return;
+      }
       activePointers.delete(e.pointerId);
       this.sendPlayerInput({
         slotId: this.state.localSlotId,
