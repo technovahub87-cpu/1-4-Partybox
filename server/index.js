@@ -178,6 +178,8 @@ wss.on('connection', (ws) => {
         maxPlayers,
         status: 'in_room',
         selectedGameId: null,
+        lastMatchCompleteSeq: 0,
+        completedMatchIds: new Set(),
         clients: new Map(),
       };
 
@@ -187,6 +189,7 @@ wss.on('connection', (ws) => {
         isHost: true,
         peerId,
         ready: true,
+        lastInputSeq: 0,
       });
 
       rooms.set(roomCode, room);
@@ -240,6 +243,7 @@ wss.on('connection', (ws) => {
         isHost: false,
         peerId,
         ready: true,
+        lastInputSeq: 0,
       });
       socketMeta.set(ws, { roomCode: code, slotId: openSlot, peerId });
       broadcastRoomState(room);
@@ -309,9 +313,28 @@ wss.on('connection', (ws) => {
     // 8. Relay match completion and host-authorized rematches
     if (type === 'match:complete') {
       if (!sender.isHost || !msg.result || typeof msg.result !== 'object') return;
+      // New clients provide stable matchId/seq values. Keep older clients
+      // compatible by assigning a relay-scoped envelope when those fields are absent.
+      const legacyPacket = msg.matchId === undefined && msg.seq === undefined;
+      const seq = legacyPacket ? room.lastMatchCompleteSeq + 1 : msg.seq;
+      const matchId = legacyPacket
+        ? `legacy-${room.roomCode}-${seq}`
+        : typeof msg.matchId === 'string'
+          ? msg.matchId.trim()
+          : '';
+      if (!matchId || matchId.length > 128) return;
+      if (!Number.isSafeInteger(seq) || seq <= room.lastMatchCompleteSeq) return;
+      if (room.completedMatchIds.has(matchId)) return;
+
+      // The relay is authoritative: accept each host completion once, in order,
+      // then broadcast the validated envelope (including to every guest).
+      room.lastMatchCompleteSeq = seq;
+      room.completedMatchIds.add(matchId);
       broadcastToOthers(room, ws, {
         type: 'match:complete',
         roomCode: room.roomCode,
+        matchId,
+        seq,
         result: msg.result,
       });
       return;
@@ -345,7 +368,13 @@ wss.on('connection', (ws) => {
     // 10. Relay Player Input (P1 - P4) to other players in the same room
     if (type === 'player:input' || type === 'player-input') {
       const incoming = msg.payload;
+      if (room.status !== 'playing') return;
       if (!incoming || typeof incoming !== 'object') return;
+      // Accept legacy clients that do not send a sequence number; enforce ordering when present.
+      if (incoming.seq !== undefined) {
+        if (!Number.isSafeInteger(incoming.seq) || incoming.seq <= (sender.lastInputSeq || 0)) return;
+        sender.lastInputSeq = incoming.seq;
+      }
       if (!['key', 'pad'].includes(incoming.kind)) return;
       if (!['down', 'move', 'up'].includes(incoming.phase)) return;
 

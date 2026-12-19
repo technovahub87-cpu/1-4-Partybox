@@ -50,7 +50,7 @@ export type MultiplayerInboundEvent =
   | { type: 'game:launch'; roomCode: string; gameId: GameId }
   | { type: 'game:exit_lobby'; roomCode: string }
   | { type: 'game:rematch'; roomCode: string; gameId: GameId }
-  | { type: 'match:complete'; roomCode: string; result: MatchResult }
+  | { type: 'match:complete'; roomCode: string; matchId: string; seq: number; result: MatchResult }
   | { type: 'player:input'; roomCode: string; payload: PlayerInputPayload };
 
 interface LoopbackRoomRecord {
@@ -112,6 +112,8 @@ type BroadcastPacket =
       channelType: 'match:complete';
       senderId: string;
       roomCode: string;
+      matchId: string;
+      seq: number;
       result: MatchResult;
     }
   | {
@@ -277,6 +279,9 @@ class MultiplayerService {
   private wsConnectTimer: number | null = null;
   private channel: BroadcastChannel | null = null;
   private inputSeq = 0;
+  private matchCompletionSeq = 0;
+  private receivedMatchCompletionSeqByRoom = new Map<string, number>();
+  private receivedMatchCompletionIdsByRoom = new Map<string, Set<string>>();
   private activeRemoteAimKey: Record<number, string | null> = {};
   private activeRemotePadIds: Record<number, boolean> = {};
 
@@ -710,16 +715,31 @@ class MultiplayerService {
   public syncMatchResult(result: MatchResult): void {
     if (!this.state.active || !this.state.isHost) return;
     const roomCode = this.state.roomCode;
+    const seq = ++this.matchCompletionSeq;
+    const matchId = `${this.peerId}-match-${Date.now()}-${seq}`;
     if (this.state.transport === 'websocket' && this.ws?.readyState === WebSocket.OPEN) {
-      this.sendWs({ type: 'match:complete', roomCode, result });
+      this.sendWs({ type: 'match:complete', roomCode, matchId, seq, result });
     } else if (this.state.transport === 'loopback') {
       this.postBroadcast({
         channelType: 'match:complete',
         senderId: this.peerId,
         roomCode,
+        matchId,
+        seq,
         result,
       });
     }
+  }
+
+  private acceptMatchCompletion(roomCode: string, matchId: string, seq: number): boolean {
+    const lastSeq = this.receivedMatchCompletionSeqByRoom.get(roomCode) ?? 0;
+    const receivedIds = this.receivedMatchCompletionIdsByRoom.get(roomCode) ?? new Set<string>();
+    if (!roomCode || !matchId || !Number.isSafeInteger(seq) || seq <= lastSeq) return false;
+    if (receivedIds.has(matchId)) return false;
+    this.receivedMatchCompletionSeqByRoom.set(roomCode, seq);
+    receivedIds.add(matchId);
+    this.receivedMatchCompletionIdsByRoom.set(roomCode, receivedIds);
+    return true;
   }
 
   public syncRematch(gameId: GameId): void {
@@ -796,7 +816,7 @@ class MultiplayerService {
   }
 
   public sendPlayerInput(payload: Omit<PlayerInputPayload, 'seq'>): void {
-    if (!this.state.active) return;
+    if (!this.state.active || this.state.status !== 'playing') return;
     const packetPayload: PlayerInputPayload = {
       ...payload,
       seq: ++this.inputSeq,
@@ -940,10 +960,20 @@ class MultiplayerService {
       return () => {};
     }
 
+    const blockForeignInput = (event: Event) => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (isRemoteDispatchedEvent(e) || e.repeat) return;
+      if (isRemoteDispatchedEvent(e)) return;
       const slot = matchKeyToSlot(e.key);
       if (!slot) return;
+      if (slot !== this.state.localSlotId) {
+        blockForeignInput(e);
+        return;
+      }
+      if (e.repeat) return;
       this.sendPlayerInput({
         slotId: this.state.localSlotId,
         kind: 'key',
@@ -956,6 +986,10 @@ class MultiplayerService {
       if (isRemoteDispatchedEvent(e)) return;
       const slot = matchKeyToSlot(e.key);
       if (!slot) return;
+      if (slot !== this.state.localSlotId) {
+        blockForeignInput(e);
+        return;
+      }
       this.sendPlayerInput({
         slotId: this.state.localSlotId,
         kind: 'key',
@@ -988,6 +1022,10 @@ class MultiplayerService {
       if (isRemoteDispatchedEvent(e)) return;
       const slotId = detectPadSlot(e.target);
       if (!slotId) return;
+      if (slotId !== this.state.localSlotId) {
+        blockForeignInput(e);
+        return;
+      }
       activePointers.set(e.pointerId, slotId);
       const pad = (e.target as Element).closest('.corner-pad-round');
       const aim = pad ? computePadAim(pad, e.clientX, e.clientY) : { aimX: 0, aimY: 0 };
@@ -1004,6 +1042,10 @@ class MultiplayerService {
       if (isRemoteDispatchedEvent(e)) return;
       const slotId = activePointers.get(e.pointerId);
       if (!slotId) return;
+      if (slotId !== this.state.localSlotId) {
+        blockForeignInput(e);
+        return;
+      }
       const pad = document.querySelector(`.corner-pad-round.p${slotId}`);
       if (!pad) return;
       const aim = computePadAim(pad, e.clientX, e.clientY);
@@ -1020,6 +1062,11 @@ class MultiplayerService {
       if (isRemoteDispatchedEvent(e)) return;
       const slotId = activePointers.get(e.pointerId);
       if (!slotId) return;
+      if (slotId !== this.state.localSlotId) {
+        blockForeignInput(e);
+        activePointers.delete(e.pointerId);
+        return;
+      }
       activePointers.delete(e.pointerId);
       this.sendPlayerInput({
         slotId: this.state.localSlotId,
@@ -1113,10 +1160,16 @@ class MultiplayerService {
       return;
     }
 
-    if (packet.channelType === 'match:complete' && packet.roomCode === this.state.roomCode) {
+    if (
+      packet.channelType === 'match:complete' &&
+      packet.roomCode === this.state.roomCode &&
+      this.acceptMatchCompletion(packet.roomCode, packet.matchId, packet.seq)
+    ) {
       this.emitInboundEvent({
         type: 'match:complete',
         roomCode: packet.roomCode,
+        matchId: packet.matchId,
+        seq: packet.seq,
         result: packet.result,
       });
       return;
@@ -1429,11 +1482,20 @@ class MultiplayerService {
       return;
     }
 
-    if (type === 'match:complete' && msg.result && typeof msg.result === 'object') {
+    if (
+      type === 'match:complete' &&
+      msg.result &&
+      typeof msg.result === 'object' &&
+      typeof msg.matchId === 'string' &&
+      Number.isSafeInteger(msg.seq) &&
+      this.acceptMatchCompletion(String(msg.roomCode ?? this.state.roomCode), msg.matchId, msg.seq as number)
+    ) {
       const code = String(msg.roomCode ?? this.state.roomCode);
       this.emitInboundEvent({
         type: 'match:complete',
         roomCode: code,
+        matchId: msg.matchId,
+        seq: msg.seq as number,
         result: msg.result as MatchResult,
       });
       return;

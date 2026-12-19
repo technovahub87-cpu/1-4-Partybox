@@ -167,9 +167,9 @@ export function App() {
 
   // Attach global remote input relay during active online gameplay
   useEffect(() => {
-    if (screen !== 'PLAYING' || !onlineRoom.active) return;
+    if (screen !== 'PLAYING' || !onlineRoom.active || onlineRoom.status !== 'playing') return;
     return multiplayerService.attachGameplayInputBridge();
-  }, [screen, onlineRoom.active]);
+  }, [screen, onlineRoom.active, onlineRoom.status, onlineRoom.localSlotId]);
 
 
   const handleToggleSound = useCallback(() => {
@@ -215,6 +215,10 @@ export function App() {
   }, []);
 
   const handleStartPartyRun = useCallback(() => {
+    if (onlineRoom.active && !onlineRoom.isHost) {
+      soundEngine.playLocked();
+      return;
+    }
     const queue = buildPartyQueue(4);
     if (queue.length === 0) return;
     soundEngine.playSurpriseWin();
@@ -230,24 +234,32 @@ export function App() {
     });
     setActiveGameId(queue[0]);
     setScreen('PLAYING');
-  }, []);
+  }, [onlineRoom.active, onlineRoom.isHost]);
 
   const handleBackToMain = useCallback(() => {
+    if (onlineRoom.active && !onlineRoom.isHost) {
+      soundEngine.playLocked();
+      return;
+    }
     soundEngine.playBack();
     if (onlineRoom.active) {
       multiplayerService.leaveRoom();
     }
     setScreen('MAIN');
-  }, [onlineRoom.active]);
+  }, [onlineRoom.active, onlineRoom.isHost]);
 
   const handleBackToPlayers = useCallback(() => {
+    if (onlineRoom.active && !onlineRoom.isHost) {
+      soundEngine.playLocked();
+      return;
+    }
     soundEngine.playBack();
     if (onlineRoom.active) {
       multiplayerService.leaveRoom();
     }
     setPartyRun(EMPTY_PARTY_RUN);
     setScreen('PLAYER_SELECT');
-  }, [onlineRoom.active]);
+  }, [onlineRoom.active, onlineRoom.isHost]);
 
   const handleLaunchGame = useCallback(
     (id: GameId) => {
@@ -269,14 +281,6 @@ export function App() {
 
   const handleExitToLobby = useCallback(() => {
     if (onlineRoom.active && !onlineRoom.isHost) {
-      if (onlineRoom.status === 'error') {
-        soundEngine.playBack();
-        multiplayerService.leaveRoom();
-        setPartyRun(EMPTY_PARTY_RUN);
-        setActiveGameId(null);
-        setScreen('PLAYER_SELECT');
-        return;
-      }
       soundEngine.playLocked();
       return;
     }
