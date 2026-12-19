@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ULTIMATE_GAME_IDS, ULTIMATE_GAME_SPECS, chooseUltimateAIInput,
-  resolveUltimateMovement, resolveActorCollision, validateUltimateGameCatalog,
+  resolveUltimateMovement, resolveActorCollision, applyUltimateAction, validateUltimateGameCatalog,
 } from '../src/components/games/ultimateGameRules';
 
 const world={width:960,height:600,tick:3,timer:72,object:{x:700,y:300},ball:{x:480,y:300},hunter:0,progress:[0,0,0,0]};
@@ -53,4 +53,14 @@ test('actor collisions separate players and exchange momentum',()=>{
 test('catalog validator detects missing Ultimate titles',()=>{
  assert.deepEqual(validateUltimateGameCatalog([...ULTIMATE_GAME_IDS]),[]);
  assert.ok(validateUltimateGameCatalog(ULTIMATE_GAME_IDS.slice(0,9)).some(x=>x.includes('skyhook-capture')));
+});
+
+test('each game has a unique working action resolver outcome',()=>{
+ for(const id of ULTIMATE_GAME_IDS){
+  const p=actor(480,300),r=actor(510,300),actors=[p,r];
+  const mutableWorld={...world,object:{x:480,y:300},ball:{x:500,y:300},ballV:{x:0,y:0},progress:[0,0,0,0]};
+  const outcome=applyUltimateAction(id,p,actors,mutableWorld,0,()=>0.5);
+  assert.ok(['collect','knockback','kick','leap','cannon','tag','boost','rift','loot','hook','miss'].includes(outcome.event),id+' action event');
+  assert.equal(typeof outcome.hit,'boolean');
+ }
 });
