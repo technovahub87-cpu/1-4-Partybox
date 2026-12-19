@@ -142,7 +142,7 @@ export const UltimateGamePack: React.FC<ActiveGameProps> = (props) => {
     if (!p) return;
     const target = s.players.find((other, i) => i !== slot - 1 && other.alive && Math.hypot(other.x - p.x, other.y - p.y) < 155);
     if (id === 'crystal-heist') {
-      if (Math.hypot(p.x - s.object.x, p.y - s.object.y) < 115) { p.score += 3; s.object = { x: 70 + random() * 820, y: 90 + Math.random() * 420 }; soundEngine.playPowerUp(); }
+      if (Math.hypot(p.x - s.object.x, p.y - s.object.y) < 115) { p.score += 3; s.object = { x: 70 + random() * 820, y: 90 + random() * 420 }; soundEngine.playPowerUp(); }
       else p.boost = 0.9;
     } else if (id === 'orbital-knockout') {
       if (target) { target.x += Math.sign(target.x - p.x) * 115; target.y += Math.sign(target.y - p.y) * 90; target.boost = 1.2; p.score += 2; soundEngine.playClash(1.3); }
@@ -164,9 +164,9 @@ export const UltimateGamePack: React.FC<ActiveGameProps> = (props) => {
     } else if (id === 'portal-panic') {
       p.x = p.x < W / 2 ? W - p.x : W - p.x; p.y = H - p.y; p.score += 1; soundEngine.playPowerUp();
     } else if (id === 'treasure-train') {
-      p.score += 2; s.object = { x: 100 + Math.random() * 760, y: 110 + Math.random() * 380 }; p.boost = 0.8; soundEngine.playBankPoints();
+      p.score += 2; s.object = { x: 100 + random() * 760, y: 110 + random() * 380 }; p.boost = 0.8; soundEngine.playBankPoints();
     } else if (id === 'skyhook-capture') {
-      p.x = W / 2 + (Math.random() - 0.5) * 180; p.y = H / 2 + (Math.random() - 0.5) * 120; p.score += 3; soundEngine.playDash();
+      p.x = W / 2 + (random() - 0.5) * 180; p.y = H / 2 + (random() - 0.5) * 120; p.score += 3; soundEngine.playDash();
     }
   }, [id, paused, random]);
 
@@ -214,17 +214,20 @@ export const UltimateGamePack: React.FC<ActiveGameProps> = (props) => {
             const distance = Math.hypot(dx, dy) || 1;
             const aggression = id === 'cannon-clash' || id === 'orbital-knockout' || id === 'shadow-tag' ? 1 : 0.82;
             input = { x: Math.abs(dx) > 18 ? Math.sign(dx) * aggression : 0, y: Math.abs(dy) > 18 ? Math.sign(dy) * aggression : 0, action: false };
-            if (distance < 115 && Math.random() < 0.018) triggerAction(2);
+            if (distance < 115 && random() < 0.018) triggerAction(2);
           }
           const speed = 205 * (p.boost > 0 ? 1.75 : 1);
-          p.x = Math.max(45, Math.min(W - 45, p.x + input.x * speed * dt));
-          p.y = Math.max(65, Math.min(H - 55, p.y + input.y * speed * dt));
+          const inputLength = Math.hypot(input.x, input.y);
+          const moveX = inputLength > 1 ? input.x / inputLength : input.x;
+          const moveY = inputLength > 1 ? input.y / inputLength : input.y;
+          p.x = Math.max(45, Math.min(W - 45, p.x + moveX * speed * dt));
+          p.y = Math.max(65, Math.min(H - 55, p.y + moveY * speed * dt));
           p.boost = Math.max(0, p.boost - dt);
           if (id === 'crystal-heist' && Math.hypot(p.x - s.object.x, p.y - s.object.y) < 42) {
-            p.score += 1; s.object = { x: 60 + Math.random() * 840, y: 80 + Math.random() * 430 };
+            p.score += 1; s.object = { x: 60 + random() * 840, y: 80 + random() * 430 };
           }
           if (id === 'treasure-train' && Math.hypot(p.x - s.object.x, p.y - s.object.y) < 48) {
-            p.score += 1; s.object = { x: 60 + Math.random() * 840, y: 80 + Math.random() * 430 };
+            p.score += 1; s.object = { x: 60 + random() * 840, y: 80 + random() * 430 };
           }
           if (id === 'neon-goal-rush' && Math.hypot(p.x - s.ball.x, p.y - s.ball.y) < 54) {
             s.ballV.x += input.x * 45; s.ballV.y += input.y * 45;
@@ -253,7 +256,7 @@ export const UltimateGamePack: React.FC<ActiveGameProps> = (props) => {
         }
         if (id === 'portal-panic') {
           s.object.x = W / 2 + Math.cos(s.tick * 1.3) * 280; s.object.y = H / 2 + Math.sin(s.tick * 1.7) * 180;
-          s.players.forEach((p) => { if (Math.hypot(p.x - s.object.x, p.y - s.object.y) < 45) { p.score += 1; s.object.x = Math.random() * W; } });
+          s.players.forEach((p) => { if (Math.hypot(p.x - s.object.x, p.y - s.object.y) < 45) { p.score += 1; s.object.x = random() * W; } });
         }
         if (id === 'lava-bridge-blitz') s.players.forEach((p, i) => { if (p.y < 78) { s.progress[i] = 100; p.score += 10; p.y = H - 80; } });
         if (id === 'rocket-relay' && s.progress.some((v) => v >= 100)) s.timer = Math.min(s.timer, 0.2);
