@@ -223,7 +223,14 @@ export const UltimateGamePack: React.FC<ActiveGameProps> = (props) => {
             if (Math.hypot(dx, dy) > limit) { p.alive = false; p.score = Math.max(0, p.score - 2); }
           }
           if (id === 'skyhook-capture' && Math.hypot(p.x - W / 2, p.y - H / 2) < 55) p.score += dt * 1.4;
-          if (id === 'rocket-relay') s.progress[i] = Math.min(100, s.progress[i] + dt * (p.boost > 0 ? 30 : 9));
+          if (id === 'rocket-relay') {
+            const route: Point[] = [{x:W-90,y:100},{x:W-90,y:H-100},{x:90,y:H-100},{x:90,y:100}];
+            const checkpoint = route[Math.min(3,Math.floor(s.progress[i]/25))];
+            if (Math.hypot(p.x-checkpoint.x,p.y-checkpoint.y)<58) {
+              s.progress[i]=Math.min(100,s.progress[i]+25);
+              soundEngine.playPowerUp();
+            }
+          }
         });
         for (let a = 0; a < s.players.length; a++) {
           for (let b = a + 1; b < s.players.length; b++) {
