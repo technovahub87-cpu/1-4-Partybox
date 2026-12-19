@@ -63,11 +63,11 @@ function rounded(ctx: CanvasRenderingContext2D, x: number, y: number, w: number,
 }
 export const UltimateGamePack: React.FC<ActiveGameProps> = (props) => {
   const { gameId, playerCount, soundEnabled, onToggleSound, onExitLobby, onSurpriseNextGame, onMatchComplete } = props;
-  const soloVsAi = playerCount === 1 && !useOnlineRoomState().active;
-  const simulationPlayerCount = soloVsAi ? 2 : playerCount;
   const id = String(gameId);
   const palette = PALETTE[id];
   const room = useOnlineRoomState();
+  const soloVsAi = playerCount === 1 && !room.active;
+  const simulationPlayerCount = soloVsAi ? 2 : playerCount;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stateRef = useRef<ArenaState>(makeState(simulationPlayerCount));
   const inputsRef = useRef<Record<number, { x: number; y: number; action: boolean }>>({});
