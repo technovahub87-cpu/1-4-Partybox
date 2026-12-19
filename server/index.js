@@ -349,8 +349,11 @@ wss.on('connection', (ws) => {
       const incoming = msg.payload;
       if (room.status !== 'playing') return;
       if (!incoming || typeof incoming !== 'object') return;
-      if (!Number.isSafeInteger(incoming.seq) || incoming.seq <= (sender.lastInputSeq || 0)) return;
-      sender.lastInputSeq = incoming.seq;
+      // Accept legacy clients that do not send a sequence number; enforce ordering when present.
+      if (incoming.seq !== undefined) {
+        if (!Number.isSafeInteger(incoming.seq) || incoming.seq <= (sender.lastInputSeq || 0)) return;
+        sender.lastInputSeq = incoming.seq;
+      }
       if (!['key', 'pad'].includes(incoming.kind)) return;
       if (!['down', 'move', 'up'].includes(incoming.phase)) return;
 
