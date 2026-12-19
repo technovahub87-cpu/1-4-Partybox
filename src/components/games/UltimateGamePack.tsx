@@ -9,7 +9,7 @@ import { soundEngine } from '../../utils/sound';
 import { chooseUltimateAIInput, resolveUltimateMovement, resolveActorCollision, applyUltimateAction, ULTIMATE_GAME_SPECS, type UltimateGameId } from './ultimateGameRules';
 
 type Point = { x: number; y: number };
-type Runner = { x: number; y: number; score: number; alive: boolean; boost: number; facing: number; vx: number; vy: number };
+type Runner = { x: number; y: number; score: number; alive: boolean; boost: number; facing: number; vx: number; vy: number; carrying: boolean };
 type ArenaState = { players: Runner[]; object: Point; timer: number; tick: number; ball: Point; ballV: Point; finished: boolean; hunter: number; progress: number[] };
 const W = 960;
 const H = 600;
@@ -54,7 +54,7 @@ const KEY_DIRS: Record<string, { slot: number; dx: number; dy: number }> = {
 function makeState(count: number): ArenaState {
   const starts: Point[] = [{ x: 140, y: 150 }, { x: 820, y: 450 }, { x: 820, y: 150 }, { x: 140, y: 450 }];
   return {
-    players: Array.from({ length: count }, (_, i) => ({ ...starts[i], score: 0, alive: true, boost: 0, facing: i % 2 ? -1 : 1, vx: 0, vy: 0 })),
+    players: Array.from({ length: count }, (_, i) => ({ ...starts[i], score: 0, alive: true, boost: 0, facing: i % 2 ? -1 : 1, vx: 0, vy: 0, carrying: false })),
     object: { x: W / 2 + 100, y: H / 2 }, timer: 75, tick: 0,
     ball: { x: W / 2, y: H / 2 }, ballV: { x: 0, y: 0 }, finished: false,
     hunter: 0, progress: Array.from({ length: count }, () => 0),
@@ -202,8 +202,14 @@ export const UltimateGamePack: React.FC<ActiveGameProps> = (props) => {
             width: W, height: H, tick: s.tick, timer: s.timer,
             object: s.object, ball: s.ball, hunter: s.hunter, progress: s.progress,
           });
-          if (id === 'crystal-heist' && Math.hypot(p.x - s.object.x, p.y - s.object.y) < 42) {
-            p.score += 1; s.object = { x: 60 + random() * 840, y: 80 + random() * 430 };
+          if (id === 'crystal-heist') {
+            const vaults: Point[] = [{x:140,y:150},{x:820,y:450},{x:820,y:150},{x:140,y:450}];
+            const vault = vaults[i] ?? vaults[0];
+            if (!p.carrying && Math.hypot(p.x-s.object.x,p.y-s.object.y)<42) {
+              p.carrying=true; s.object={x:60+random()*840,y:80+random()*430}; soundEngine.playPowerUp();
+            } else if (p.carrying && Math.hypot(p.x-vault.x,p.y-vault.y)<48) {
+              p.carrying=false; p.score+=5; soundEngine.playBankPoints();
+            }
           }
           if (id === 'treasure-train' && Math.hypot(p.x - s.object.x, p.y - s.object.y) < 48) {
             p.score += 1; s.object = { x: 60 + random() * 840, y: 80 + random() * 430 };
@@ -239,6 +245,10 @@ export const UltimateGamePack: React.FC<ActiveGameProps> = (props) => {
         if (id === 'shadow-tag') {
           if (s.tick > 0 && Math.floor(s.tick / 12) !== Math.floor((s.tick - dt) / 12)) s.hunter = (s.hunter + 1) % s.players.length;
           s.players.forEach((p, i) => { if (p.alive && i !== s.hunter) p.score += dt * 0.35; });
+        }
+        if (id === 'treasure-train') {
+          s.object.x = W / 2 + Math.sin(s.tick * 0.72) * 270;
+          s.object.y = H / 2 + Math.sin(s.tick * 0.43) * 92;
         }
         if (id === 'portal-panic') {
           s.object.x = W / 2 + Math.cos(s.tick * 1.3) * 280; s.object.y = H / 2 + Math.sin(s.tick * 1.7) * 180;
