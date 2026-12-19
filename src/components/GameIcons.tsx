@@ -2247,5 +2247,208 @@ export const GameIcon: React.FC<GameIconProps> = ({
           <path d="M160 66L165 86L182 80L168 95L182 110L164 103L160 122L155 103L138 110L151 95L138 80L155 86Z" fill="#FEF08A" stroke="#F97316" strokeWidth="2" />
         </svg>
       );
+
+    case 'lava-bridge-blitz':
+      return (
+        <svg viewBox="0 0 320 180" fill="none" className={className} aria-hidden="true">
+          <defs>
+            <linearGradient id={`lbb-lava-${uid}`} x1="0" y1="0" x2="0" y2="180" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#3B1115" />
+              <stop offset="55%" stopColor="#991B1B" />
+              <stop offset="100%" stopColor="#F97316" />
+            </linearGradient>
+          </defs>
+          <rect width="320" height="180" fill={`url(#lbb-lava-${uid})`} />
+          {/* Golden temple arch ahead */}
+          <rect x="116" y="22" width="16" height="58" rx="3" fill="#EAB308" stroke="#090514" strokeWidth="2.5" />
+          <rect x="188" y="22" width="16" height="58" rx="3" fill="#EAB308" stroke="#090514" strokeWidth="2.5" />
+          <rect x="108" y="14" width="104" height="16" rx="4" fill="#FACC15" stroke="#090514" strokeWidth="2.5" />
+          <polygon points="160,36 172,54 160,72 148,54" fill="#FDE047" stroke="#090514" strokeWidth="2.2" />
+          {/* Perspective segmented rune bridge */}
+          <polygon points="72,176 116,74 204,74 248,176" fill="#4B3B2B" stroke="#090514" strokeWidth="3" />
+          <rect x="86" y="128" width="44" height="24" rx="4" fill="#8C7356" stroke="#34D399" strokeWidth="2.8" />
+          <rect x="138" y="128" width="44" height="24" rx="4" fill="#9A3412" stroke="#FB923C" strokeWidth="2.2" transform="rotate(8 160 140)" />
+          <rect x="190" y="128" width="44" height="24" rx="4" fill="#8C7356" stroke="#34D399" strokeWidth="2.8" />
+          {/* Vaulting runners */}
+          <g transform="translate(108 106)">
+            <circle cx="0" cy="-10" r="11" fill="#FF3B5C" stroke="#090514" strokeWidth="2.4" />
+            <rect x="-12" y="-14" width="24" height="5" rx="2" fill="#3A2F26" />
+          </g>
+          <g transform="translate(212 102)">
+            <circle cx="0" cy="-10" r="11" fill="#2D8CFF" stroke="#090514" strokeWidth="2.4" />
+            <rect x="-12" y="-14" width="24" height="5" rx="2" fill="#3A2F26" />
+          </g>
+        </svg>
+      );
+
+    case 'rocket-relay':
+      return (
+        <svg viewBox="0 0 320 180" fill="none" className={className} aria-hidden="true">
+          <defs>
+            <linearGradient id={`rr-sky-${uid}`} x1="0" y1="0" x2="0" y2="180" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#0C1736" />
+              <stop offset="65%" stopColor="#1E3A6E" />
+              <stop offset="100%" stopColor="#1D4ED8" />
+            </linearGradient>
+          </defs>
+          <rect width="320" height="180" fill={`url(#rr-sky-${uid})`} />
+          {/* Glowing timing gate arch */}
+          <path d="M210 18V166M210 18H226V166" stroke="#FACC15" strokeWidth="8" strokeOpacity="0.45" />
+          <line x1="0" y1="74" x2="320" y2="74" stroke="#E2E8F0" strokeOpacity="0.45" strokeWidth="2.5" />
+          <line x1="0" y1="112" x2="320" y2="112" stroke="#E2E8F0" strokeOpacity="0.45" strokeWidth="2.5" />
+          <line x1="0" y1="150" x2="320" y2="150" stroke="#E2E8F0" strokeOpacity="0.45" strokeWidth="2.5" />
+          {/* Slipstream chevrons */}
+          <path d="M36 86L56 93L36 100M64 86L84 93L64 100" stroke="#38BDF8" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+          {/* Rocket sprinters with golden exhaust */}
+          <g transform="translate(150 60)">
+            <polygon points="-44,0 -10,-9 -10,9" fill="#FACC15" />
+            <circle cx="0" cy="0" r="14" fill="#FF3B5C" stroke="#090514" strokeWidth="2.6" />
+            <rect x="6" y="-4" width="18" height="6" rx="3" fill="#FDE047" stroke="#090514" strokeWidth="1.8" />
+          </g>
+          <g transform="translate(194 98)">
+            <polygon points="-48,0 -10,-10 -10,10" fill="#38BDF8" />
+            <circle cx="0" cy="0" r="14" fill="#2D8CFF" stroke="#090514" strokeWidth="2.6" />
+            <rect x="6" y="-4" width="18" height="6" rx="3" fill="#FDE047" stroke="#090514" strokeWidth="1.8" />
+          </g>
+          <g transform="translate(122 134)">
+            <polygon points="-38,0 -10,-8 -10,8" fill="#22C55E" />
+            <circle cx="0" cy="0" r="13" fill="#22C55E" stroke="#090514" strokeWidth="2.6" />
+          </g>
+        </svg>
+      );
+
+    case 'portal-panic':
+      return (
+        <svg viewBox="0 0 320 180" fill="none" className={className} aria-hidden="true">
+          <defs>
+            <radialGradient id={`pp-bg-${uid}`} cx="50%" cy="50%" r="72%">
+              <stop offset="0%" stopColor="#311B69" />
+              <stop offset="100%" stopColor="#0E0A24" />
+            </radialGradient>
+          </defs>
+          <rect width="320" height="180" fill={`url(#pp-bg-${uid})`} />
+          {/* Floating sky platform */}
+          <ellipse cx="160" cy="112" rx="126" ry="50" fill="#231D48" stroke="#EAB308" strokeWidth="3.5" />
+          {/* Linked Cyan & Magenta Portals */}
+          <ellipse cx="78" cy="100" rx="22" ry="34" fill="#06B6D4" fillOpacity="0.32" stroke="#06B6D4" strokeWidth="4.5" />
+          <ellipse cx="242" cy="100" rx="22" ry="34" fill="#EC4899" fillOpacity="0.32" stroke="#EC4899" strokeWidth="4.5" />
+          {/* Central Rift Reactor Core */}
+          <circle cx="160" cy="96" r="24" stroke="#EAB308" strokeWidth="4" />
+          <polygon points="160,68 176,96 160,124 144,96" fill="#38BDF8" stroke="#FFFFFF" strokeWidth="2.5" />
+          {/* Warping courier & golden shard */}
+          <path d="M98 96Q128 58 148 82" stroke="#38BDF8" strokeWidth="3" strokeDasharray="6 5" />
+          <circle cx="116" cy="126" r="12" fill="#FF3B5C" stroke="#090514" strokeWidth="2.4" />
+          <polygon points="116,96 124,108 116,120 108,108" fill="#FACC15" stroke="#090514" strokeWidth="2" />
+          <circle cx="206" cy="126" r="12" fill="#2D8CFF" stroke="#090514" strokeWidth="2.4" />
+        </svg>
+      );
+
+    case 'crystal-heist':
+      return (
+        <svg viewBox="0 0 320 180" fill="none" className={className} aria-hidden="true">
+          <defs>
+            <radialGradient id={`ch-bg-${uid}`} cx="50%" cy="50%" r="72%">
+              <stop offset="0%" stopColor="#14444A" />
+              <stop offset="100%" stopColor="#081A1E" />
+            </radialGradient>
+          </defs>
+          <rect width="320" height="180" fill={`url(#ch-bg-${uid})`} />
+          <polygon points="160,26 206,82 160,148 114,82" fill="#34D399" stroke="#ECFDF5" strokeWidth="4" />
+          <polygon points="160,26 184,82 160,148" fill="#10B981" fillOpacity="0.6" />
+          <line x1="20" y1="30" x2="145" y2="115" stroke="#FF3B5C" strokeWidth="4" strokeOpacity="0.8" />
+          <line x1="300" y1="36" x2="180" y2="118" stroke="#FF3B5C" strokeWidth="4" strokeOpacity="0.8" />
+          <rect x="24" y="128" width="44" height="32" rx="6" fill="#FF3B5C" stroke="#FACC15" strokeWidth="3" />
+          <rect x="252" y="128" width="44" height="32" rx="6" fill="#2D8CFF" stroke="#FACC15" strokeWidth="3" />
+          <circle cx="96" cy="126" r="14" fill="#FACC15" stroke="#090514" strokeWidth="2.8" />
+          <circle cx="224" cy="126" r="14" fill="#22C55E" stroke="#090514" strokeWidth="2.8" />
+        </svg>
+      );
+
+    case 'skyhook-capture':
+      return (
+        <svg viewBox="0 0 320 180" fill="none" className={className} aria-hidden="true">
+          <defs>
+            <linearGradient id={`sh-bg-${uid}`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#0EA5E9" />
+              <stop offset="100%" stopColor="#BAE6FD" />
+            </linearGradient>
+          </defs>
+          <rect width="320" height="180" fill={`url(#sh-bg-${uid})`} />
+          {/* Clouds */}
+          <ellipse cx="70" cy="158" rx="64" ry="18" fill="#FFFFFF" fillOpacity="0.85" />
+          <ellipse cx="250" cy="162" rx="70" ry="20" fill="#FFFFFF" fillOpacity="0.85" />
+          {/* 3 floating sky islands */}
+          <polygon points="18,122 92,122 72,152 38,152" fill="#64748B" stroke="#0F172A" strokeWidth="2.4" />
+          <rect x="16" y="114" width="78" height="12" rx="4" fill="#22C55E" stroke="#0F172A" strokeWidth="2.2" />
+          <polygon points="122,110 198,110 176,144 144,144" fill="#64748B" stroke="#0F172A" strokeWidth="2.4" />
+          <rect x="120" y="102" width="80" height="12" rx="4" fill="#4ADE80" stroke="#0F172A" strokeWidth="2.2" />
+          <polygon points="228,122 302,122 282,152 248,152" fill="#64748B" stroke="#0F172A" strokeWidth="2.4" />
+          <rect x="226" y="114" width="78" height="12" rx="4" fill="#22C55E" stroke="#0F172A" strokeWidth="2.2" />
+          {/* Overhead grapple buoy & cable */}
+          <ellipse cx="114" cy="28" rx="22" ry="12" fill="#F97316" stroke="#0F172A" strokeWidth="2.2" />
+          <circle cx="114" cy="48" r="8" stroke="#FACC15" strokeWidth="4" />
+          <line x1="114" y1="54" x2="72" y2="92" stroke="#FDE047" strokeWidth="3" />
+          <circle cx="72" cy="94" r="11" fill="#FF3B5C" stroke="#0F172A" strokeWidth="2.4" />
+          {/* Golden Sky Flag */}
+          <line x1="160" y1="102" x2="160" y2="54" stroke="#EAB308" strokeWidth="4" />
+          <polygon points="162,56 196,68 162,80" fill="#FACC15" stroke="#0F172A" strokeWidth="2" />
+        </svg>
+      );
+
+    case 'treasure-train':
+      return (
+        <svg viewBox="0 0 320 180" fill="none" className={className} aria-hidden="true">
+          <defs>
+            <linearGradient id={`tt-bg-${uid}`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#9A3412" />
+              <stop offset="100%" stopColor="#F59E0B" />
+            </linearGradient>
+          </defs>
+          <rect width="320" height="180" fill={`url(#tt-bg-${uid})`} />
+          {/* Mesas */}
+          <polygon points="18,148 50,74 104,74 134,148" fill="#7C2D12" />
+          <polygon points="186,148 220,62 280,62 310,148" fill="#92400E" />
+          {/* Rails */}
+          <rect x="0" y="148" width="320" height="10" fill="#1E293B" />
+          {/* Cargo Flatcar + Gold Crate */}
+          <rect x="26" y="112" width="126" height="24" rx="4" fill="#78350F" stroke="#0F172A" strokeWidth="3" />
+          <rect x="52" y="84" width="32" height="28" rx="3" fill="#FACC15" stroke="#713F12" strokeWidth="3" />
+          <circle cx="52" cy="142" r="10" fill="#334155" stroke="#FACC15" strokeWidth="2.5" />
+          <circle cx="126" cy="142" r="10" fill="#334155" stroke="#FACC15" strokeWidth="2.5" />
+          {/* Locomotive */}
+          <rect x="172" y="88" width="52" height="50" rx="4" fill="#B91C1C" stroke="#0F172A" strokeWidth="3" />
+          <rect x="220" y="100" width="66" height="36" rx="4" fill="#1E293B" stroke="#0F172A" strokeWidth="3" />
+          <rect x="256" y="68" width="18" height="34" fill="#334155" stroke="#0F172A" strokeWidth="2.5" />
+          <circle cx="256" cy="46" r="14" fill="#FEF3C7" fillOpacity="0.82" />
+          <circle cx="232" cy="40" r="11" fill="#FEF3C7" fillOpacity="0.65" />
+          <circle cx="198" cy="144" r="12" fill="#B91C1C" stroke="#FACC15" strokeWidth="2.5" />
+          <circle cx="264" cy="144" r="12" fill="#B91C1C" stroke="#FACC15" strokeWidth="2.5" />
+          {/* Hopper */}
+          <circle cx="116" cy="92" r="12" fill="#2D8CFF" stroke="#0F172A" strokeWidth="2.5" />
+        </svg>
+      );
+
+    case 'reactor-defuse':
+      return (
+        <svg viewBox="0 0 320 180" fill="none" className={className} aria-hidden="true">
+          <defs>
+            <radialGradient id={`rd-bg-${uid}`} cx="50%" cy="50%" r="72%">
+              <stop offset="0%" stopColor="#0C4A6E" />
+              <stop offset="100%" stopColor="#06121F" />
+            </radialGradient>
+          </defs>
+          <rect width="320" height="180" fill={`url(#rd-bg-${uid})`} />
+          <circle cx="160" cy="92" r="72" fill="#0F2942" stroke="#FACC15" strokeWidth="5" strokeDasharray="16 10" />
+          {/* Plasma Core */}
+          <rect x="142" y="34" width="36" height="114" rx="18" fill="#38BDF8" stroke="#E0F2FE" strokeWidth="4" />
+          <ellipse cx="160" cy="68" rx="44" ry="12" stroke="#EAB308" strokeWidth="5" />
+          <ellipse cx="160" cy="116" rx="44" ry="12" stroke="#EAB308" strokeWidth="5" />
+          {/* 4 colored console nodes */}
+          <circle cx="76" cy="52" r="16" fill="#FF3B5C" stroke="#FFFFFF" strokeWidth="3" />
+          <circle cx="244" cy="52" r="16" fill="#2D8CFF" stroke="#FFFFFF" strokeWidth="3" />
+          <circle cx="76" cy="134" r="16" fill="#22C55E" stroke="#FFFFFF" strokeWidth="3" />
+          <circle cx="244" cy="134" r="16" fill="#FACC15" stroke="#FFFFFF" strokeWidth="3" />
+        </svg>
+      );
   }
 };

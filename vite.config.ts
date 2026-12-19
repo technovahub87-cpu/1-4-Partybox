@@ -25,7 +25,7 @@ export default defineConfig(() => {
           name: 'Party Box 1-4',
           short_name: 'Party Box',
           description:
-            'A 1-2-3-4 player local and online multiplayer party arcade hub with 63 games, custom visuals, and Web Audio SFX.',
+            'A 1-2-3-4 player local and online multiplayer party arcade hub with 70 games, custom visuals, and Web Audio SFX.',
           theme_color: '#14072B',
           background_color: '#0B051A',
           display: 'standalone',

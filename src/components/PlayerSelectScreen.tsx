@@ -408,7 +408,7 @@ export const PlayerSelectScreen: React.FC<PlayerSelectScreenProps> = ({
                   Play Online · Create / Join Room
                 </h2>
                 <p className="mt-0.5 text-xs sm:text-sm text-slate-200/85 leading-snug">
-                  Host with a 5-character room code or join friends remotely across all 63 games.
+                  Host with a 5-character room code or join friends remotely across all 70 games.
                 </p>
               </div>
             </div>

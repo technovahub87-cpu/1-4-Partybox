@@ -69,6 +69,13 @@ import { MeteorShieldGame } from './components/games/MeteorShieldGame';
 import { CannonClashGame } from './components/games/CannonClashGame';
 import { ShadowTagGame } from './components/games/ShadowTagGame';
 import { MagmaSumoGame } from './components/games/MagmaSumoGame';
+import { LavaBridgeBlitzGame } from './components/games/LavaBridgeBlitzGame';
+import { RocketRelayGame } from './components/games/RocketRelayGame';
+import { PortalPanicGame } from './components/games/PortalPanicGame';
+import { CrystalHeistGame } from './components/games/CrystalHeistGame';
+import { SkyhookCaptureGame } from './components/games/SkyhookCaptureGame';
+import { TreasureTrainGame } from './components/games/TreasureTrainGame';
+import { ReactorDefuseGame } from './components/games/ReactorDefuseGame';
 import { GameModeProvider, PartyRunState } from './components/games/modeContext';
 import { MatchResult } from './components/games/types';
 import {
@@ -776,6 +783,20 @@ export function App() {
         return <ShadowTagGame key={`stg-${keySuffix}`} {...sharedProps} />;
       case 'magma-sumo':
         return <MagmaSumoGame key={`msu-${keySuffix}`} {...sharedProps} />;
+      case 'lava-bridge-blitz':
+        return <LavaBridgeBlitzGame key={`lbb-${keySuffix}`} {...sharedProps} />;
+      case 'rocket-relay':
+        return <RocketRelayGame key={`rkr-${keySuffix}`} {...sharedProps} />;
+      case 'portal-panic':
+        return <PortalPanicGame key={`ptp-${keySuffix}`} {...sharedProps} />;
+      case 'crystal-heist':
+        return <CrystalHeistGame key={`crh-${keySuffix}`} {...sharedProps} />;
+      case 'skyhook-capture':
+        return <SkyhookCaptureGame key={`shc-${keySuffix}`} {...sharedProps} />;
+      case 'treasure-train':
+        return <TreasureTrainGame key={`ttr-${keySuffix}`} {...sharedProps} />;
+      case 'reactor-defuse':
+        return <ReactorDefuseGame key={`rdf-${keySuffix}`} {...sharedProps} />;
       default:
         return null;
     }

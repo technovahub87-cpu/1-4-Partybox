@@ -153,7 +153,14 @@ export type GameId =
   | 'meteor-shield'
   | 'cannon-clash'
   | 'shadow-tag'
-  | 'magma-sumo';
+  | 'magma-sumo'
+  | 'lava-bridge-blitz'
+  | 'rocket-relay'
+  | 'portal-panic'
+  | 'crystal-heist'
+  | 'skyhook-capture'
+  | 'treasure-train'
+  | 'reactor-defuse';
 
 export interface PartyGame {
   id: GameId;
@@ -171,7 +178,7 @@ export interface PartyGame {
 }
 
 export const GAMES_CATALOG: PartyGame[] = [
-  // === 63 PLAYABLE GAMES ===
+  // === 70 PLAYABLE GAMES ===
   {
     id: 'spinner-war',
     title: 'Spinner War',
@@ -1114,6 +1121,111 @@ export const GAMES_CATALOG: PartyGame[] = [
     accentHex: '#F97316',
     cardBgHex: '#2A0F0E',
     controlsSummary: 'Drag pad (or WASD) to move · Tap to Feint · Hold Space to Charge Slam!',
+  },
+  {
+    id: 'lava-bridge-blitz',
+    title: 'Lava Bridge Blitz',
+    category: 'Action',
+    vibe: '3D Temple Collapse',
+    status: 'playable',
+    tagline: 'Memorize safe rune slabs & vault crumbling temple gaps over lava',
+    description:
+      'Sprint across an ancient volcanic temple bridge toward the Golden Idol! Watch the jade rune telegraph wave, leap crumbling traps, and snag emerald gems along the way.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#34D399',
+    cardBgHex: '#2D1216',
+    controlsSummary: 'Drag pad (or WASD) to run · Tap / Space to Vault across gaps!',
+  },
+  {
+    id: 'rocket-relay',
+    title: 'Rocket Relay',
+    category: 'Sports',
+    vibe: '3D Stadium Sprint',
+    status: 'playable',
+    tagline: 'Hit baton-pass timing gates & ride slipstreams to gold',
+    description:
+      'Race jetpack sprinters down a 4-lane dusk sky-stadium! Chain Perfect Baton Passes inside glowing gates and hit chevron slipstream pads for explosive rocket turbos.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#38BDF8',
+    cardBgHex: '#0F1B38',
+    controlsSummary: 'Tap pad / Space fast to sprint · Time taps inside glowing gates for Turbo!',
+  },
+  {
+    id: 'portal-panic',
+    title: 'Portal Panic',
+    category: 'Arena',
+    vibe: '3D Rift Delivery',
+    status: 'playable',
+    tagline: 'Warp through color-linked portals & deliver energy shards',
+    description:
+      'Dash around a floating crystalline sky-citadel dodging spinning sentinel orbs! Warp through matching Cyan, Magenta, and Gold portals for bonus points at the Center Rift Reactor.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#E879F9',
+    cardBgHex: '#130F2D',
+    controlsSummary: 'Drag pad (or WASD) to move · Tap / Space for Blink Dash!',
+  },
+  {
+    id: 'crystal-heist',
+    title: 'Crystal Heist',
+    category: 'Action',
+    vibe: '3D Vault Raid',
+    status: 'playable',
+    tagline: 'Raid glowing crystal vaults, tackle rivals & bank loot in your corner',
+    description:
+      'Sneak past sweeping laser guard drones inside a grand gilded vault! Grab shimmering emerald & diamond crystals, tackle rival thieves to steal their loot, and bank in your corner vault.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#34D399',
+    cardBgHex: '#0A2024',
+    controlsSummary: 'Drag pad (or WASD) to move · Tap / Space to Tackle rivals!',
+  },
+  {
+    id: 'skyhook-capture',
+    title: 'Skyhook Capture',
+    category: 'Action',
+    vibe: '3D Island Grapple',
+    status: 'playable',
+    tagline: 'Swing between floating sky islands & snatch the golden Sky Flag',
+    description:
+      'Launch brass grapple cables onto floating dirigible buoys high above the clouds! Pump your pendulum momentum across island gaps, steal the Sky Flag mid-air, and return to your beacon.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#38BDF8',
+    cardBgHex: '#0E2D4F',
+    controlsSummary: 'Hold & drag pad (or Space) to Grapple-Swing · Release to launch!',
+  },
+  {
+    id: 'treasure-train',
+    title: 'Treasure Train',
+    category: 'Action',
+    vibe: '3D Freight Hopper',
+    status: 'playable',
+    tagline: 'Hop speeding canyon train cars, duck low gantries & loot gold',
+    description:
+      'Sprint across riveted cargo flatcars roaring behind a golden-hour steam locomotive! Jump open car gaps, duck striped signal gantries, brace for sudden brake jolts, and grab gold & ruby crates.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#FACC15',
+    cardBgHex: '#431F10',
+    controlsSummary: 'Tap / Space to Jump · Drag down / S to Duck gantries!',
+  },
+  {
+    id: 'reactor-defuse',
+    title: 'Reactor Defuse',
+    category: 'Puzzle',
+    vibe: '3D Control Core',
+    status: 'playable',
+    tagline: 'Lock glowing sequence consoles, dodge steam vents & zap rivals',
+    description:
+      'Race rival engineers around a pulsing plasma containment core! Hit the active sequence console to stabilize the reactor, dodge erupting floor steam vents, and unleash EMP sabotage pulses.',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accentHex: '#38BDF8',
+    cardBgHex: '#0B192B',
+    controlsSummary: 'Drag pad (or WASD) to move · Tap / Space to Lock console or Zap!',
   },
 ];
 
