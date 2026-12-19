@@ -12,6 +12,7 @@ interface GameResultOverlayProps {
   onPlayAgain: () => void;
   onSurpriseNext: () => void;
   onBackToLobby: () => void;
+  showRemoteResult?: boolean;
 }
 
 export const GameResultOverlay: React.FC<GameResultOverlayProps> = ({
@@ -20,6 +21,7 @@ export const GameResultOverlay: React.FC<GameResultOverlayProps> = ({
   onPlayAgain,
   onSurpriseNext,
   onBackToLobby,
+  showRemoteResult = false,
 }) => {
   const {
     selectedMode,
@@ -40,7 +42,7 @@ export const GameResultOverlay: React.FC<GameResultOverlayProps> = ({
 
   // A guest must never display a locally calculated winner/score. Wait for the
   // host's authoritative match:complete packet, which is rendered by App.
-  if (isOnlineGuest && !isOrphanedGuest) {
+  if (isOnlineGuest && !isOrphanedGuest && !showRemoteResult) {
     return (
       <div
         role="status"
@@ -387,7 +389,7 @@ export const GameResultOverlay: React.FC<GameResultOverlayProps> = ({
         <button
           type="button"
           onClick={onBackToLobby}
-          disabled={isOnlineGuest && !isOrphanedGuest}
+          disabled={isOnlineGuest && !isOrphanedGuest && !showRemoteResult}
           className="mt-2.5 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-stone-900/12 bg-[#EAE4D7] px-4 py-2 text-sm font-semibold text-slate-800 transition-colors hover:bg-[#E1D9C8] cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
