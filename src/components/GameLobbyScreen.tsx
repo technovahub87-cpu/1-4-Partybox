@@ -67,6 +67,9 @@ function getCardPlayerBadge(
   selectedMode: GameModeId,
   selectedPlayers: PlayerCount
 ): string {
+  if (game.supportedPlayerCounts) {
+    return game.supportedPlayerCounts.map((count) => `${count}P`).join(' / ');
+  }
   if (game.maxPlayers <= 2) {
     if (selectedMode === '2v2') return '2P Duel';
     if (selectedPlayers > 2) return '1–2P Duel';
@@ -113,8 +116,9 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
   const visibleGames = useMemo(() => {
     return GAMES_CATALOG.filter((game) => {
       const categoryMatches = category === 'All' || game.category === category;
-      const playerCountMatches =
-        selectedPlayers >= game.minPlayers && selectedPlayers <= game.maxPlayers;
+      const playerCountMatches = game.supportedPlayerCounts
+        ? game.supportedPlayerCounts.includes(selectedPlayers)
+        : selectedPlayers >= game.minPlayers && selectedPlayers <= game.maxPlayers;
       return categoryMatches && playerCountMatches;
     });
   }, [category, selectedPlayers]);
@@ -124,8 +128,9 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
       GAMES_CATALOG.filter(
         (game) =>
           game.status === 'playable' &&
-          selectedPlayers >= game.minPlayers &&
-          selectedPlayers <= game.maxPlayers
+          (game.supportedPlayerCounts
+            ? game.supportedPlayerCounts.includes(selectedPlayers)
+            : selectedPlayers >= game.minPlayers && selectedPlayers <= game.maxPlayers)
       ).length,
     [selectedPlayers]
   );
