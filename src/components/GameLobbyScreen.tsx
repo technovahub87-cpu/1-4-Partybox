@@ -120,8 +120,14 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
   }, [category, selectedPlayers]);
 
   const totalPlayableCount = useMemo(
-    () => GAMES_CATALOG.filter((g) => g.status === 'playable').length,
-    []
+    () =>
+      GAMES_CATALOG.filter(
+        (game) =>
+          game.status === 'playable' &&
+          selectedPlayers >= game.minPlayers &&
+          selectedPlayers <= game.maxPlayers
+      ).length,
+    [selectedPlayers]
   );
   const playableCount = useMemo(
     () => visibleGames.filter((g) => g.status === 'playable').length,
