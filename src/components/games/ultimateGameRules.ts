@@ -6,7 +6,7 @@ export type UltimateGameId = typeof ULTIMATE_GAME_IDS[number];
 export type ArenaPoint = { x:number; y:number };
 export type ArenaActor = ArenaPoint & { score:number; alive:boolean; boost:number; facing:number };
 export type ArenaInput = { x:number; y:number; action:boolean };
-export type ArenaWorld = { width:number; height:number; tick:number; timer:number; object:ArenaPoint; ball:ArenaPoint; hunter:number; progress:number[] };
+export type ArenaWorld = { width:number; height:number; tick:number; timer:number; object:ArenaPoint; ball:ArenaPoint; ballV?:ArenaPoint; hunter:number; progress:number[] };
 
 export interface UltimateGameSpec {
   title:string; objective:string; action:string; win:string; ai:'collector'|'duelist'|'striker'|'runner'|'hunter'|'courier'|'rider'|'raider'|'interceptor'|'capturer';
@@ -88,4 +88,48 @@ export function validateUltimateGameCatalog(ids:readonly string[]):string[] {
  const errors:string[]=[];
  for(const id of ULTIMATE_GAME_IDS){if(!ids.includes(id))errors.push('Missing game: '+id);if(!ULTIMATE_GAME_SPECS[id])errors.push('Missing mechanics: '+id);}
  return errors;
+}
+
+export interface UltimateActionResult { hit:boolean; event:'collect'|'knockback'|'kick'|'leap'|'cannon'|'tag'|'boost'|'rift'|'loot'|'hook'|'miss'; }
+export function applyUltimateAction(gameId:UltimateGameId, actor:ArenaActor, players:ArenaActor[], world:ArenaWorld, actorIndex:number, random:()=>number):UltimateActionResult {
+ const nearest=players.map((p,i)=>({p,i,d:Math.hypot(p.x-actor.x,p.y-actor.y)})).filter(x=>x.i!==actorIndex&&x.p.alive).sort((a,b)=>a.d-b.d)[0];
+ const relocate=()=>{world.object.x=70+random()*(world.width-140);world.object.y=85+random()*(world.height-170);};
+ switch(gameId){
+  case 'crystal-heist':
+   if(Math.hypot(actor.x-world.object.x,actor.y-world.object.y)<130){actor.score+=3;relocate();return {hit:true,event:'collect'};}
+   actor.boost=1.0;return {hit:false,event:'miss'};
+  case 'orbital-knockout':
+   if(nearest&&nearest.d<175){const dx=nearest.p.x-actor.x,dy=nearest.p.y-actor.y,d=Math.hypot(dx,dy)||1;nearest.p.x=clamp(nearest.p.x+dx/d*125,45,world.width-45);nearest.p.y=clamp(nearest.p.y+dy/d*105,65,world.height-55);nearest.p.boost=1.1;actor.score+=2;return {hit:true,event:'knockback'};}
+   actor.boost=.55;return {hit:false,event:'miss'};
+  case 'neon-goal-rush':{
+   const dx=world.ball.x-actor.x,dy=world.ball.y-actor.y,d=Math.hypot(dx,dy)||1;
+   if(d<190){const velocity=world.ballV??{x:0,y:0};velocity.x+=dx/d*250;velocity.y+=dy/d*180;world.ballV=velocity;return {hit:true,event:'kick'};}
+   return {hit:false,event:'miss'};
+  }
+  case 'lava-bridge-blitz':{
+   const lane=Math.floor(actor.x/95),row=Math.floor(actor.y/85),phase=Math.floor(world.tick*1.5);
+   const safe=((lane*7+row*11+phase*3)%5)!==0;
+   actor.y=clamp(actor.y-105,65,world.height-55);
+   if(safe){actor.score+=2;world.progress[actorIndex]=Math.min(100,world.progress[actorIndex]+16);return {hit:true,event:'leap'};}
+   actor.y=clamp(actor.y+170,65,world.height-55);world.progress[actorIndex]=Math.max(0,world.progress[actorIndex]-4);return {hit:false,event:'miss'};
+  }
+  case 'cannon-clash':
+   if(nearest&&nearest.d<360){const dx=nearest.p.x-actor.x,dy=nearest.p.y-actor.y,d=Math.hypot(dx,dy)||1;nearest.p.x=clamp(nearest.p.x+dx/d*75,45,world.width-45);nearest.p.y=clamp(nearest.p.y+dy/d*75,65,world.height-55);nearest.p.boost=.7;actor.score+=3;return {hit:true,event:'cannon'};}
+   return {hit:false,event:'miss'};
+  case 'shadow-tag':
+   if(actorIndex===world.hunter&&nearest&&nearest.d<145){nearest.p.alive=false;actor.score+=4;return {hit:true,event:'tag'};}
+   actor.boost=.8;return {hit:false,event:'miss'};
+  case 'rocket-relay':
+   actor.boost=1.8;world.progress[actorIndex]=Math.min(100,world.progress[actorIndex]+18);return {hit:true,event:'boost'};
+  case 'portal-panic':
+   actor.x=actor.x<world.width/2?world.width-90:90;actor.y=clamp(world.height-actor.y,65,world.height-55);actor.score+=1;return {hit:true,event:'rift'};
+  case 'treasure-train':
+   if(Math.hypot(actor.x-world.object.x,actor.y-world.object.y)<170){actor.score+=3;relocate();actor.boost=.65;return {hit:true,event:'loot'};}
+   actor.boost=.7;return {hit:false,event:'miss'};
+  case 'skyhook-capture':{
+   const dx=world.width/2-actor.x,dy=world.height/2-actor.y,d=Math.hypot(dx,dy)||1;
+   actor.x=clamp(actor.x+dx/d*125,45,world.width-45);actor.y=clamp(actor.y+dy/d*100,65,world.height-55);
+   actor.score+=1;return {hit:true,event:'hook'};
+  }
+ }
 }
