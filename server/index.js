@@ -323,10 +323,6 @@ wss.on('connection', (ws) => {
       // then broadcast the validated envelope (including to every guest).
       room.lastMatchCompleteSeq = seq;
       room.completedMatchIds.add(matchId);
-      if (room.completedMatchIds.size > 100) {
-        const oldest = room.completedMatchIds.values().next().value;
-        room.completedMatchIds.delete(oldest);
-      }
       broadcastToOthers(room, ws, {
         type: 'match:complete',
         roomCode: room.roomCode,
