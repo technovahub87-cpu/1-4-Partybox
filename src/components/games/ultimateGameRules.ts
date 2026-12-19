@@ -4,7 +4,7 @@ export const ULTIMATE_GAME_IDS = [
 ] as const;
 export type UltimateGameId = typeof ULTIMATE_GAME_IDS[number];
 export type ArenaPoint = { x:number; y:number };
-export type ArenaActor = ArenaPoint & { score:number; alive:boolean; boost:number; facing:number };
+export type ArenaActor = ArenaPoint & { score:number; alive:boolean; boost:number; facing:number; carrying?:boolean };
 export type ArenaInput = { x:number; y:number; action:boolean };
 export type ArenaWorld = { width:number; height:number; tick:number; timer:number; object:ArenaPoint; ball:ArenaPoint; ballV?:ArenaPoint; hunter:number; progress:number[] };
 
@@ -32,7 +32,8 @@ export function chooseUltimateAIInput(gameId:UltimateGameId, self:ArenaActor, pl
  const rival=players.filter(p=>p!==self&&p.alive).sort((a,b)=>Math.hypot(a.x-self.x,a.y-self.y)-Math.hypot(b.x-self.x,b.y-self.y))[0];
  let target:ArenaPoint;
  switch(spec.ai){
-  case 'collector': case 'raider': target=world.object; break;
+  case 'collector': target=self.carrying ? ([{x:140,y:150},{x:820,y:450},{x:820,y:150},{x:140,y:450}][players.indexOf(self)] ?? {x:140,y:150}) : world.object; break;
+  case 'raider': target=world.object; break;
   case 'striker': target={x:world.ball.x,y:world.ball.y}; break;
   case 'runner': case 'courier': target={x:world.width-65,y:65}; break;
   case 'capturer': target={x:world.width/2,y:world.height/2}; break;
@@ -95,9 +96,12 @@ export function applyUltimateAction(gameId:UltimateGameId, actor:ArenaActor, pla
  const nearest=players.map((p,i)=>({p,i,d:Math.hypot(p.x-actor.x,p.y-actor.y)})).filter(x=>x.i!==actorIndex&&x.p.alive).sort((a,b)=>a.d-b.d)[0];
  const relocate=()=>{world.object.x=70+random()*(world.width-140);world.object.y=85+random()*(world.height-170);};
  switch(gameId){
-  case 'crystal-heist':
-   if(Math.hypot(actor.x-world.object.x,actor.y-world.object.y)<130){actor.score+=3;relocate();return {hit:true,event:'collect'};}
-   actor.boost=1.0;return {hit:false,event:'miss'};
+  case 'crystal-heist':{
+   const vault=[{x:140,y:150},{x:820,y:450},{x:820,y:150},{x:140,y:450}][actorIndex] ?? {x:140,y:150};
+   if(actor.carrying && Math.hypot(actor.x-vault.x,actor.y-vault.y)<105){actor.carrying=false;actor.score+=5;return {hit:true,event:'collect'};}
+   if(!actor.carrying && Math.hypot(actor.x-world.object.x,actor.y-world.object.y)<105){actor.carrying=true;relocate();return {hit:true,event:'collect'};}
+   actor.boost=.8;return {hit:false,event:'miss'};
+  }
   case 'orbital-knockout':
    if(nearest&&nearest.d<175){const dx=nearest.p.x-actor.x,dy=nearest.p.y-actor.y,d=Math.hypot(dx,dy)||1;nearest.p.x=clamp(nearest.p.x+dx/d*125,45,world.width-45);nearest.p.y=clamp(nearest.p.y+dy/d*105,65,world.height-55);nearest.p.boost=1.1;actor.score+=2;return {hit:true,event:'knockback'};}
    actor.boost=.55;return {hit:false,event:'miss'};
