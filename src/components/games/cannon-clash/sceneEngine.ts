@@ -179,8 +179,6 @@ function getActiveSlots(mode: GameModeId): Array<{ slot: PlayerSlot; team: 'A' |
       return [
         { slot: byId(1), team: 'A', isAi: false },
         { slot: byId(2), team: 'B', isAi: true },
-        { slot: byId(3), team: 'A', isAi: true },
-        { slot: byId(4), team: 'B', isAi: true },
       ];
     case '2p':
       return [
@@ -212,7 +210,7 @@ function getActiveSlots(mode: GameModeId): Array<{ slot: PlayerSlot; team: 'A' |
 }
 
 function getSlotSpawn(slotId: number, mode: GameModeId): THREE.Vector3 {
-  if (mode === '2p') {
+  if (mode === '1p' || mode === '2p') {
     return slotId === 1
       ? new THREE.Vector3(-8.8, 0, 5.2)
       : new THREE.Vector3(8.8, 0, -5.2);

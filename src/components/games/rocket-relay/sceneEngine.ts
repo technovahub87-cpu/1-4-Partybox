@@ -94,8 +94,6 @@ function getSlots(mode: GameModeId) {
       return [
         { slot: byId(1), team: 'A' as const, isAi: false },
         { slot: byId(2), team: 'B' as const, isAi: true },
-        { slot: byId(3), team: 'A' as const, isAi: true },
-        { slot: byId(4), team: 'B' as const, isAi: true },
       ];
     case '2p':
       return [
@@ -192,7 +190,7 @@ export function createRocketRelayEngine(options: {
 
   const slotConfigs = getSlots(mode);
   const racers: Racer[] = slotConfigs.map((cfg, idx) => {
-    const lane = idx;
+    const lane = slotConfigs.length === 2 ? idx + 1 : idx;
     const z = (lane - 1.5) * LANE_WIDTH;
     const rig = createSprinterRig(cfg.slot.hex, textures);
     rig.root.position.set(0, 0, z);
@@ -391,9 +389,12 @@ export function createRocketRelayEngine(options: {
             }
           }
 
-          // Smooth auto-cruise floor so every lane moves dynamically
-          const baseCruise = r.turboTimer > 0 ? 22.5 : 10.5;
-          r.vx = THREE.MathUtils.lerp(r.vx, baseCruise, dt * 2.2);
+          // Only propel on active taps or earned turbo pads; idle humans decelerate cleanly to 0
+          if (r.turboTimer > 0) {
+            r.vx = THREE.MathUtils.lerp(r.vx, 22.5, dt * 3.2);
+          } else {
+            r.vx = Math.max(0, r.vx - dt * 13.5);
+          }
           r.x += r.vx * dt;
 
           if (r.x >= TRACK_LENGTH) {

@@ -151,8 +151,6 @@ function getSlots(mode: GameModeId) {
       return [
         { slot: byId(1), team: 'A' as const, isAi: false },
         { slot: byId(2), team: 'B' as const, isAi: true },
-        { slot: byId(3), team: 'A' as const, isAi: true },
-        { slot: byId(4), team: 'B' as const, isAi: true },
       ];
     case '2p':
       return [
@@ -209,7 +207,7 @@ export function createShadowTagEngine(options: ShadowTagEngineOptions): ShadowTa
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   }
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.16;
+  renderer.toneMappingExposure = 1.28;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
 
   const w = Math.max(1, container.clientWidth || window.innerWidth);
@@ -221,8 +219,33 @@ export function createShadowTagEngine(options: ShadowTagEngineOptions): ShadowTa
   container.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#0c142b');
-  scene.fog = new THREE.FogExp2('#162140', 0.0155);
+  scene.background = new THREE.Color('#192c58');
+  scene.fog = new THREE.FogExp2('#243a6e', 0.0085);
+
+  // Moonlit gradient sky dome so rooftops silhouette vividly behind the 3-2-1 countdown
+  const skyCanvas = document.createElement('canvas');
+  skyCanvas.width = 16;
+  skyCanvas.height = 256;
+  const sCtx = skyCanvas.getContext('2d')!;
+  const sGrad = sCtx.createLinearGradient(0, 0, 0, 256);
+  sGrad.addColorStop(0.0, '#101d42');
+  sGrad.addColorStop(0.38, '#1e376d');
+  sGrad.addColorStop(0.62, '#365899');
+  sGrad.addColorStop(0.76, '#4d6ea8');
+  sGrad.addColorStop(1.0, '#16254a');
+  sCtx.fillStyle = sGrad;
+  sCtx.fillRect(0, 0, 16, 256);
+  const skyTex = new THREE.CanvasTexture(skyCanvas);
+  skyTex.colorSpace = THREE.SRGBColorSpace;
+  const skyDomeGeo = new THREE.SphereGeometry(130, 24, 16);
+  const skyDomeMat = new THREE.MeshBasicMaterial({
+    map: skyTex,
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+  });
+  const skyDome = new THREE.Mesh(skyDomeGeo, skyDomeMat);
+  scene.add(skyDome);
 
   const pmrem = new THREE.PMREMGenerator(renderer);
   const roomEnv = new RoomEnvironment();
@@ -250,11 +273,11 @@ export function createShadowTagEngine(options: ShadowTagEngineOptions): ShadowTa
   };
   updateCamera(w, h);
 
-  // Moonlit 3-point lighting rig
-  const hemi = new THREE.HemisphereLight('#8cb4ff', '#1b1d36', 0.92);
+  // Moonlit 3-point lighting rig (crisp cool key + luminous warm rim for clear rooftop readability)
+  const hemi = new THREE.HemisphereLight('#a4c8ff', '#2c3361', 1.28);
   scene.add(hemi);
 
-  const moonLight = new THREE.DirectionalLight('#d8e6ff', 2.05);
+  const moonLight = new THREE.DirectionalLight('#e4eeff', 2.5);
   moonLight.position.set(-16, 26, -18);
   if (!isSoftwareGl) {
     moonLight.castShadow = true;
@@ -270,7 +293,7 @@ export function createShadowTagEngine(options: ShadowTagEngineOptions): ShadowTa
   }
   scene.add(moonLight);
 
-  const warmRim = new THREE.DirectionalLight('#ffbe6b', 0.65);
+  const warmRim = new THREE.DirectionalLight('#ffc978', 0.98);
   warmRim.position.set(16, 12, 18);
   scene.add(warmRim);
 
@@ -932,6 +955,9 @@ export function createShadowTagEngine(options: ShadowTagEngineOptions): ShadowTa
   window.addEventListener('resize', onResize);
 
   emitHud(true);
+  // Render frame 1 synchronously so the live moonlit rooftops appear immediately behind 3-2-1
+  step(0);
+  renderer.render(scene, camera);
   rafId = requestAnimationFrame(render);
 
   return {
@@ -978,6 +1004,9 @@ export function createShadowTagEngine(options: ShadowTagEngineOptions): ShadowTa
       sharedWaveGeo.dispose();
       moonDisc.geometry.dispose();
       moonDiscMat.dispose();
+      skyDomeGeo.dispose();
+      skyDomeMat.dispose();
+      skyTex.dispose();
       arena.dispose();
       materials.dispose();
       textures.dispose();

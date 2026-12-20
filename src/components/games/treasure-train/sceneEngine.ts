@@ -96,8 +96,6 @@ function getSlots(mode: GameModeId) {
       return [
         { slot: byId(1), team: 'A' as const, isAi: false },
         { slot: byId(2), team: 'B' as const, isAi: true },
-        { slot: byId(3), team: 'A' as const, isAi: true },
-        { slot: byId(4), team: 'B' as const, isAi: true },
       ];
     case '2p':
       return [
@@ -202,7 +200,8 @@ export function createTrainEngine(options: {
     }
   };
 
-  const hoppers: Hopper[] = getSlots(mode).map((cfg, idx) => {
+  const slotConfigs = getSlots(mode);
+  const hoppers: Hopper[] = slotConfigs.map((cfg, idx) => {
     const rig = createHopperRig(cfg.slot.hex, textures);
     scene.add(rig.group);
     scene.add(rig.shadow);
@@ -212,7 +211,7 @@ export function createTrainEngine(options: {
       rig,
       x: car.x,
       y: car.deckY,
-      z: (idx - 1.5) * 0.52,
+      z: (idx - (slotConfigs.length - 1) * 0.5) * 0.52,
       vx: 0,
       vy: 0,
       facing: 1,

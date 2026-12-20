@@ -85,7 +85,7 @@ function detectSoftwareWebGL(renderer: THREE.WebGLRenderer): boolean {
 function getSlots(mode: GameModeId) {
   const byId = (id: number) => PLAYER_SLOTS.find((s) => s.id === id)!;
   switch (mode) {
-    case '1p': return [{ slot: byId(1), team: 'A' as const, isAi: false }, { slot: byId(2), team: 'B' as const, isAi: true }, { slot: byId(3), team: 'A' as const, isAi: true }, { slot: byId(4), team: 'B' as const, isAi: true }];
+    case '1p': return [{ slot: byId(1), team: 'A' as const, isAi: false }, { slot: byId(2), team: 'B' as const, isAi: true }];
     case '2p': return [{ slot: byId(1), team: 'A' as const, isAi: false }, { slot: byId(2), team: 'B' as const, isAi: false }];
     case '3p': return [{ slot: byId(1), team: 'A' as const, isAi: false }, { slot: byId(2), team: 'B' as const, isAi: false }, { slot: byId(3), team: 'A' as const, isAi: false }];
     case '2v2': return [{ slot: byId(1), team: 'A' as const, isAi: false }, { slot: byId(3), team: 'A' as const, isAi: false }, { slot: byId(2), team: 'B' as const, isAi: false }, { slot: byId(4), team: 'B' as const, isAi: false }];

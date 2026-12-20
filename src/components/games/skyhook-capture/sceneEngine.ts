@@ -88,8 +88,6 @@ function getSlots(mode: GameModeId) {
       return [
         { slot: byId(1), team: 'A' as const, isAi: false },
         { slot: byId(2), team: 'B' as const, isAi: true },
-        { slot: byId(3), team: 'A' as const, isAi: true },
-        { slot: byId(4), team: 'B' as const, isAi: true },
       ];
     case '2p':
       return [
@@ -198,7 +196,8 @@ export function createSkyhookEngine(options: {
     }
   };
 
-  const runners: Runner[] = getSlots(mode).map((cfg, idx) => {
+  const slotConfigs = getSlots(mode);
+  const runners: Runner[] = slotConfigs.map((cfg, idx) => {
     const rig = createSkyRunnerRig(cfg.slot.hex, textures);
     scene.add(rig.group);
     scene.add(rig.shadow);
@@ -209,7 +208,7 @@ export function createSkyhookEngine(options: {
     );
     line.visible = false;
     scene.add(line);
-    const zOffset = (idx - 1.5) * 0.65;
+    const zOffset = (idx - (slotConfigs.length - 1) * 0.5) * 0.65;
     const spawnX = cfg.team === 'A' ? -13.2 + (idx % 2) * 1.4 : 13.2 - (idx % 2) * 1.4;
     return {
       ...cfg,

@@ -322,7 +322,7 @@ export const ShadowTagGame: React.FC<ActiveGameProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 h-[100dvh] w-full overflow-hidden bg-[#0c142b] select-none">
+    <div className="fixed inset-0 h-[100dvh] w-full overflow-hidden bg-[#192c58] select-none">
       <div ref={mountRef} className="absolute inset-0 h-full w-full" />
 
       <div className="relative z-30">

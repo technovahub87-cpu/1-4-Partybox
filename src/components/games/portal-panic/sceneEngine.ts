@@ -105,8 +105,6 @@ function getSlots(mode: GameModeId) {
       return [
         { slot: byId(1), team: 'A' as const, isAi: false },
         { slot: byId(2), team: 'B' as const, isAi: true },
-        { slot: byId(3), team: 'A' as const, isAi: true },
-        { slot: byId(4), team: 'B' as const, isAi: true },
       ];
     case '2p':
       return [

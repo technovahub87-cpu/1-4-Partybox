@@ -82,8 +82,6 @@ function getSlots(mode: GameModeId) {
       return [
         { slot: byId(1), team: 'A' as const, isAi: false },
         { slot: byId(2), team: 'B' as const, isAi: true },
-        { slot: byId(3), team: 'A' as const, isAi: true },
-        { slot: byId(4), team: 'B' as const, isAi: true },
       ];
     case '2p':
       return [
@@ -188,10 +186,11 @@ export function createReactorEngine(options: {
     }
   };
 
-  const engineers: Engineer[] = getSlots(mode).map((cfg, idx) => {
+  const slotConfigs = getSlots(mode);
+  const engineers: Engineer[] = slotConfigs.map((cfg, idx) => {
     const rig = createEngineerRig(cfg.slot.hex, textures);
     scene.add(rig.group);
-    const a = idx * (Math.PI / 2) + 0.4;
+    const a = idx * ((Math.PI * 2) / Math.max(1, slotConfigs.length)) + 0.4;
     return {
       ...cfg,
       rig,
@@ -266,7 +265,7 @@ export function createReactorEngine(options: {
       vs.timer = 0;
     }
     engineers.forEach((e, idx) => {
-      const a = idx * (Math.PI / 2) + 0.4;
+      const a = idx * ((Math.PI * 2) / Math.max(1, engineers.length)) + 0.4;
       e.x = Math.cos(a) * 5.2;
       e.z = Math.sin(a) * 5.2;
       e.vx = 0;
