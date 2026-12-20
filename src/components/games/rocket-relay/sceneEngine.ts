@@ -178,9 +178,13 @@ export function createRocketRelayEngine(options: {
   }
   scene.add(sun);
 
-  const rimLight = new THREE.DirectionalLight('#38bdf8', 1.35);
-  rimLight.position.set(-18, 12, -22);
+  const rimLight = new THREE.DirectionalLight('#7dd3fc', 2.2);
+  rimLight.position.set(-16, 13, -20);
   scene.add(rimLight);
+
+  const warmKick = new THREE.DirectionalLight('#fde68a', 0.85);
+  warmKick.position.set(18, 9, 20);
+  scene.add(warmKick);
 
   const textures = createRocketRelayTextures(renderer.capabilities.getMaxAnisotropy());
   const arena = createStadiumArena(textures);
@@ -424,9 +428,10 @@ export function createRocketRelayEngine(options: {
       emitHud();
     }
 
-    const camBack = camera.aspect < 0.9 ? 29.5 : camera.aspect < 1.25 ? 26.5 : 24.5;
-    camera.position.set(camX - 13.0, camera.aspect < 0.9 ? 15.5 : 13.2, camBack);
-    camera.lookAt(camX + 6.5, 0.9, 0);
+    const camBack = camera.aspect < 0.9 ? 25.0 : camera.aspect < 1.25 ? 21.5 : 18.8;
+    const camY = camera.aspect < 0.9 ? 13.0 : 10.6;
+    camera.position.set(camX - 8.5, camY, camBack);
+    camera.lookAt(camX + 5.0, 0.85, 0);
   };
 
   let rafId = 0;
@@ -460,6 +465,8 @@ export function createRocketRelayEngine(options: {
   window.addEventListener('resize', onResize);
 
   emitHud(true);
+  step(0);
+  renderer.render(scene, camera);
   rafId = requestAnimationFrame(render);
 
   return {

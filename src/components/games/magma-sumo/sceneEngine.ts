@@ -451,6 +451,8 @@ export function createMagmaSumoEngine(options: MagmaSumoEngineOptions): MagmaSum
       b.feintCooldown = 0;
       b.rig.root.visible = true;
       b.rig.root.position.set(sx, 0, sz);
+      b.rig.bodyGroup.rotation.set(0, b.facing, 0);
+      b.rig.bodyGroup.scale.set(1, 1, 1);
       b.rig.chargeMat.opacity = 0;
     });
 
@@ -695,15 +697,20 @@ export function createMagmaSumoEngine(options: MagmaSumoEngineOptions): MagmaSum
         if (b.dashTimer > 0) b.dashTimer -= dt;
 
         if (b.falling) {
-          b.vy -= 26 * dt;
+          // Drift cleanly outward from the basalt rim so eliminated players never linger on the edge
+          const radLen = Math.max(0.01, Math.hypot(b.x, b.z));
+          b.x += (b.vx * 0.45 + (b.x / radLen) * 5.2) * dt;
+          b.z += (b.vz * 0.45 + (b.z / radLen) * 5.2) * dt;
+          b.vy -= 28 * dt;
           b.y += b.vy * dt;
-          b.x += b.vx * dt * 0.4;
-          b.z += b.vz * dt * 0.4;
           b.rig.root.position.set(b.x, b.y, b.z);
-          b.rig.bodyGroup.rotation.x += dt * 4.5;
-          if (b.y <= -2.4) {
+          b.rig.bodyGroup.rotation.x += dt * 5.2;
+          const shrink = Math.max(0.01, 1 - Math.max(0, -b.y - 0.6) * 0.32);
+          b.rig.bodyGroup.scale.setScalar(shrink);
+          if (b.y <= -3.0) {
             b.alive = false;
             b.rig.root.visible = false;
+            b.rig.bodyGroup.scale.set(1, 1, 1);
             spawnLavaBurst(b.x, b.z, 12);
             audio.onRingOut?.();
             if (b.lastHitBy !== null && b.lastHitBy !== b.slot.id) {

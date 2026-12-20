@@ -283,7 +283,7 @@ export const ShadowTagGame: React.FC<ActiveGameProps> = ({
         )}
 
         <div
-          className="flex min-w-[96px] sm:min-w-[112px] flex-col rounded-2xl border-2 px-2.5 py-1.5 shadow-md"
+          className="flex min-w-[82px] sm:min-w-[96px] flex-col rounded-xl border-2 px-2 py-1 shadow-md"
           style={{ backgroundColor: 'rgba(12, 18, 36, 0.9)', borderColor: pl.isHunter ? '#fbbf24' : pl.color }}
         >
           <div className="flex items-center justify-between gap-2 text-[11px] font-black text-white">
@@ -368,14 +368,17 @@ export const ShadowTagGame: React.FC<ActiveGameProps> = ({
 
       {hud.phase === 'countdown' && !paused && !loadError && (
         <div className="pointer-events-none fixed inset-0 z-20 flex items-center justify-center">
-          <div className="rounded-3xl border-4 border-violet-400 bg-[#0d142c]/92 px-8 py-5 text-center shadow-2xl">
-            <div className="text-xs font-extrabold uppercase tracking-widest text-violet-300">
+          <div className="px-4 text-center">
+            <div className="inline-block rounded-full border border-violet-400/70 bg-[#0d142c]/70 px-3 py-0.5 text-[11px] font-extrabold uppercase tracking-widest text-violet-300">
               Shadow Tag · Moonlit Rooftops
             </div>
-            <div className="mt-1 font-display text-6xl font-black text-white tabular-nums">
+            <div
+              className="mt-1 font-display text-7xl sm:text-8xl font-black text-white tabular-nums"
+              style={{ textShadow: '0 6px 0 rgba(13,20,44,0.9), 0 0 26px rgba(167,139,250,0.65)' }}
+            >
               {hud.countdownValue > 0 ? hud.countdownValue : 'RUN!'}
             </div>
-            <div className="mt-2 text-xs font-bold text-slate-200">
+            <div className="mt-1 inline-block rounded-full bg-[#0d142c]/65 px-3 py-0.5 text-[11px] font-bold text-slate-100">
               Hide in purple shadow alcoves · Dodge searchlights!
             </div>
           </div>

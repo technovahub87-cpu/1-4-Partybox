@@ -205,7 +205,7 @@ export function createSkyhookEngine(options: {
     const lineGeom = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
     const line = new THREE.Line(
       lineGeom,
-      new THREE.LineBasicMaterial({ color: '#fde047', linewidth: 2 })
+      new THREE.LineBasicMaterial({ color: '#fde047' })
     );
     line.visible = false;
     scene.add(line);

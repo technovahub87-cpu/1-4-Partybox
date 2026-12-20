@@ -163,8 +163,33 @@ export function createPortalPanicEngine(options: {
   container.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#130f2d');
-  scene.fog = new THREE.FogExp2('#251a4f', 0.015);
+  scene.background = new THREE.Color('#141038');
+  scene.fog = new THREE.FogExp2('#2e2063', 0.0115);
+
+  // Rich procedural twilight sky gradient dome (indigo zenith -> violet-magenta horizon -> cyan depth)
+  const skyCanvas = document.createElement('canvas');
+  skyCanvas.width = 16;
+  skyCanvas.height = 256;
+  const sCtx = skyCanvas.getContext('2d')!;
+  const sGrad = sCtx.createLinearGradient(0, 0, 0, 256);
+  sGrad.addColorStop(0.0, '#0b0a26');
+  sGrad.addColorStop(0.32, '#241857');
+  sGrad.addColorStop(0.56, '#58297a');
+  sGrad.addColorStop(0.72, '#3c4c8f');
+  sGrad.addColorStop(1.0, '#143c5c');
+  sCtx.fillStyle = sGrad;
+  sCtx.fillRect(0, 0, 16, 256);
+  const skyTex = new THREE.CanvasTexture(skyCanvas);
+  skyTex.colorSpace = THREE.SRGBColorSpace;
+  const skyDomeGeo = new THREE.SphereGeometry(120, 24, 16);
+  const skyDomeMat = new THREE.MeshBasicMaterial({
+    map: skyTex,
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+  });
+  const skyDome = new THREE.Mesh(skyDomeGeo, skyDomeMat);
+  scene.add(skyDome);
 
   const pmrem = new THREE.PMREMGenerator(renderer);
   const roomEnv = new RoomEnvironment();
@@ -192,9 +217,12 @@ export function createPortalPanicEngine(options: {
     key.shadow.mapSize.set(1024, 1024);
   }
   scene.add(key);
-  const rim = new THREE.DirectionalLight('#e879f9', 1.3);
+  const rim = new THREE.DirectionalLight('#e879f9', 1.65);
   rim.position.set(-16, 14, -18);
   scene.add(rim);
+  const cyanRim = new THREE.DirectionalLight('#38bdf8', 1.25);
+  cyanRim.position.set(18, 12, -16);
+  scene.add(cyanRim);
 
   const textures = createPortalPanicTextures(renderer.capabilities.getMaxAnisotropy());
   const arena = createRiftArena(textures);
@@ -552,6 +580,8 @@ export function createPortalPanicEngine(options: {
   window.addEventListener('resize', onResize);
 
   emitHud(true);
+  step(0);
+  renderer.render(scene, camera);
   rafId = requestAnimationFrame(render);
 
   return {
@@ -580,6 +610,9 @@ export function createPortalPanicEngine(options: {
       goldShardMat.dispose();
       for (const c of couriers) c.rig.dispose();
       arena.dispose();
+      skyDomeGeo.dispose();
+      skyDomeMat.dispose();
+      skyTex.dispose();
       textures.dispose();
       envTarget.dispose();
       pmrem.dispose();

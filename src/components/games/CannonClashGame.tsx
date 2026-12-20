@@ -316,7 +316,7 @@ export const CannonClashGame: React.FC<ActiveGameProps> = ({
         )}
 
         <div
-          className="flex min-w-[92px] sm:min-w-[108px] flex-col rounded-2xl border-2 px-2.5 py-1.5 shadow-md"
+          className="flex min-w-[82px] sm:min-w-[96px] flex-col rounded-xl border-2 px-2 py-1 shadow-md"
           style={{
             backgroundColor: 'rgba(18, 22, 34, 0.88)',
             borderColor: pl.color,
@@ -424,17 +424,20 @@ export const CannonClashGame: React.FC<ActiveGameProps> = ({
         </div>
       )}
 
-      {/* Countdown overlay (no backdrop-blur over WebGL!) */}
+      {/* Countdown overlay — live 3D fortress shines cleanly behind 3-2-1 */}
       {hud.phase === 'countdown' && !paused && !loadError && (
         <div className="pointer-events-none fixed inset-0 z-20 flex flex-col items-center justify-center">
-          <div className="rounded-3xl border-4 border-amber-400 bg-[#141824]/92 px-8 py-5 text-center shadow-2xl">
-            <div className="text-xs font-extrabold uppercase tracking-widest text-amber-300">
+          <div className="px-4 text-center">
+            <div className="inline-block rounded-full border border-amber-400/70 bg-[#141824]/70 px-3 py-0.5 text-[11px] font-extrabold uppercase tracking-widest text-amber-300">
               Cannon Clash · 3D Siege
             </div>
-            <div className="mt-1 font-display text-6xl font-black text-white tabular-nums">
+            <div
+              className="mt-1 font-display text-7xl sm:text-8xl font-black text-white tabular-nums"
+              style={{ textShadow: '0 6px 0 rgba(20,24,36,0.9), 0 0 28px rgba(251,191,36,0.65)' }}
+            >
               {hud.countdownValue > 0 ? hud.countdownValue : 'FIRE!'}
             </div>
-            <div className="mt-2 text-xs font-bold text-slate-200">
+            <div className="mt-1 inline-block rounded-full bg-[#141824]/65 px-3 py-0.5 text-[11px] font-bold text-slate-100">
               Drag corner pad to aim · Release to launch
             </div>
           </div>

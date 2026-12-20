@@ -174,10 +174,10 @@ export function createLavaBridgeEngine(options: {
   scene.environment = envTarget.texture;
   roomEnv.dispose();
 
-  const camera = new THREE.PerspectiveCamera(48, w / h, 0.5, 190);
+  const camera = new THREE.PerspectiveCamera(50, w / h, 0.5, 190);
   const updateCamSize = (cw: number, ch: number) => {
     camera.aspect = cw / Math.max(1, ch);
-    camera.fov = camera.aspect < 0.9 ? 58 : 48;
+    camera.fov = camera.aspect < 0.9 ? 62 : camera.aspect < 1.25 ? 54 : 50;
     camera.updateProjectionMatrix();
   };
   updateCamSize(w, h);
@@ -248,7 +248,7 @@ export function createLavaBridgeEngine(options: {
   let timeRemaining = 60;
   let elapsed = 0;
   let hudTimer = 0;
-  let camZ = 14;
+  let camZ = 18.2;
   let shake = 0;
   let eventSeq = 1;
   let lastEvent: { id: number; text: string; color: string } | null = null;
@@ -349,7 +349,7 @@ export function createLavaBridgeEngine(options: {
     countdownTimer = 2.8;
     lastCountdown = 4;
     timeRemaining = 60;
-    camZ = 14;
+    camZ = 18.2;
     lastEvent = null;
     eventTimer = 0;
     emitHud(true);
@@ -532,13 +532,14 @@ export function createLavaBridgeEngine(options: {
         r.rig.rightLeg.rotation.x = -Math.sin(r.stride) * 0.6 * Math.min(1, spd / 5);
       }
 
-      camZ = THREE.MathUtils.lerp(camZ, Math.max(arena.finishZ + 12, leadZ + 12.5), dt * 3.8);
+      camZ = THREE.MathUtils.lerp(camZ, Math.max(arena.finishZ + 12, leadZ + 14.5), dt * 3.8);
       emitHud();
     }
 
     shake = Math.max(0, shake - dt * 2.5);
-    camera.position.set((Math.random() - 0.5) * shake, 14.5 + (Math.random() - 0.5) * shake * 0.5, camZ);
-    camera.lookAt(0, -0.5, camZ - 14.5);
+    const camY = camera.aspect < 0.9 ? 17.5 : 15.6;
+    camera.position.set((Math.random() - 0.5) * shake, camY + (Math.random() - 0.5) * shake * 0.5, camZ);
+    camera.lookAt(0, -0.35, camZ - 16.5);
   };
 
   let rafId = 0;
@@ -572,6 +573,8 @@ export function createLavaBridgeEngine(options: {
   window.addEventListener('resize', onResize);
 
   emitHud(true);
+  step(0);
+  renderer.render(scene, camera);
   rafId = requestAnimationFrame(render);
 
   return {

@@ -73,16 +73,18 @@ export function createStadiumArena(textures: RocketRelayTextures): StadiumArena 
     }
   }
 
-  // Far-side only low-slung tiered grandstand (keeps near camera completely clear!)
+  // Far-side only calm tiered grandstand (keeps near camera clear and low-noise!)
   const crowdMat = new THREE.MeshStandardMaterial({
     map: textures.crowdAlbedo,
-    roughness: 0.85,
-    emissive: new THREE.Color('#233c68'),
-    emissiveIntensity: 0.26,
+    color: 0x6b7fa3,
+    roughness: 0.92,
+    metalness: 0.08,
+    emissive: new THREE.Color('#132240'),
+    emissiveIntensity: 0.06,
   });
-  const farStand = new THREE.Mesh(new THREE.BoxGeometry(TRACK_LENGTH + 32, 5.4, 5.4), crowdMat);
-  farStand.position.set(TRACK_LENGTH * 0.5 + 4, 2.3, -15.8);
-  farStand.rotation.x = 0.48;
+  const farStand = new THREE.Mesh(new THREE.BoxGeometry(TRACK_LENGTH + 32, 4.8, 5.0), crowdMat);
+  farStand.position.set(TRACK_LENGTH * 0.5 + 4, 2.0, -16.8);
+  farStand.rotation.x = 0.44;
   root.add(farStand);
 
   // Far-side floodlight towers casting clean stadium atmosphere without cluttering near lanes
@@ -215,10 +217,10 @@ export function createSprinterRig(colorHex: string, textures: RocketRelayTexture
   const teamColor = new THREE.Color(colorHex);
   const teamMat = new THREE.MeshStandardMaterial({
     color: teamColor,
-    roughness: 0.28,
-    metalness: 0.42,
+    roughness: 0.25,
+    metalness: 0.38,
     emissive: teamColor,
-    emissiveIntensity: 0.16,
+    emissiveIntensity: 0.3,
   });
   const alloyMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.3, metalness: 0.85 });
 

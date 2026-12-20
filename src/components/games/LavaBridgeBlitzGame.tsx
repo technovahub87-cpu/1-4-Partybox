@@ -187,7 +187,7 @@ export const LavaBridgeBlitzGame: React.FC<ActiveGameProps> = ({
         </button>
       )}
       <div
-        className="flex min-w-[94px] sm:min-w-[110px] flex-col rounded-2xl border-2 px-2.5 py-1.5 shadow-md"
+        className="flex min-w-[82px] sm:min-w-[96px] flex-col rounded-xl border-2 px-2 py-1 shadow-md"
         style={{ backgroundColor: 'rgba(26, 12, 12, 0.9)', borderColor: pl.color }}
       >
         <div className="flex items-center justify-between gap-2 text-[11px] font-black text-white">
@@ -236,10 +236,19 @@ export const LavaBridgeBlitzGame: React.FC<ActiveGameProps> = ({
       )}
       {hud.phase === 'countdown' && !paused && !loadError && (
         <div className="pointer-events-none fixed inset-0 z-20 flex items-center justify-center">
-          <div className="rounded-3xl border-4 border-emerald-400 bg-[#210d0f]/92 px-8 py-5 text-center shadow-2xl">
-            <div className="text-xs font-extrabold uppercase tracking-widest text-emerald-300">Lava Bridge Blitz</div>
-            <div className="mt-1 font-display text-6xl font-black text-white tabular-nums">{hud.countdownValue > 0 ? hud.countdownValue : 'RUN!'}</div>
-            <div className="mt-2 text-xs font-bold text-amber-100">Memorize the glowing jade rune tiles!</div>
+          <div className="px-4 text-center">
+            <div className="inline-block rounded-full border border-emerald-400/70 bg-[#210d0f]/70 px-3 py-0.5 text-[11px] font-extrabold uppercase tracking-widest text-emerald-300">
+              Lava Bridge Blitz
+            </div>
+            <div
+              className="mt-1 font-display text-7xl sm:text-8xl font-black text-white tabular-nums"
+              style={{ textShadow: '0 6px 0 rgba(33,13,15,0.9), 0 0 26px rgba(52,211,153,0.6)' }}
+            >
+              {hud.countdownValue > 0 ? hud.countdownValue : 'RUN!'}
+            </div>
+            <div className="mt-1 inline-block rounded-full bg-[#210d0f]/65 px-3 py-0.5 text-[11px] font-bold text-amber-100">
+              Memorize the glowing jade rune tiles!
+            </div>
           </div>
         </div>
       )}

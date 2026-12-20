@@ -75,23 +75,27 @@ function createChevronTexture(maxAniso: number) {
 function createCrowdTexture(maxAniso: number) {
   const size = 256;
   const [c, ctx] = makeCanvas(size);
-  ctx.fillStyle = '#141f3a';
+  ctx.fillStyle = '#0f182e';
   ctx.fillRect(0, 0, size, size);
-  const colors = ['#ff3b5c', '#2d8cff', '#22c55e', '#facc15', '#e0f2fe', '#a855f7'];
-  for (let r = 0; r < 12; r++) {
-    ctx.fillStyle = '#1d2d52';
-    ctx.fillRect(0, r * 21, size, 12);
-    for (let x = 6; x < size; x += 12) {
-      if ((r * 13 + x) % 5 === 0) continue;
-      ctx.fillStyle = colors[(r * 7 + x) % colors.length];
-      ctx.globalAlpha = 0.72;
+  for (let r = 0; r < 10; r++) {
+    const shade = r % 2 === 0 ? '#162340' : '#1b2b4d';
+    ctx.fillStyle = shade;
+    ctx.fillRect(0, r * 25, size, 18);
+    // Subtle muted horizontal stadium light strip every few rows
+    if (r === 2 || r === 6) {
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+      ctx.fillRect(0, r * 25 + 18, size, 3);
+    }
+    // Soft low-contrast spectator silhouettes
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.14)';
+    for (let x = 8; x < size; x += 22) {
+      if ((r * 7 + x) % 3 === 0) continue;
       ctx.beginPath();
-      ctx.arc(x, r * 21 + 6, 3.2, 0, Math.PI * 2);
+      ctx.arc(x + (r % 2) * 8, r * 25 + 10, 4.0, 0, Math.PI * 2);
       ctx.fill();
     }
   }
-  ctx.globalAlpha = 1;
-  return finalize(c, true, 12, 1, maxAniso);
+  return finalize(c, true, 8, 1, maxAniso);
 }
 
 function createRadial(stops: Array<[number, string]>, maxAniso: number) {

@@ -168,9 +168,69 @@ export function createRiftArena(textures: PortalPanicTextures): RiftArena {
     { id: 5, pairId: 2, linkedId: 4, x: 7.8, z: -6.2 },
   ];
 
+  // Elevated octagonal inner terrace around reactor core to break up flat circular silhouette
+  const innerTerrace = new THREE.Mesh(
+    new THREE.CylinderGeometry(4.2, 4.75, 0.18, 8),
+    satMat
+  );
+  innerTerrace.position.y = 0.08;
+  innerTerrace.receiveShadow = true;
+  root.add(innerTerrace);
+
+  const innerTrim = new THREE.Mesh(
+    new THREE.TorusGeometry(4.2, 0.1, 8, 8).rotateX(Math.PI / 2),
+    brassMat
+  );
+  innerTrim.position.y = 0.18;
+  root.add(innerTrim);
+
+  // Raised radiating stone walkways connecting central reactor core to each portal plinth
+  const walkwayMat = new THREE.MeshStandardMaterial({
+    color: 0x3b2f6e,
+    roughness: 0.48,
+    metalness: 0.34,
+  });
+  const walkwayMats: THREE.Material[] = [walkwayMat];
+
   const beaconMats: THREE.Material[] = [];
   for (const pc of portalCoords) {
     const col = PORTAL_COLORS[pc.pairId];
+    const dist = Math.hypot(pc.x, pc.z);
+    const angle = Math.atan2(pc.x, pc.z);
+
+    // Raised beveled causeway slab + flanking brass curbs + glowing recessed pair-color runner
+    const causewayLen = Math.max(2.0, dist - 2.6);
+    const cwGroup = new THREE.Group();
+    cwGroup.rotation.y = angle;
+    const cwSlab = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.16, causewayLen), walkwayMat);
+    cwSlab.position.set(0, 0.07, dist * 0.5);
+    cwSlab.receiveShadow = true;
+    cwGroup.add(cwSlab);
+
+    for (const side of [-0.88, 0.88]) {
+      const curb = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.2, causewayLen + 0.1), brassMat);
+      curb.position.set(side, 0.1, dist * 0.5);
+      cwGroup.add(curb);
+    }
+
+    const runnerMat = new THREE.MeshBasicMaterial({
+      color: col,
+      transparent: true,
+      opacity: 0.65,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    walkwayMats.push(runnerMat);
+    const runner = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.28, causewayLen - 0.3).rotateX(-Math.PI / 2),
+      runnerMat
+    );
+    runner.position.set(0, 0.16, dist * 0.5);
+    cwGroup.add(runner);
+    root.add(cwGroup);
+
     const g = new THREE.Group();
     g.position.set(pc.x, 0, pc.z);
     g.lookAt(0, 0, 0);
@@ -298,6 +358,7 @@ export function createRiftArena(textures: PortalPanicTextures): RiftArena {
       droneMat.dispose();
       hazardGlow.dispose();
       for (const m of beaconMats) m.dispose();
+      for (const m of walkwayMats) m.dispose();
     },
   };
 }

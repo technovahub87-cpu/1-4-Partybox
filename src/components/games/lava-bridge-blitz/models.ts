@@ -84,16 +84,16 @@ export function createTempleBridgeArena(textures: LavaBridgeTextures): TempleBri
   startDeck.receiveShadow = true;
   root.add(startDeck);
 
-  // Side temple walls rising out of chasm for dramatic depth
-  for (let i = -1; i <= BRIDGE_ROWS + 1; i += 2) {
+  // Slim tapered side temple columns pushed clear of the starting slab and bridge sightlines
+  for (let i = 1; i <= BRIDGE_ROWS + 1; i += 2) {
     const z = -i * ROW_SPACING;
     for (const side of [-1, 1]) {
-      const pillar = new THREE.Mesh(new THREE.BoxGeometry(2.6, 15, 2.6), darkStoneMat);
-      pillar.position.set(side * 8.6, 1.5, z);
+      const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.92, 11.5, 6), darkStoneMat);
+      pillar.position.set(side * 11.4, 0.4, z);
       root.add(pillar);
 
-      const bowl = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 0.7, 0.8, 8), goldMat);
-      bowl.position.set(side * 8.6, 9.2, z);
+      const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.46, 0.55, 8), goldMat);
+      bowl.position.set(side * 11.4, 6.4, z);
       root.add(bowl);
 
       const flame = new THREE.Sprite(
@@ -101,13 +101,13 @@ export function createTempleBridgeArena(textures: LavaBridgeTextures): TempleBri
           map: textures.spark,
           color: 0xffaa33,
           transparent: true,
-          opacity: 0.88,
+          opacity: 0.78,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
         })
       );
-      flame.position.set(side * 8.6, 10.6, z);
-      flame.scale.setScalar(3.1);
+      flame.position.set(side * 11.4, 7.35, z);
+      flame.scale.setScalar(1.85);
       root.add(flame);
     }
   }

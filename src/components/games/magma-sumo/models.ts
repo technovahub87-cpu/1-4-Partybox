@@ -185,26 +185,26 @@ export function createFoundryArena(materials: MagmaSumoMaterials): FoundryArena 
   addRingSlabs(12, 6.6, 9.1, 2);
   addRingSlabs(16, 9.1, 11.5, 1);
 
-  // 4 Heroic Industrial Foundry Pylons with heavy hanging chains rising from molten moat
-  const pylonCorners = [Math.PI * 0.25, Math.PI * 0.75, Math.PI * 1.25, Math.PI * 1.75];
+  // 4 Heroic Industrial Foundry Pylons framed along the far/side caldera arc (keeps foreground camera completely unobstructed)
+  const pylonCorners = [Math.PI * 1.04, Math.PI * 1.32, Math.PI * 1.68, Math.PI * 1.96];
   for (const ang of pylonCorners) {
-    const px = Math.cos(ang) * 18.5;
-    const pz = Math.sin(ang) * 18.5;
+    const px = Math.cos(ang) * 21.5;
+    const pz = Math.sin(ang) * 21.5;
 
-    const tower = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 2.2, 13, 6), materials.iron);
-    tower.position.set(px, 2.5, pz);
+    const tower = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 2.0, 12.5, 6), materials.iron);
+    tower.position.set(px, 2.2, pz);
     root.add(tower);
 
-    const brazierCap = new THREE.Mesh(new THREE.TorusGeometry(1.35, 0.26, 8, 6).rotateX(Math.PI / 2), materials.brass);
-    brazierCap.position.set(px, 8.8, pz);
+    const brazierCap = new THREE.Mesh(new THREE.TorusGeometry(1.25, 0.24, 8, 6).rotateX(Math.PI / 2), materials.brass);
+    brazierCap.position.set(px, 8.2, pz);
     root.add(brazierCap);
 
     // Molten glowing crucible core atop pylon
     const core = new THREE.Mesh(
-      new THREE.DodecahedronGeometry(0.95, 0),
+      new THREE.DodecahedronGeometry(0.9, 0),
       new THREE.MeshBasicMaterial({ color: 0xff8a1f })
     );
-    core.position.set(px, 9.6, pz);
+    core.position.set(px, 9.0, pz);
     root.add(core);
   }
 

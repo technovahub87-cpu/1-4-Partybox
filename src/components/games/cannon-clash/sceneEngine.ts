@@ -272,15 +272,40 @@ export function createCannonClashEngine(options: CannonEngineOptions): CannonCla
   renderer.domElement.style.display = 'block';
   container.appendChild(renderer.domElement);
 
-  // Scene & sky atmosphere
+  // Scene & sunlit coastal horizon sky atmosphere
   const scene = new THREE.Scene();
-  const skyDay = new THREE.Color('#253659');
+  const skyDay = new THREE.Color('#3b6aa0');
   const skyOverdrive = new THREE.Color('#4a192c');
-  const fogDay = new THREE.Color('#d29368');
+  const fogDay = new THREE.Color('#d9a374');
   const fogOverdrive = new THREE.Color('#b8442a');
   scene.background = skyDay.clone();
-  const fog = new THREE.FogExp2(fogDay.getHex(), 0.0125);
+  const fog = new THREE.FogExp2(fogDay.getHex(), 0.0085);
   scene.fog = fog;
+
+  // Procedural coastal horizon gradient sky dome (bright, crisp backdrop during countdown & play)
+  const skyCanvas = document.createElement('canvas');
+  skyCanvas.width = 16;
+  skyCanvas.height = 256;
+  const sCtx = skyCanvas.getContext('2d')!;
+  const sGrad = sCtx.createLinearGradient(0, 0, 0, 256);
+  sGrad.addColorStop(0.0, '#1e4273');
+  sGrad.addColorStop(0.42, '#4780b8');
+  sGrad.addColorStop(0.62, '#e6b17e');
+  sGrad.addColorStop(0.74, '#f2c58a');
+  sGrad.addColorStop(1.0, '#184b6b');
+  sCtx.fillStyle = sGrad;
+  sCtx.fillRect(0, 0, 16, 256);
+  const skyTex = new THREE.CanvasTexture(skyCanvas);
+  skyTex.colorSpace = THREE.SRGBColorSpace;
+  const skyDomeGeo = new THREE.SphereGeometry(140, 24, 16);
+  const skyDomeMat = new THREE.MeshBasicMaterial({
+    map: skyTex,
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+  });
+  const skyDome = new THREE.Mesh(skyDomeGeo, skyDomeMat);
+  scene.add(skyDome);
 
   // Environment IBL via RoomEnvironment (metallic iron & brass gleam crisply)
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -973,6 +998,7 @@ export function createCannonClashEngine(options: CannonEngineOptions): CannonCla
     lastEvent = null;
     lastEventTimer = 0;
     scene.background = skyDay.clone();
+    skyDomeMat.color.setHex(0xffffff);
     fog.color.copy(fogDay);
     sunLight.intensity = 2.4;
     emitHudSnapshot(true);
@@ -1000,6 +1026,7 @@ export function createCannonClashEngine(options: CannonEngineOptions): CannonCla
     if (overdrive) {
       tmpColor.copy(skyDay).lerp(skyOverdrive, 0.85);
       (scene.background as THREE.Color).lerp(tmpColor, dt * 2.2);
+      skyDomeMat.color.lerp(new THREE.Color('#f08d6c'), dt * 1.8);
       fog.color.lerp(fogOverdrive, dt * 2.2);
       sunLight.intensity = THREE.MathUtils.lerp(sunLight.intensity, 3.0, dt * 2.5);
     }
@@ -1340,6 +1367,9 @@ export function createCannonClashEngine(options: CannonEngineOptions): CannonCla
   window.addEventListener('resize', handleResize);
 
   emitHudSnapshot(true);
+  // Render frame 1 synchronously so the live coastal fortress appears immediately behind 3-2-1
+  stepSimulation(0);
+  renderer.render(scene, camera);
   rafId = requestAnimationFrame(renderFrame);
 
   return {
@@ -1398,6 +1428,9 @@ export function createCannonClashEngine(options: CannonEngineOptions): CannonCla
       waterDropMat.dispose();
       sunDisc.geometry.dispose();
       sunDiscMat.dispose();
+      skyDomeGeo.dispose();
+      skyDomeMat.dispose();
+      skyTex.dispose();
       arena.dispose();
       materials.dispose();
       textures.dispose();
